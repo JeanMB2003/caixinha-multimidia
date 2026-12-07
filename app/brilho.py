@@ -96,6 +96,15 @@ def _acha_barramento():
     return None
 
 
+# Teto da barra: a tela touch ja fica no brilho maximo antes da metade da escala DDC. A barra cheia (100%)
+# vai so ate TETO% do maximo do monitor - assim a barra toda e util. Ajuste: /var/lib/multimidia/brilho-teto
+def _teto():
+    try:
+        return max(5, min(100, int(open("/var/lib/multimidia/brilho-teto").read().strip())))
+    except (OSError, ValueError):
+        return 40
+
+
 class Brilho:
     """Um por app. consulta(cb) -> cb(valor 0-100 ou None) na thread da tela; define(0-100) aplica."""
 
@@ -119,15 +128,21 @@ class Brilho:
                         res = None
                     else:
                         self.fd, atual, self.max = achou
-                        res = round(atual * 100 / self.max)
+                        res = self._pct(atual)
                 else:
                     v = _ddc_le(self.fd, VCP_BRILHO)
-                    res = round(v[0] * 100 / self.max) if v else None
+                    res = self._pct(v[0]) if v else None
                     if v is None:
                         os.close(self.fd)
                         self.fd = None
             GLib.idle_add(lambda: (cb(res), False)[1])
         threading.Thread(target=f, daemon=True).start()
+
+    def _bruto_max(self):
+        return max(1, round(self.max * _teto() / 100))
+
+    def _pct(self, bruto):
+        return min(100, round(bruto * 100 / self._bruto_max()))
 
     def define(self, pct):
         self._quer = max(0, min(100, int(pct)))
@@ -142,7 +157,7 @@ class Brilho:
                 if self.fd is None or v is None:
                     continue
                 try:
-                    x = round(v * self.max / 100)
+                    x = round(v * self._bruto_max() / 100)
                     _ddc_manda(self.fd, [0x03, VCP_BRILHO, (x >> 8) & 0xFF, x & 0xFF])
                 except OSError as e:
                     print("brilho:", e, flush=True)
