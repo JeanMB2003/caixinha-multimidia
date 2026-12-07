@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-caixinha-multimidia - servico de audio/Bluetooth da central (https://github.com/JeanMB2003/caixinha-multimidia)
+Caixinha Bluetooth - controle de saida de audio e Bluetooth pelo Home Assistant
+e pela central multimidia (tela do CT).
 
-Configuracao: /etc/caixinha/caixinha.env (NOME, NODE, SAIDA_LOCAL) e /etc/caixinha/mqtt.env
-(MQTT_HOST vazio = sem Home Assistant). Com MQTT, publica via Discovery um dispositivo no HA:
+Publica via MQTT Discovery o dispositivo "Caixinha Bluetooth" no Home Assistant:
   - select  "Saida de audio"          -> alto-falante local (USB) ou Bluetooth
   - number  "Volume"
+  - text    "Tocar musica"             -> a automacao do HA manda o Music Assistant tocar
   - button  "Procurar dispositivos"    -> busca aparelhos Bluetooth por ~15 s
   - select  "Parear / conectar"
   - button  "Desconectar Bluetooth"
@@ -14,13 +15,14 @@ Configuracao: /etc/caixinha/caixinha.env (NOME, NODE, SAIDA_LOCAL) e /etc/caixin
   - switch  "Visivel para parear"      -> celular encontra a caixinha por 3 min
   - text    "PIN do Moonlight"         -> digite o PIN que o Moonlight mostra ao parear (vai para o Sunshine)
   - sensor  "Pareamento Moonlight"     -> pedido pendente / resultado do ultimo PIN
-  - switch  "Saida do MPD"             -> liga/desliga o som do MPD (se o MPD estiver instalado)
+  - switch  "Saida do MPD"             -> liga/desliga o som do MPD (Music Assistant)
 
 A central multimidia (multimidia.py) usa a mesma logica pela API local
 http://127.0.0.1:8095 (GET /estado, POST /comando {"comando": ..., "valor": ...}).
 
-Pareamento Bluetooth: este servico registra um agente no bluez (DisplayYesNo). Quando um
-aparelho pede confirmacao, o codigo aparece na tela; sem resposta em 45 s e recusado.
+Pareamento: este servico registra um agente no bluez (DisplayYesNo). Quando um
+aparelho pede confirmacao, o PIN vai para o HA e para a tela; quem responder
+primeiro (HA ou tela) decide. Sem resposta em 45 s o pareamento e recusado.
 """
 
 import json
@@ -48,31 +50,30 @@ def load_env(path):
 AMB = load_env("/etc/caixinha/ambiente")
 os.environ.update(AMB)
 CFG = load_env("/etc/caixinha/mqtt.env")
-GERAL = load_env("/etc/caixinha/caixinha.env")
-MQTT_HOST = CFG.get("MQTT_HOST", "")
+MQTT_HOST = CFG.get("MQTT_HOST", "192.168.3.101")
 MQTT_PORT = int(CFG.get("MQTT_PORT", "1883"))
 MQTT_USER = CFG.get("MQTT_USER")
 MQTT_PASS = CFG.get("MQTT_PASS")
 
-NODE = re.sub(r"[^a-z0-9_]", "_", GERAL.get("NODE") or f"caixinha_{socket.gethostname()}".lower())
+NODE = "caixinha_bt"
 BASE = f"caixinha/{NODE}"
 DISC = "homeassistant"
 NADA = "—"
-LOCAL_SINK = GERAL.get("SAIDA_LOCAL", "")  # vazio: primeira saida que nao e Bluetooth
+LOCAL_SINK = "caixinha_local"
 SCAN_SECONDS = 15
 REFRESH_SECONDS = 5
 VISIVEL_SEGUNDOS = 180
 PIN_TIMEOUT = 45
 API_PORTA = 8095
 SUNSHINE = "https://127.0.0.1:47990"
-SUNSHINE_CREDS = "/etc/caixinha/sunshine.creds"
+SUNSHINE_CREDS = "/etc/multimidia/sunshine.creds"
 MPD = ("127.0.0.1", 6600)
 
 DEVICE = {
     "identifiers": [NODE],
-    "name": GERAL.get("NOME") or "Caixinha",
-    "manufacturer": "caixinha-multimidia",
-    "model": "Central multimidia (Sunshine + PipeWire + bluez)",
+    "name": "Caixinha Bluetooth",
+    "manufacturer": "Caixinha",
+    "model": "PipeWire + bluez + central multimidia",
 }
 
 lock = threading.RLock()
@@ -80,7 +81,12 @@ state = {
     "sinks": {}, "nearby": {}, "paired": {}, "connected": None, "scanning": False,
     "visivel": False, "pin": None,          # pin: {"aparelho", "codigo", "tipo"}
     "mpd": None,
+    "tocando": None,                        # {"player", "estado", "titulo", "artista"} (vem da tela)
 }
+capa = {"jpeg": b"", "url": None}            # capa da faixa atual, ja reduzida (JPEG ~120x120)
+MIDIA_OK = ("PlayPause", "Play", "Pause", "Next", "Previous")
+midia_fila = []                              # comandos de midia esperando a tela (GET /midia)
+midia_cond = threading.Condition()
 
 
 # ---------------------------------------------------------------- utilidades
@@ -151,16 +157,7 @@ def set_volume(pct):
 ESCOLHIDA = {"v": None}  # ultima saida escolhida (HA/tela/Bluetooth)
 
 
-def saida_local():
-    sinks = list_sinks()
-    if LOCAL_SINK in sinks:
-        return LOCAL_SINK
-    return next((n for n in sinks if not n.startswith("bluez_output.")), None)
-
-
 def set_output(sink_name):
-    if not sink_name:
-        return
     ESCOLHIDA["v"] = sink_name
     run(["pactl", "set-default-sink", sink_name])
     _, out = run(["pactl", "list", "short", "sink-inputs"])
@@ -314,13 +311,13 @@ def disconnect():
         conn = state["connected"]
     if conn:
         btctl("disconnect", conn[0])
-    set_output(saida_local())
+    set_output(LOCAL_SINK)
     refresh_all()
 
 
 def forget(mac):
     btctl("remove", mac)
-    set_output(saida_local())
+    set_output(LOCAL_SINK)
     refresh_all()
 
 
@@ -597,6 +594,10 @@ def publish_discovery():
         "icon": "mdi:volume-high", "command_topic": f"{BASE}/volume/set", "state_topic": f"{BASE}/volume",
         "min": 0, "max": 100, "step": 1, "mode": "slider", "unit_of_measurement": "%",
     })
+    entity("text", "tocar", "Tocar música", {
+        "icon": "mdi:music-note-plus", "command_topic": f"{BASE}/tocar/set", "state_topic": f"{BASE}/tocar",
+        "min": 0, "max": 255,
+    })
     entity("button", "procurar", "Procurar dispositivos Bluetooth", {
         "icon": "mdi:bluetooth-audio", "command_topic": f"{BASE}/procurar",
     })
@@ -622,13 +623,29 @@ def publish_discovery():
     entity("sensor", "moonlight", "Pareamento Moonlight", {
         "icon": "mdi:monitor-share", "state_topic": f"{BASE}/moonlight",
     })
-    # entidades de versoes antigas: remove do HA
-    for comp, chave in (("sensor", "pin"), ("button", "pin_aceitar"), ("button", "pin_recusar"), ("text", "tocar")):
+    # entidades antigas (PIN do Bluetooth no HA): o pareamento Bluetooth e confirmado na tela
+    for comp, chave in (("sensor", "pin"), ("button", "pin_aceitar"), ("button", "pin_recusar")):
         client.publish(f"{DISC}/{comp}/{NODE}/{chave}/config", "", retain=True)
-    if state["mpd"] is not None:  # so se o MPD estiver instalado
-        entity("switch", "mpd", "Saída do MPD", {
-            "icon": "mdi:music-box", "command_topic": f"{BASE}/mpd/set", "state_topic": f"{BASE}/mpd",
-        })
+    entity("switch", "mpd", "Saída do MPD", {
+        "icon": "mdi:music-box", "command_topic": f"{BASE}/mpd/set", "state_topic": f"{BASE}/mpd",
+    })
+    # Spotify Connect removido (librespot nao toca mais com esta conta): apaga a entidade antiga do HA
+    client.publish(f"{DISC}/switch/{NODE}/spotify/config", "", retain=True)
+    client.publish(f"{BASE}/spotify", "", retain=True)
+    # tocando agora (vem da central: MPRIS + MPD) e controles de midia
+    entity("sensor", "faixa", "Tocando agora", {
+        "icon": "mdi:music-note", "state_topic": f"{BASE}/faixa",
+        "value_template": "{{ (value_json.titulo or '—')[:250] }}",
+        "json_attributes_topic": f"{BASE}/faixa",
+    })
+    entity("image", "capa", "Capa", {
+        "icon": "mdi:album", "image_topic": f"{BASE}/capa", "content_type": "image/jpeg",
+    })
+    for chave, nome, icone_, metodo in (("anterior", "Faixa anterior", "mdi:skip-previous", "Previous"),
+                                        ("tocar_pausar", "Tocar / pausar", "mdi:play-pause", "PlayPause"),
+                                        ("proxima", "Próxima faixa", "mdi:skip-next", "Next")):
+        entity("button", chave, nome, {"icon": icone_, "command_topic": f"{BASE}/midia/set",
+                                       "payload_press": metodo})
 
 
 def texto_bt():
@@ -665,6 +682,52 @@ def publish_state():
     client.publish(f"{BASE}/moonlight_pin", "", retain=True)
     if mpd is not None:
         client.publish(f"{BASE}/mpd", "ON" if mpd else "OFF", retain=True)
+    publish_faixa()
+    publish_pin()
+
+
+def faixa_json():
+    with lock:
+        t = dict(state["tocando"] or {})
+    return {"player": t.get("player", ""), "estado": t.get("estado", "Stopped"),
+            "titulo": t.get("titulo", ""), "artista": t.get("artista", ""), "tem_capa": bool(capa["jpeg"])}
+
+
+def publish_faixa():
+    if client.is_connected():
+        client.publish(f"{BASE}/faixa", json.dumps(faixa_json(), ensure_ascii=False), retain=True)
+
+
+def publish_pin():
+    """PIN de pareamento Bluetooth para telas externas: {"aparelho", "codigo", "tipo"} ou {} (nenhum)."""
+    with lock:
+        p = dict(state["pin"] or {})
+    if client.is_connected():
+        client.publish(f"{BASE}/pin", json.dumps(p, ensure_ascii=False), retain=True)
+
+
+def publish_capa():
+    if client.is_connected():
+        client.publish(f"{BASE}/capa", capa["jpeg"], retain=True)  # vazio = sem capa
+
+
+def midia(metodo):
+    """Comando de midia (HA/telinha): a central (dona do MPRIS na sessao do sway) busca em GET /midia."""
+    if metodo not in MIDIA_OK:
+        return
+    with midia_cond:
+        midia_fila.append(metodo)
+        del midia_fila[:-5]
+        midia_cond.notify_all()
+
+
+def midia_espera(segundos):
+    with midia_cond:
+        if not midia_fila:
+            midia_cond.wait(segundos)
+        itens = list(midia_fila)
+        midia_fila.clear()
+    return itens
 
 
 _last_disc = {"v": None}
@@ -677,14 +740,14 @@ def refresh_all():
     # alto-falante da casa, entao o som volta para a saida escolhida (caixa USB ou Bluetooth).
     atual = default_sink() or ""
     if atual.startswith("sink-sunshine"):
-        alvo = ESCOLHIDA["v"] if ESCOLHIDA["v"] in sinks else saida_local()
+        alvo = ESCOLHIDA["v"] if ESCOLHIDA["v"] in sinks else LOCAL_SINK
         if alvo in sinks:
             set_output(alvo)
     mpd = mpd_ativo()
     visivel = agente.esta_visivel() if agente.pronto else False
     with lock:
         state.update(sinks=sinks, mpd=mpd, visivel=visivel)
-        sig = json.dumps([sorted(sinks.values()), sorted(state["nearby"]), sorted(state["paired"]), mpd is None])
+        sig = json.dumps([sorted(sinks.values()), sorted(state["nearby"]), sorted(state["paired"])])
     if client.is_connected() and sig != _last_disc["v"]:
         _last_disc["v"] = sig
         publish_discovery()
@@ -695,11 +758,126 @@ def in_thread(fn, *a):
     threading.Thread(target=fn, args=a, daemon=True).start()
 
 
+# ---------------------------------------------------------------- YT Music (API Server do app, so em 127.0.0.1)
+# Busca e toca musicas a pedido da telinha (MQTT ytmusic/buscar|tocar|fila -> ytmusic/resultados).
+# O plugin "API Server" do YouTube Music fica ligado em 127.0.0.1:26538, com o cliente "caixinha-bt" ja autorizado.
+YTM = "http://127.0.0.1:26538"
+YTM_CLIENTE = "caixinha-bt"
+_ytm_token = {"v": None}
+
+
+def ytm(metodo, caminho, dados=None):
+    import urllib.error
+    import urllib.request
+    for tentativa in (1, 2):
+        if not _ytm_token["v"]:
+            req = urllib.request.Request(f"{YTM}/auth/{YTM_CLIENTE}", method="POST")
+            with urllib.request.urlopen(req, timeout=8) as r:
+                _ytm_token["v"] = json.loads(r.read())["accessToken"]
+        req = urllib.request.Request(YTM + caminho, method=metodo,
+                                     data=json.dumps(dados).encode() if dados is not None else None,
+                                     headers={"Authorization": f"Bearer {_ytm_token['v']}",
+                                              "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                corpo = r.read()
+                return json.loads(corpo) if corpo else None
+        except urllib.error.HTTPError as e:
+            if e.code == 401 and tentativa == 1:  # token velho (o app reiniciou): pede outro
+                _ytm_token["v"] = None
+                continue
+            raise
+
+
+def _ytm_itens(resposta, limite=10):
+    """Resposta crua do YouTube Music -> [{"id", "t" (titulo), "a" (artista/detalhes)}]; musicas primeiro."""
+    itens, vistos = [], set()
+
+    def texto(col):
+        runs = col.get("musicResponsiveListItemFlexColumnRenderer", {}).get("text", {}).get("runs", [])
+        return "".join(x.get("text", "") for x in runs)
+
+    def anda(o):
+        if isinstance(o, dict):
+            r = o.get("musicResponsiveListItemRenderer")
+            if r:
+                cols = r.get("flexColumns", [])
+                vid = (r.get("playlistItemData") or {}).get("videoId")
+                for run in (cols[0].get("musicResponsiveListItemFlexColumnRenderer", {}).get("text", {}).get("runs", [])
+                            if cols else []):
+                    vid = vid or run.get("navigationEndpoint", {}).get("watchEndpoint", {}).get("videoId")
+                if vid and vid not in vistos and cols:
+                    vistos.add(vid)
+                    sub = texto(cols[1]) if len(cols) > 1 else ""
+                    musica = sub.startswith(("Música", "Song"))
+                    for pre in ("Música • ", "Song • ", "Vídeo • ", "Video • "):
+                        sub = sub.replace(pre, "", 1) if sub.startswith(pre) else sub
+                    itens.append({"id": vid, "t": texto(cols[0])[:90], "a": sub[:90], "m": musica})
+            for v in o.values():
+                anda(v)
+        elif isinstance(o, list):
+            for v in o:
+                anda(v)
+
+    anda(resposta)
+    itens.sort(key=lambda x: not x["m"])  # musicas antes dos videos
+    return [{k: v for k, v in x.items() if k != "m"} for x in itens[:limite]]
+
+
+def ytm_buscar(q):
+    q = (q or "").strip()[:80]
+    try:
+        itens = _ytm_itens(ytm("POST", "/api/v1/search", {"query": q})) if q else []
+        saida = {"q": q, "itens": itens}
+    except Exception as e:
+        print(f"[ytmusic] busca: {e}", flush=True)
+        saida = {"q": q, "itens": [], "erro": "YT Music não respondeu (o app está aberto?)"}
+    client.publish(f"{BASE}/ytmusic/resultados", json.dumps(saida, ensure_ascii=False))
+
+
+def ytm_tocar(video_id, ja=True):
+    """ja=True: toca agora (entra depois da atual e pula para ela); False: vai para o fim da fila."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{6,20}", video_id or ""):
+        return
+    try:
+        ytm("POST", "/api/v1/queue", {"videoId": video_id,
+                                      "insertPosition": "INSERT_AFTER_CURRENT_VIDEO" if ja else "INSERT_AT_END"})
+        if ja:
+            time.sleep(0.6)
+            ytm("POST", "/api/v1/next")
+            time.sleep(0.4)
+            ytm("POST", "/api/v1/play")
+    except Exception as e:
+        print(f"[ytmusic] tocar {video_id}: {e}", flush=True)
+
+
 # ---------------------------------------------------------------- comandos (HA e tela)
 def comando(nome, valor=""):
     valor = (valor or "").strip() if isinstance(valor, str) else valor
+    if nome == "tocando":  # da central, a cada mudanca de faixa/estado (sem log: e frequente)
+        v = valor if isinstance(valor, dict) else {}
+        with lock:
+            state["tocando"] = {k: str(v.get(k) or "")[:300] for k in ("player", "estado", "titulo", "artista")}
+        publish_faixa()
+        return
+    if nome == "capa":  # da central: {"url": artUrl, "jpeg": base64 ("" = sem capa)}
+        import base64
+        v = valor if isinstance(valor, dict) else {}
+        try:
+            jpeg = base64.b64decode(v.get("jpeg") or "")
+        except ValueError:
+            jpeg = b""
+        if jpeg[:2] not in (b"", b"\xff\xd8") or len(jpeg) > 64 * 1024:
+            jpeg = b""
+        if jpeg != capa["jpeg"]:
+            capa.update(jpeg=jpeg, url=v.get("url"))
+            publish_capa()
+            publish_faixa()
+        return
     print(f"[comando] {nome} = {valor}", flush=True)
-    if nome == "saida":
+    if nome == "midia":
+        midia(str(valor))
+    elif nome == "saida":
         with lock:
             sinks = dict(state["sinks"])
         alvo = valor if valor in sinks else next((k for k, v in sinks.items() if v == valor), None)
@@ -713,6 +891,10 @@ def comando(nome, valor=""):
         except (TypeError, ValueError):
             pass
         in_thread(publish_state)
+    elif nome == "tocar":
+        if client.is_connected():
+            client.publish(f"{BASE}/tocar", str(valor)[:255], retain=True)
+            client.publish(f"{BASE}/tocar/set", str(valor)[:255])  # a automacao do HA escuta este topico
     elif nome == "procurar":
         in_thread(scan)
     elif nome == "parear":
@@ -736,6 +918,12 @@ def comando(nome, valor=""):
         in_thread(publish_state)
     elif nome == "pin":
         agente.responder(str(valor).lower() in ("aceitar", "on", "1", "true", "sim"))
+    elif nome == "ytbuscar":
+        in_thread(ytm_buscar, valor)
+    elif nome == "yttocar":
+        in_thread(ytm_tocar, valor, True)
+    elif nome == "ytfila":
+        in_thread(ytm_tocar, valor, False)
     elif nome == "mpd":
         mpd_definir(str(valor).upper() in ("ON", "1", "TRUE"))
         in_thread(refresh_all)
@@ -744,16 +932,24 @@ def comando(nome, valor=""):
 TOPICOS = {
     "saida/set": "saida", "volume/set": "volume", "procurar": "procurar", "parear/set": "parear",
     "desconectar": "desconectar", "esquecer/set": "esquecer", "visivel/set": "visivel",
-    "mpd/set": "mpd",
+    "mpd/set": "mpd", "midia/set": "midia", "pin/set": "pin",
+    "ytmusic/buscar": "ytbuscar", "ytmusic/tocar": "yttocar", "ytmusic/fila": "ytfila",
 }
 
 
 def on_message(_c, _u, msg):
     payload = msg.payload.decode("utf8", "ignore").strip()
     sub = msg.topic[len(BASE) + 1:]
-    if sub == "moonlight_pin/set":
+    if sub == "tocar/set":
+        # quem toca e a automacao do HA; so mostra no campo o ultimo pedido
+        client.publish(f"{BASE}/tocar", payload[:255], retain=True)
+    elif sub == "moonlight_pin/set":
         if payload:
             in_thread(moonlight_pin, payload)
+    elif sub == "pin/aceitar":
+        comando("pin", "aceitar")
+    elif sub == "pin/recusar":
+        comando("pin", "recusar")
     elif sub in TOPICOS:
         comando(TOPICOS[sub], payload)
 
@@ -761,10 +957,11 @@ def on_message(_c, _u, msg):
 def on_connect(c, _u, _f, rc, _p=None):
     print(f"[mqtt] conectado ({rc})", flush=True)
     c.publish(f"{BASE}/disponivel", "online", retain=True)
-    for t in list(TOPICOS) + ["moonlight_pin/set"]:
+    for t in list(TOPICOS) + ["tocar/set", "pin/aceitar", "pin/recusar", "moonlight_pin/set"]:
         c.subscribe(f"{BASE}/{t}")
     _last_disc["v"] = None
     in_thread(refresh_all)
+    in_thread(publish_capa)
 
 
 client.on_connect = on_connect
@@ -781,6 +978,7 @@ def estado_json():
             "conectado": {"mac": state["connected"][0], "nome": state["connected"][1]} if state["connected"] else None,
             "procurando": state["scanning"], "visivel": state["visivel"], "pin": state["pin"],
             "mpd": state["mpd"],
+            "tem_tocando": state["tocando"] is not None,  # False: servico reiniciou, a central reenvia
         }
     s["saida_atual"] = default_sink()
     s["volume"] = get_volume()
@@ -804,6 +1002,9 @@ class Api(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/estado"):
             self._json(estado_json())
+        elif self.path.startswith("/midia"):  # long-poll da central: comandos de midia vindos do HA/telinha
+            m = re.search(r"espera=(\d+)", self.path)
+            self._json({"comandos": midia_espera(min(int(m.group(1)) if m else 0, 60))})
         else:
             self._json({"erro": "?"}, 404)
 
@@ -822,7 +1023,7 @@ class Api(BaseHTTPRequestHandler):
 def main():
     srv = ThreadingHTTPServer(("127.0.0.1", API_PORTA), Api)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    if MQTT_HOST and os.environ.get("CAIXINHA_MQTT", "1") != "0":  # sem MQTT_HOST: funciona so pela tela
+    if os.environ.get("CAIXINHA_MQTT", "1") != "0":  # CAIXINHA_MQTT=0: testes sem mexer no HA
         client.connect_async(MQTT_HOST, MQTT_PORT, keepalive=30)
         client.loop_start()
     while True:

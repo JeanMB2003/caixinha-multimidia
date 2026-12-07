@@ -1,24 +1,27 @@
 [Unit]
-Description=caixinha-multimidia - tela virtual (sway sem monitor) + Sunshine
+Description=Caixinha multimidia - tela virtual (sway headless) + Sunshine
 After=network-online.target caixinha-pipewire-pulse.service caixinha-bt.service
 Wants=caixinha-pipewire-pulse.service
 
 [Service]
 User=som
 EnvironmentFile=/etc/caixinha/ambiente
-EnvironmentFile=-/etc/caixinha/sessao.env
 Environment=WLR_BACKENDS=headless,libinput
 Environment=WLR_LIBINPUT_NO_DEVICES=1
+Environment=WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128
 Environment=LIBSEAT_BACKEND=noop
+Environment=LIBVA_DRIVER_NAME=iHD
 Environment=XDG_CURRENT_DESKTOP=sway
 Environment=XDG_SESSION_TYPE=wayland
 Environment=GDK_BACKEND=wayland
 Environment=ADW_DEBUG_COLOR_SCHEME=prefer-dark
 Environment=GTK_THEME=Adwaita:dark
+Environment=LANG=pt_BR.UTF-8
+Environment=TZ=America/Sao_Paulo
 RuntimeDirectory=som
 RuntimeDirectoryPreserve=yes
 WorkingDirectory=/home/som
-ExecStart=/usr/bin/dbus-run-session -- /usr/bin/sway -c /etc/caixinha/sway.conf
+ExecStart=/usr/bin/dbus-run-session -- /usr/bin/sway -c /etc/multimidia/sway.conf
 Restart=always
 RestartSec=3
 
