@@ -1334,7 +1334,8 @@ class CentralRapida:
         b = self.bt_energia
         ok, pt = b.compute_point(b.get_root(), _ponto(0, 0))
         y = pt.y if ok else 1000
-        alvo = {"vmid": 106, "name": "Caixinha", "type": "lxc"}
+        import local
+        alvo = {"vmid": local.ct_id(), "name": "Caixinha", "type": "lxc"}
 
         def faz(f):
             self.fecha()

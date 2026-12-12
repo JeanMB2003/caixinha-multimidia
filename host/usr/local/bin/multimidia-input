@@ -8,8 +8,9 @@
 #    (ex.: a tela touch:  estacao usb <eventN> tela-nvidia): so enquanto a caixinha e dona da tela
 #    (/run/estacoes/<grupo>/dono vazio). Quando outro CT pega o HDMI, o toque vai so para ele.
 #    multimidia-input-dono.path chama "sync" a cada troca de dono.
-CT=${MULTIMIDIA_CT:-106}
-GRUPO=${MULTIMIDIA_GRUPO:-tela-nvidia}
+[ -r /etc/caixinha/caixinha.conf ] && . /etc/caixinha/caixinha.conf   # gravado pelo install.sh
+CT=${MULTIMIDIA_CT:-${CAIXINHA_CT:-106}}
+GRUPO=${MULTIMIDIA_GRUPO:-${CAIXINHA_GRUPO:-tela-nvidia}}
 DIR=/run/multimidia/input
 LOG=/var/log/multimidia-input.log
 mountpoint -q /run/multimidia || { mkdir -p /run/multimidia; mount -t tmpfs -o mode=0755,size=1m tmpfs /run/multimidia; }

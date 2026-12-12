@@ -27,7 +27,8 @@ import tema
 
 ENV = "/etc/multimidia/proxmox.env"
 VEGA = "/sys/class/drm/card1/device"
-ESTA_TELA = 106
+import local
+ESTA_TELA = local.ct_id()  # este container (o instalador grava em /etc/multimidia/caixinha.conf)
 
 CSS = """
 .si-raiz { padding: 18px 22px 24px 22px; }

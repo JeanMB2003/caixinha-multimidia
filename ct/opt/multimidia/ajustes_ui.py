@@ -1428,9 +1428,11 @@ class Ajustes:
             mac = open("/sys/class/net/eth0/address").read().strip()
         except OSError:
             mac = "?"
-        txt = {"versao": f"Caixinha {ver}", "ligada": self._uptime(), "rede": f"192.168.3.104 · cabo · MAC {mac}",
+        import local
+        meu_ip = local.ip()
+        txt = {"versao": f"Caixinha {ver}", "ligada": self._uptime(), "rede": f"{meu_ip} · cabo · MAC {mac}",
                "bt": str(e.get("bluetooth") or "—"), "ha": "conectado" if e.get("mqtt") else "desconectado",
-               "ponte": f"192.168.3.104 · chave {rapida_ui.M.ponte_chave()}"}
+               "ponte": f"{meu_ip} · chave {rapida_ui.M.ponte_chave()}"}
         for k, s in self.r_sobre_l.items():
             resumo(s, txt[k])
 

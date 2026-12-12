@@ -47,7 +47,7 @@ CONEXOES = [
      [("CHAVE", "Chave", "")], "ponte"),
 ]
 DICA = {"lanmouse": "Porta onde a caixinha espera o PC · aplicar reinicia o lan-mouse",
-        "ponte": "Endereço 192.168.3.104 · porta 8097",
+        "ponte": f"Endereço {__import__('local').ip()} · porta 8097",
         "sunshine": "Login do painel do Sunshine (porta 47990)"}
 
 CSS = """

@@ -3,7 +3,8 @@
 # Se a GPU e a da caixinha (grupo tela-nvidia), a caixinha e dona da tela e a sessao dela esta na
 # saida errada (HDMI sem monitor, ou virtual com monitor recem-ligado), reinicia a sessao, que
 # escolhe de novo (ver /usr/local/bin/multimidia-tela no CT).
-CT=${MULTIMIDIA_CT:-106}; GRUPO=${MULTIMIDIA_GRUPO:-tela-nvidia}; LOG=/var/log/tela-hook.log
+[ -r /etc/caixinha/caixinha.conf ] && . /etc/caixinha/caixinha.conf   # gravado pelo install.sh
+CT=${MULTIMIDIA_CT:-${CAIXINHA_CT:-106}}; GRUPO=${MULTIMIDIA_GRUPO:-${CAIXINHA_GRUPO:-tela-nvidia}}; LOG=/var/log/tela-hook.log
 if [ "$1" != laco ]; then  # nunca segura o udev
   timeout 5 systemd-run --no-block --no-ask-password --collect --quiet /usr/local/bin/multimidia-tela-hotplug laco "$1" >/dev/null 2>&1
   exit 0

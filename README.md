@@ -32,6 +32,38 @@ Ela junta num lugar só:
 O container **não tem privilégios** e não roda udev. O host prepara os dispositivos e avisa o container
 de cada "conectou/desconectou". Os detalhes estão em [docs/arquitetura.md](docs/arquitetura.md).
 
+## Instalação rápida
+
+No host Proxmox (8 ou 9), como root:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/JeanMB2003/caixinha-multimidia/main/install.sh)
+```
+
+ou, com o repositório clonado: `./install.sh`. O instalador pergunta, em menus:
+
+1. **Container:** ID, nome, storage, tamanho do disco, memória, núcleos, bridge, IP (DHCP ou fixo).
+2. **Vídeo:** qual placa (NVIDIA, Intel ou AMD), ou nenhuma (só tela virtual); saída HDMI de verdade ou virtual; orientação.
+3. **Som:** se vai ter, e qual placa do host toca.
+4. **Bluetooth:** se vai ter (usa o Bluetooth do próprio host).
+5. **USB:** se vai passar, e quais aparelhos (tela touch, teclado, controle). Vale a porta.
+6. **Opcionais:** Sunshine/Moonlight, Lan Mouse, YouTube Music, Chromium e Loja.
+
+Antes de mudar qualquer coisa, ele mostra um resumo e pede confirmação. Depois, Home Assistant, MQTT, Frigate,
+Proxmox, Sunshine e Lan Mouse se configuram **na própria caixinha**, no app Conexões.
+
+| Comando | O que faz |
+|---|---|
+| `./install.sh --simular` | Faz as perguntas e mostra tudo o que faria, sem mudar nada |
+| `./install.sh --atualizar <id>` | Recopia o programa da caixinha e reinicia a interface (configurações ficam) |
+| `./install.sh --desinstalar <id>` | Apaga o container (pede para digitar o ID) e as peças da caixinha no host |
+
+As respostas ficam em `/etc/caixinha/instalacoes/<id>.conf`, e o log em `/var/log/caixinha-instalador.log`.
+Para instalar sem perguntas, passe as respostas em variáveis (lista no topo de `instalador/perguntas.sh`), por exemplo:
+`CT_ID=120 GPU=nenhuma ORIENTACAO=retrato TEM_SOM=nao BT=nao USB=nao OPCIONAIS="sunshine" CONFIRMA=sim ./install.sh`.
+
+> Os guias abaixo explicam, peça por peça, o que o instalador faz, para quem quiser montar à mão ou entender.
+
 ## Guias
 
 | Guia | Para quê |
@@ -47,6 +79,8 @@ de cada "conectou/desconectou". Os detalhes estão em [docs/arquitetura.md](docs
 ## O que tem neste repositório
 
 ```
+install.sh          instalador (perguntas em menus; --simular, --atualizar, --desinstalar)
+instalador/         partes do instalador: perguntas, host, container, dentro-do-ct
 ct/                 arquivos de DENTRO do container, no mesmo caminho em que ficam lá
   opt/multimidia/       a interface (multimidia.py e módulos *_ui.py)
   opt/caixinha-bt/      ponte Bluetooth/MQTT com o Home Assistant
