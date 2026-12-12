@@ -20,6 +20,7 @@ from gi.repository import Gdk, GLib, Gtk, Pango
 
 import descanso
 import rapida_ui
+import tela_hw
 import tema
 
 PREFS = "/var/lib/multimidia/ajustes.json"
@@ -72,6 +73,8 @@ button.aj-tecla { min-width: 76px; min-height: 64px; border-radius: 999px; font-
                   box-shadow: none; background: alpha(white, 0.08); color: white; }
 .aj-titulo-pin { font-size: 19px; font-weight: 600; color: white; }
 .aj-erro { color: #F09595; font-size: 14px; }
+.calib-janela { background: #06102e; }
+.calib-txt { font-size: 22px; font-weight: 600; color: white; }
 """
 
 
@@ -598,6 +601,8 @@ class Ajustes:
         self._dnd()
         self._notif()
         self._tela()
+        self._resolucao()
+        self._hz()
         self._modo_tela()
         self._noturno()
         self._desligar()
@@ -889,12 +894,34 @@ class Ajustes:
         _w, self.r_desligar = linha(g, "Desligar a tela", "", "desktop_access_disabled", "#5F5E5A",
                                     lambda: self.vai("desligar"))
         _w, self.r_texto = linha(g, "Tamanho do texto", "", "format_size", "#378ADD", lambda: self.vai("texto"))
+        self.lbl_hdmi = rotulo("Tela HDMI", "aj-lbl", xalign=0)
+        p.append(self.lbl_hdmi)
+        self.g_hdmi = grupo(p)
+        _w, self.r_res = linha(self.g_hdmi, "Resolução", "", "aspect_ratio", "#185FA5", lambda: self.vai("resolucao"))
+        _w, self.r_hz = linha(self.g_hdmi, "Taxa de atualização", "", "speed", "#0F6E56", lambda: self.vai("hz"))
+        self.g_toque = grupo(p)
+        _w, self.r_toque = linha(self.g_toque, "Calibrar toque", "", "touch_app", "#993C1D", self._calibra_inicio)
         p.append(rotulo("Orientação", "aj-lbl", xalign=0))
         grupo_radios(p, [("retrato", "Retrato", "Tela em pé (9:16)"),
                          ("paisagem", "Paisagem", "Chega numa próxima versão", True, "em breve")], "retrato",
                      lambda v: None)
 
     def _mostra_tela(self):
+        hd = tela_hw.hdmi()
+        self.lbl_hdmi.set_visible(hd)
+        self.g_hdmi.set_visible(hd)
+        if hd:
+            w, h, hz = tela_hw.atual()
+            res, _hz = tela_hw.escolha()
+            nat = tela_hw.nativa()
+            resumo(self.r_res, f"{w}×{h}" + (" · nativa" if not res else (f" · nativa {nat.replace('x', '×')}"
+                                                                          if nat else "")))
+            resumo(self.r_hz, f"{hz:g} Hz")
+        toques = tela_hw.toques()
+        self.g_toque.set_visible(bool(toques))
+        if toques:
+            resumo(self.r_toque, toques[0][1] + (" · calibrado" if tela_hw.calibrado(toques[0][0]) else "")
+                   + (f" (+{len(toques) - 1})" if len(toques) > 1 else ""))
         p = prefs()
         resumo(self.r_modo_tela, ("Vívido" if p["cor_modo"] == "vivido" else "Natural") +
                {0: " · neutro"}.get(int(p["cor_balanco"]), " · mais frio" if p["cor_balanco"] < 0 else " · mais quente"))
@@ -917,6 +944,230 @@ class Ajustes:
         if b.ultimo is not None:
             chegou(b.ultimo)
         b.consulta(chegou)
+
+    # ---- Resolucao e taxa (so na saida HDMI de verdade)
+    def _resolucao(self):
+        p = self._pagina("resolucao", "Resolução")
+        p.append(rotulo("Só aparecem as resoluções 16:9 do monitor. Com 1280×720 a imagem fica mais nítida "
+                        "(sem escala fracionada).", "cx-sub", xalign=0, wrap=True, margin_start=6))
+        self.cx_res = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        p.append(self.cx_res)
+
+    def _mostra_resolucao(self):
+        _solta_filhos(self.cx_res)
+        nat = tela_hw.nativa()
+        res, _hz = tela_hw.escolha()
+        ops = [("", "Automática", f"A do monitor ({nat.replace('x', '×')})" if nat else "A do monitor")]
+        for (w, h), hzs in tela_hw.modos().items():
+            sub = "Recomendada · mais nítida" if min(w, h) == 720 else ("Nativa" if f"{w}x{h}" == nat else "")
+            ops.append((f"{w}x{h}", f"{w}×{h}", sub))
+        grupo_radios(self.cx_res, ops, res, lambda v: self._troca_tela(v, tela_hw.hz_padrao(v) if v else ""))
+
+    def _hz(self):
+        p = self._pagina("hz", "Taxa de atualização")
+        p.append(rotulo("60 Hz é o mais seguro: telas baratas podem piscar em taxas mais altas.", "cx-sub",
+                        xalign=0, wrap=True, margin_start=6))
+        self.cx_hz = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        p.append(self.cx_hz)
+
+    def _mostra_hz(self):
+        _solta_filhos(self.cx_hz)
+        w, h, agora = tela_hw.atual()
+        res, hz = tela_hw.escolha()
+        taxas = tela_hw.modos().get((w, h)) or [agora]
+        perto = min(taxas, key=lambda x: abs(x - 60))
+        ops = [(f"{x:g}", f"{x:g} Hz", "Padrão" if x == perto else "") for x in taxas]
+        marcado = next((v for v, *_ in ops if abs(float(v) - agora) < 0.05), "")
+        grupo_radios(self.cx_hz, ops, marcado, lambda v: self._troca_tela(res, v))
+
+    def _troca_tela(self, res, hz):
+        antes = tela_hw.estado_arquivos()
+        tela_hw.grava_escolha(res, hz)
+        if tela_hw.estado_arquivos() == antes:
+            return
+        tela_hw.aplica()
+
+        def volta():
+            tela_hw.restaura_arquivos(antes)
+            tela_hw.aplica()
+            self._apos_tela()
+        GLib.timeout_add(900, lambda: (self._confirma("Manter esta tela?", self._apos_tela, volta), False)[1])
+
+    def _apos_tela(self):
+        nome = self.pilha.get_visible_child_name()
+        f = getattr(self, f"_mostra_{nome}", None)
+        if f:
+            f()
+
+    def _confirma(self, titulo, manter, voltar, segundos=15):
+        """Manter / Voltar com contagem: sem resposta, volta como estava (tela preta ou toque torto nao prendem)."""
+        w = getattr(self, "conf_win", None)
+        if w is None:
+            w = self.c._janela_overlay("confirma-tela", "casa-janela")
+            sobre = Gtk.Overlay()
+            sobre.set_child(Gtk.Box(hexpand=True, vexpand=True))
+            cx = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, halign=Gtk.Align.CENTER,
+                         valign=Gtk.Align.CENTER, width_request=520)
+            cx.add_css_class("lm-dlg")
+            w._t = Gtk.Label(xalign=0, wrap=True)
+            w._t.add_css_class("lm-tit")
+            w._s = Gtk.Label(xalign=0, wrap=True)
+            w._s.add_css_class("lm-sub")
+            bts = Gtk.Box(spacing=10, halign=Gtk.Align.END, margin_top=6)
+            nao = Gtk.Button(label="Voltar")
+            nao.add_css_class("lm-bt")
+            nao.connect("clicked", lambda *_: self._conf_fim(False))
+            sim = Gtk.Button(label="Manter")
+            sim.add_css_class("lm-bt")
+            sim.add_css_class("ok")
+            sim.connect("clicked", lambda *_: self._conf_fim(True))
+            bts.append(nao)
+            bts.append(sim)
+            for x in (w._t, w._s, bts):
+                cx.append(x)
+            sobre.add_overlay(cx)
+            w.set_child(sobre)
+            self.conf_win = w
+        if getattr(self, "_conf_timer", None):
+            GLib.source_remove(self._conf_timer)
+        w._t.set_text(titulo)
+        self._conf = (manter, voltar)
+        self._conf_resta = segundos
+
+        def tique():
+            if self._conf_resta <= 0:
+                self._conf_timer = None
+                self._conf_fim(False)
+                return False
+            w._s.set_text(f"Volta como estava em {self._conf_resta} s")
+            self._conf_resta -= 1
+            return True
+        tique()
+        self._conf_timer = GLib.timeout_add(1000, tique)
+        self.c._mostra_suave(w)
+
+    def _conf_fim(self, manter):
+        if getattr(self, "_conf_timer", None):
+            GLib.source_remove(self._conf_timer)
+            self._conf_timer = None
+        conf, self._conf = getattr(self, "_conf", None), None
+        self.c._esconde_suave(self.conf_win)
+        if conf:
+            GLib.idle_add(lambda: ((conf[0] if manter else conf[1])(), False)[1])
+
+    # ---- Calibrar toque: 4 alvos em tela cheia; a matriz nova vale nos dois giros (ver tela_hw)
+    ALVOS = ((0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9))
+
+    def _calibra_inicio(self):
+        toques = tela_hw.toques()
+        if not toques:
+            self.c._aviso("Nenhuma tela de toque na caixinha", 3, "touch_app")
+            return
+        if len(toques) == 1:
+            self._calibra(toques[0])
+            return
+        rapida_ui.M.appinfo_ui.menu_simples(self.c, [
+            ("touch_app", n, lambda t=(i, n, m): self._calibra(t), False) for i, n, m in toques], 420)
+
+    def _calibra(self, toque):
+        if not hasattr(self, "cal_win"):
+            w = self.c._janela_overlay("calibra-toque", "calib-janela")
+            sobre = Gtk.Overlay()
+            area = Gtk.DrawingArea(hexpand=True, vexpand=True)
+            area.set_draw_func(self._cal_desenha)
+            g = Gtk.GestureClick(button=0)
+            g.set_touch_only(True)  # mouse (Moonlight, Lan Mouse) nao conta: so o dedo na tela
+            g.connect("pressed", self._cal_toque)
+            area.add_controller(g)
+            sobre.set_child(area)
+            cx = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, halign=Gtk.Align.CENTER,
+                         valign=Gtk.Align.CENTER)
+            self.cal_txt = rotulo("", "calib-txt")
+            self.cal_sub = rotulo("", "cx-sub", wrap=True, justify=Gtk.Justification.CENTER)
+            cancela = Gtk.Button(label="Cancelar", halign=Gtk.Align.CENTER, margin_top=10)
+            cancela.add_css_class("lm-bt")
+            cancela.connect("clicked", lambda *_: self._cal_fecha())
+            for x in (self.cal_txt, self.cal_sub, cancela):
+                cx.append(x)
+            sobre.add_overlay(cx)
+            w.set_child(sobre)
+            self.cal_win, self.cal_area = w, area
+        self.cal = {"toque": toque, "pts": [], "giro": tela_hw.giro()}
+        self._cal_textos()
+        self.c._mostra_suave(self.cal_win)
+        self.cal_area.queue_draw()
+        self._cal_vigia = GLib.timeout_add_seconds(40, lambda: (self._cal_fecha(), False)[1])
+
+    def _cal_textos(self, erro=""):
+        n = len(self.cal["pts"])
+        self.cal_txt.set_text("Toque no centro do alvo")
+        self.cal_sub.set_text(erro or f"{n + 1} de {len(self.ALVOS)}")
+
+    def _cal_desenha(self, _a, cr, w, h, *_):
+        import math
+        if not getattr(self, "cal", None):
+            return
+        n = len(self.cal["pts"])
+        for i, (ax, ay) in enumerate(self.ALVOS):
+            x, y = ax * w, ay * h
+            if i < n:
+                cr.set_source_rgba(0.36, 0.79, 0.65, 0.9)
+            elif i == n:
+                cr.set_source_rgba(0.43, 0.66, 1, 1)
+            else:
+                cr.set_source_rgba(1, 1, 1, 0.12)
+            cr.set_line_width(3 if i == n else 2)
+            cr.arc(x, y, 34, 0, 2 * math.pi)
+            cr.stroke()
+            if i == n:
+                cr.move_to(x - 50, y)
+                cr.line_to(x + 50, y)
+                cr.move_to(x, y - 50)
+                cr.line_to(x, y + 50)
+                cr.set_line_width(1.5)
+                cr.stroke()
+                cr.arc(x, y, 5, 0, 2 * math.pi)
+                cr.fill()
+
+    def _cal_toque(self, _g, _n, x, y):
+        if not getattr(self, "cal", None):
+            return
+        w, h = self.cal_area.get_width(), self.cal_area.get_height()
+        self.cal["pts"].append((x / w, y / h))
+        if len(self.cal["pts"]) < len(self.ALVOS):
+            self._cal_textos()
+            self.cal_area.queue_draw()
+            return
+        ident, _nome, antes = self.cal["toque"]
+        try:
+            nova, erro = tela_hw.calcula(ident, antes, self.cal["pts"], self.ALVOS, self.cal["giro"])
+        except ValueError:
+            self.cal["pts"] = []
+            self._cal_textos("Os toques ficaram muito longe dos alvos. Vamos de novo.")
+            self.cal_area.queue_draw()
+            return
+        print(f"calibra: giro={self.cal['giro']} toques={[(round(x, 4), round(y, 4)) for x, y in self.cal['pts']]} "
+              f"antes={antes} nova={[round(v, 5) for v in nova]} erro={erro:.4f}", flush=True)
+        self._cal_fecha()
+        tela_hw.aplica_matriz(ident, nova)
+
+        def manter():
+            tela_hw.salva_matrizes()
+            self._mostra_tela()
+            self.c._aviso("Toque calibrado", 2, "touch_app")
+
+        def voltar():
+            tela_hw.aplica_matriz(ident, antes)
+            self._mostra_tela()
+        GLib.timeout_add(300, lambda: (self._confirma("O toque ficou certo?", manter, voltar), False)[1])
+
+    def _cal_fecha(self):
+        if getattr(self, "_cal_vigia", None):
+            GLib.source_remove(self._cal_vigia)
+            self._cal_vigia = None
+        self.cal = None
+        if hasattr(self, "cal_win"):
+            self.c._esconde_suave(self.cal_win)
 
     # ---- Modo de tela (Vivido / Natural + balanco de branco), previa com o papel de parede do sistema
     def _modo_tela(self):
@@ -1481,6 +1732,11 @@ def _backups():
                       reverse=True)
     except OSError:
         return []
+
+
+def _solta_filhos(cx):
+    while (f := cx.get_first_child()) is not None:
+        cx.remove(f)
 
 
 def _solta(w):

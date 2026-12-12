@@ -51,7 +51,9 @@ ou com o mouse do PC pelo Lan Mouse.
 ## Ajustes
 - **Som:** saída e volume.
 - **Bluetooth:** aparelhos, parear e visibilidade.
-- **Tela:** orientação em pé ou deitada e brilho, inclusive por DDC no monitor.
+- **Tela:** orientação em pé e brilho, inclusive por DDC no monitor. Na saída HDMI: resolução (só 16:9) e taxa de
+  atualização, e calibração do toque com 4 alvos. A calibração fica no espaço do painel, então continua certa se a
+  tela girar. Toda troca pergunta "Manter?" e volta sozinha em 15 s se ninguém confirmar.
 - **Tema:** claro, escuro ou automático, e modo noturno com horário. O modo noturno também limita o brilho.
 - **Notificações:**
   - do Home Assistant, por MQTT `caixinha/notificar`;
