@@ -1,0 +1,15 @@
+#!/bin/sh
+# baixar-papeis - baixa os papeis de parede "Colors" do ChromeOS para /opt/multimidia/papeis.
+# As imagens NAO vem neste repositorio: sao do Google (ChromeOS). Origem usada:
+#   https://github.com/pacman2108/wallpapers-chromeos/tree/master/Colors
+set -e
+DEST=${1:-/opt/multimidia/papeis}
+BASE=https://raw.githubusercontent.com/pacman2108/wallpapers-chromeos/master/Colors
+mkdir -p "$DEST"
+for n in Berry Bubbly Dreamy Fizzy Hazy Misty Mystery Peachy Shimmery Spacey Stormy Swirly; do
+  [ -s "$DEST/$n.jpg" ] && continue
+  echo "baixando $n.jpg"
+  curl -fsSL -o "$DEST/$n.jpg.tmp" "$BASE/$n.jpg" && mv "$DEST/$n.jpg.tmp" "$DEST/$n.jpg"
+done
+chmod 644 "$DEST"/*.jpg
+echo "papeis de parede em $DEST"

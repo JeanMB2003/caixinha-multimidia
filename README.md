@@ -66,8 +66,10 @@ extensao-caixinha/  extensão do Chrome/Edge "Tocar na Caixinha"
 **Segredos não vão para o git.** Tokens e senhas (Home Assistant, MQTT, Proxmox, Sunshine), a chave da
 ponte da extensão e o PIN ficam só na caixinha. Aqui há apenas os arquivos `*.exemplo`.
 
-**Papéis de parede não estão incluídos.** Coloque os seus `.jpg` em `/opt/multimidia/papeis/` ou
-escolha uma foto sua em Ajustes › Papel de parede.
+**Papéis de parede:** as imagens são do ChromeOS (Google) e não vêm no repositório. O script
+`/usr/local/sbin/baixar-papeis` baixa as 12 imagens da coleção "Colors" de
+[pacman2108/wallpapers-chromeos](https://github.com/pacman2108/wallpapers-chromeos/tree/master/Colors)
+para `/opt/multimidia/papeis/`. Também dá para usar as suas imagens ou uma foto sua em Ajustes › Papel de parede.
 
 ## Licença e créditos
 

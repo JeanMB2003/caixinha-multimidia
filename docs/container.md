@@ -59,6 +59,7 @@ pct exec 106 -- chown -R som:som /home/som/.config
 pct exec 106 -- sh -c 'chmod 755 /usr/local/bin/* /usr/local/sbin/* /opt/multimidia/multimidia-ui; chmod 440 /etc/sudoers.d/*'
 pct exec 106 -- mkdir -p /var/lib/multimidia /var/log/multimidia
 pct exec 106 -- chown som:som /var/lib/multimidia /var/log/multimidia
+pct exec 106 -- /usr/local/sbin/baixar-papeis   # papéis de parede (ChromeOS "Colors"), baixados da internet
 ```
 
 Depois, crie as configs de verdade a partir dos `*.exemplo`. Também dá para preencher tudo depois pelo app

@@ -51,7 +51,9 @@ sua licença, publicada no respectivo repositório.
 
 - **Binários de terceiros**, como Lan Mouse, Sunshine, YouTube Music e o driver NVIDIA: baixe dos sites
   oficiais acima.
-- **Papéis de parede:** use as suas próprias imagens.
+- **Papéis de parede:** são as imagens "Colors" do **ChromeOS**, do Google, e os direitos são do Google. Elas não
+  ficam neste repositório: o script `ct/usr/local/sbin/baixar-papeis` as baixa da coleção publicada em
+  https://github.com/pacman2108/wallpapers-chromeos. Obrigado a quem reuniu e publicou a coleção.
 
 Se você é autor de algum desses projetos e quer que algo seja corrigido ou citado de outro jeito, abra uma
 *issue*.
