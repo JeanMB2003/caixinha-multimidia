@@ -633,6 +633,7 @@ class Ajustes:
         self._seguranca()
         self._sistema()
         self._ota()
+        self._nome()
         self._externa("sistema", "Monitor do servidor")
         self._datahora()
         self._backup()
@@ -1796,9 +1797,38 @@ class Ajustes:
             resumo(self.r_ota_volta, "Pronto, reiniciando…" if cod == 0 else f"Não deu: {err or cod}")
         self._ota_roda(["voltar"], fim)
 
+    # ---- Nome da caixinha (central de acoes, Home Assistant, Bluetooth e Moonlight)
+    def _nome(self):
+        p = self._pagina("nome", "Nome da caixinha")
+        p.append(rotulo("Aparece na central de ações, no Home Assistant, no Bluetooth dos celulares e no Moonlight.",
+                        "cx-sub", xalign=0, wrap=True, margin_start=6))
+        campo = Gtk.Box(margin_start=6, margin_end=6)
+        campo.add_css_class("casa-campo")
+        self.e_nome = Gtk.Entry(hexpand=True, max_length=40, placeholder_text="Ex.: Caixinha da sala")
+        self.e_nome.connect("activate", lambda *_: self._salva_nome())
+        campo.append(self.e_nome)
+        p.append(campo)
+        bts = Gtk.Box(halign=Gtk.Align.END, margin_end=6)
+        b = Gtk.Button(label="Salvar")
+        b.add_css_class("botao")
+        b.add_css_class("azul")
+        b.connect("clicked", lambda *_: self._salva_nome())
+        bts.append(b)
+        p.append(bts)
+
+    def _mostra_nome(self):
+        self.e_nome.set_text(getattr(self.c, "nome_caixinha", None) or "Caixinha")
+
+    def _salva_nome(self):
+        nome = self.e_nome.get_text().strip()
+        if nome:
+            self.c.renomear(nome)
+            self.volta()
+
     def _sobre(self):
         p = self._pagina("sobre", "Sobre")
         g = grupo(p)
+        _w, self.r_nome = linha(g, "Nome da caixinha", "", "edit", "#7F77DD", lambda: self.vai("nome"))
         self.r_sobre_l = {}
         for k, nome, ic, cor in (("versao", "Versão", "info", "#185FA5"), ("ligada", "Ligada há", "timer", "#5F5E5A"),
                                  ("rede", "Rede", "lan", "#1d9e75"), ("bt", "Bluetooth", "bluetooth", "#2f6fe4"),
@@ -1824,6 +1854,7 @@ class Ajustes:
             mac = "?"
         import local
         meu_ip = local.ip()
+        resumo(self.r_nome, getattr(self.c, "nome_caixinha", None) or "Caixinha")
         txt = {"versao": f"Caixinha {ver}", "ligada": self._uptime(), "rede": f"{meu_ip} · cabo · MAC {mac}",
                "bt": str(e.get("bluetooth") or "—"), "ha": "conectado" if e.get("mqtt") else "desconectado",
                "ponte": f"{meu_ip} · chave {rapida_ui.M.ponte_chave()}"}

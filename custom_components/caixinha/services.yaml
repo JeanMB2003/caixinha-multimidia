@@ -1,0 +1,50 @@
+tocar:
+  fields:
+    caixinha:
+      selector:
+        config_entry:
+          integration: caixinha
+    busca:
+      required: true
+      example: "tempo perdido legião urbana"
+      selector:
+        text:
+abrir_app:
+  fields:
+    caixinha:
+      selector:
+        config_entry:
+          integration: caixinha
+    app:
+      required: true
+      selector:
+        select:
+          options: ["youtube music", "rádio", "câmeras", "casa", "bluetooth", "ajustes", "links", "navegador", "início"]
+trocar_saida:
+  fields:
+    caixinha:
+      selector:
+        config_entry:
+          integration: caixinha
+    saida:
+      required: true
+      example: "bluetooth"
+      selector:
+        text:
+midia:
+  fields:
+    caixinha:
+      selector:
+        config_entry:
+          integration: caixinha
+    acao:
+      required: true
+      selector:
+        select:
+          options: ["pausar", "continuar", "tocar_pausar", "proxima", "anterior", "volume", "aumentar", "diminuir"]
+    valor:
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"

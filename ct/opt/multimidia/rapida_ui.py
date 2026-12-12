@@ -1173,7 +1173,8 @@ class CentralRapida:
         av.set_hexpand(False)
         cab.append(av)
         tx = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, hexpand=True)
-        tx.append(rotulo("Caixinha", "rp-nome", xalign=0))
+        self.lbl_nome = rotulo(getattr(c, "nome_caixinha", None) or "Caixinha", "rp-nome", xalign=0)
+        tx.append(self.lbl_nome)  # nome da caixinha (Ajustes > Sobre > Nome)
         self.lbl_sub = rotulo("", "rp-sub", xalign=0, visible=False)  # (sem o IP: tecnico demais aqui)
         tx.append(self.lbl_sub)
         cab.append(tx)
@@ -1414,6 +1415,8 @@ class CentralRapida:
 
     # -- interface com a central (lista self.c.paineis)
     def aplica(self, e):
+        if e.get("nome") and self.lbl_nome.get_text() != e["nome"]:
+            self.lbl_nome.set_text(e["nome"])
         v = e.get("volume")
         if v is not None and not getattr(self.c, "_vol_timer", None):
             self.c._mexendo_vol = True

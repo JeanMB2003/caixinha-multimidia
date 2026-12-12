@@ -1,0 +1,97 @@
+{
+  "config": {
+    "flow_title": "{nome}",
+    "step": {
+      "user": {
+        "title": "Adicionar caixinha",
+        "description": "Digite o IP da caixinha (normalmente o HA acha sozinho).",
+        "data": {
+          "host": "IP da caixinha"
+        }
+      },
+      "confirmar": {
+        "title": "Configurar {nome}",
+        "description": "Achei a caixinha **{nome}** em {host}.\n\nAo continuar, ela mostra um código de 6 dígitos na tela. O HA vai mandar para ela o MQTT e o acesso ao painel Casa, e adicionar o player MPD."
+      },
+      "codigo": {
+        "title": "Código da tela",
+        "description": "Digite o código que apareceu na tela da {nome} (vale 3 minutos).\n\nUsuário e senha do MQTT: deixe vazio se você usa o app Mosquitto do Home Assistant (crio um usuário só para esta caixinha). Preencha só se o seu broker é outro.",
+        "data": {
+          "codigo": "Código",
+          "mqtt_usuario": "Usuário MQTT (opcional)",
+          "mqtt_senha": "Senha MQTT (opcional)"
+        }
+      }
+    },
+    "error": {
+      "nao_responde": "A caixinha não respondeu. Ela está ligada e na mesma rede?",
+      "codigo_errado": "Código errado ou vencido. Volte um passo para pedir outro."
+    },
+    "abort": {
+      "already_configured": "Esta caixinha já está configurada.",
+      "nao_responde": "A caixinha não respondeu."
+    }
+  },
+  "services": {
+    "tocar": {
+      "name": "Tocar no YouTube Music",
+      "description": "Busca e toca uma música, artista, álbum ou playlist no YouTube Music da caixinha. Use sempre que pedirem para tocar/colocar música.",
+      "fields": {
+        "caixinha": {
+          "name": "Caixinha",
+          "description": "Qual caixinha (opcional se só tem uma)."
+        },
+        "busca": {
+          "name": "Busca",
+          "description": "O que tocar."
+        }
+      }
+    },
+    "abrir_app": {
+      "name": "Abrir app",
+      "description": "Abre um app ou tela na caixinha.",
+      "fields": {
+        "caixinha": {
+          "name": "Caixinha",
+          "description": "Qual caixinha (opcional se só tem uma)."
+        },
+        "app": {
+          "name": "App",
+          "description": "Qual app abrir."
+        }
+      }
+    },
+    "trocar_saida": {
+      "name": "Trocar saída de áudio",
+      "description": "Troca onde o som sai. Aceita parte do nome: bluetooth, P2, USB, HDMI.",
+      "fields": {
+        "caixinha": {
+          "name": "Caixinha",
+          "description": "Qual caixinha (opcional se só tem uma)."
+        },
+        "saida": {
+          "name": "Saída",
+          "description": "Nome ou parte do nome da saída."
+        }
+      }
+    },
+    "midia": {
+      "name": "Controle de mídia",
+      "description": "Pausar, continuar, próxima, anterior; volume = valor exato em %; aumentar/diminuir = quantos % (padrão 10).",
+      "fields": {
+        "caixinha": {
+          "name": "Caixinha",
+          "description": "Qual caixinha (opcional se só tem uma)."
+        },
+        "acao": {
+          "name": "Ação",
+          "description": "O que fazer."
+        },
+        "valor": {
+          "name": "Valor (%)",
+          "description": "Volume exato, ou quanto aumentar/diminuir."
+        }
+      }
+    }
+  }
+}

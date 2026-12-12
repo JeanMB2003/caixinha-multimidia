@@ -316,7 +316,8 @@ def ponte_inicia(central):
                 self.end_headers()
                 self.wfile.write(corpo)
                 return
-            self._resp(200, {"ok": True, "nome": "Caixinha"} if self.path.startswith("/status") else {"ok": False})
+            self._resp(200, {"ok": True, "nome": getattr(central, "nome_caixinha", None) or "Caixinha"}
+                       if self.path.startswith("/status") else {"ok": False})
 
         def do_POST(self):
             if self.path.startswith("/papel"):
@@ -4989,7 +4990,8 @@ class Central(Gtk.Application):
         j = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, halign=Gtk.Align.CENTER,
                     valign=Gtk.Align.CENTER, hexpand=True)
         j.add_css_class("janela-pin")
-        j.append(icone("bluetooth_searching", "topo-icone"))
+        self.pin_icone = icone("bluetooth_searching", "topo-icone")
+        j.append(self.pin_icone)
         self.pin_txt = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER, max_width_chars=34)
         self.pin_txt.add_css_class("pin-texto")
         self.pin_cod = Gtk.Label()
@@ -5595,8 +5597,18 @@ class Central(Gtk.Application):
         if self._mudou("pin", e.get("pin")):
             p = e.get("pin")
             if p:
+                for f in ("rapida", "calendario", "ajustes_flut"):  # paineis flutuantes ficavam por cima
+                    try:
+                        getattr(self, f).fecha()
+                    except Exception:  # noqa: BLE001 - ja fechado
+                        pass
+                self.pin_icone.set_text("home" if p.get("tipo") == "ha" else "bluetooth_searching")
                 self.pin_botoes.set_visible(p.get("tipo") == "confirmar")
-                if p.get("codigo"):
+                if p.get("tipo") == "ha":  # integracao Caixinha do Home Assistant pedindo para parear
+                    self.pin_txt.set_text("O Home Assistant quer configurar esta caixinha.\n"
+                                          "Digite este código lá (vale 3 minutos):")
+                    self.pin_cod.set_text(p["codigo"])
+                elif p.get("codigo"):
                     self.pin_txt.set_text(f"Parear com “{p['aparelho']}”?\nConfira se o código é o mesmo no aparelho.")
                     self.pin_cod.set_text(p["codigo"])
                 else:
@@ -5606,8 +5618,31 @@ class Central(Gtk.Application):
                 sway("workspace", "inicio")
             else:
                 self.pin_box.set_visible(False)
+        # configurada pela integracao do HA: o caixinha_bt reinicia com o MQTT novo; a tela recarrega (painel Casa)
+        if e.get("ha_ok") and self._mudou("ha_ok", e.get("ha_ok")) and getattr(self, "_ha_ok_visto", None) is not None:
+            self.pin_botoes.set_visible(False)
+            self.pin_txt.set_text("Pronto! Caixinha ligada ao Home Assistant.\nA tela recarrega em instantes.")
+            self.pin_cod.set_text("")
+            self.pin_box.set_visible(True)
+            GLib.timeout_add_seconds(4, lambda: (self.reinicia_interface(), False)[1])
+        self._ha_ok_visto = e.get("ha_ok")
+        if e.get("nome") and e.get("nome") != getattr(self, "nome_caixinha", None):
+            self.nome_caixinha = e["nome"]
         self.ajustes.atualiza_estado()
         return False
+
+    def renomear(self, nome):
+        """Nome da caixinha: central de acoes, Home Assistant (MQTT + mDNS), Bluetooth e Moonlight (Sunshine)."""
+        nome = " ".join((nome or "").split())[:40]
+        if not nome:
+            return
+        self.nome_caixinha = nome
+        api_cmd("renomear", nome)
+        if hasattr(self, "rapida"):
+            self.rapida.lbl_nome.set_text(nome)
+        # o Sunshine le o nome ao iniciar (multimidia-sunshine): reinicia depois do caixinha_bt gravar
+        GLib.timeout_add_seconds(2, lambda: (subprocess.Popen(["/usr/local/bin/multimidia-sunshine"],
+                                                              start_new_session=True), False)[1])
 
     def escolher_player(self, nome):
         self.mpris.escolhido = nome

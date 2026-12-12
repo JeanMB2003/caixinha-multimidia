@@ -1,14 +1,53 @@
 #!/bin/sh
 # multimidia-sunshine        -> (re)inicia o Sunshine supervisionado dentro da sessao sway
 # multimidia-sunshine laco   -> (interno) mantem o Sunshine vivo: se cair/travar, volta em 3 s
+#
+# Cada caixinha e um "PC" diferente no Moonlight: o nome vem de Ajustes > Sobre > Nome da caixinha e o
+# ID/certificado sao proprios. Container clonado / restaurado em outra maquina (MAC do eth0 mudou) ganha ID e
+# certificado novos - senao o Moonlight acha que as duas caixinhas sao a mesma.
 LOG=/var/log/multimidia/sunshine.log
 if [ "$1" != laco ]; then
   pkill -f "multimidia-sunshine laco" 2>/dev/null; pkill -x sunshine 2>/dev/null; sleep 1
   setsid /usr/local/bin/multimidia-sunshine laco >/dev/null 2>&1 &
   exit 0
 fi
+identidade() {
+  python3 - <<'PY'
+import json, os, uuid
+LIB = "/var/lib/multimidia"
+mac = open("/sys/class/net/eth0/address").read().strip() if os.path.exists("/sys/class/net/eth0/address") else ""
+marca = os.path.join(LIB, "sunshine.mac")
+antes = open(marca).read().strip() if os.path.exists(marca) else None
+if antes is not None and mac and antes != mac:
+    # clone: ID novo, sem os aparelhos pareados do original, e certificado novo (o Sunshine gera outro)
+    est = os.path.join(LIB, "sunshine_state.json")
+    try:
+        d = json.load(open(est))
+        r = d.get("root", d)
+        r["uniqueid"] = str(uuid.uuid4()).upper()
+        r["named_devices"] = []
+        json.dump(d, open(est, "w"), indent=4)
+    except (OSError, ValueError):
+        pass
+    cred = os.path.expanduser("~/.config/sunshine/credentials")
+    for f in ("cacert.pem", "cakey.pem"):
+        try:
+            os.remove(os.path.join(cred, f))
+        except OSError:
+            pass
+    print("[multimidia] caixinha clonada: Sunshine com ID e certificado novos", flush=True)
+if mac and antes != mac:
+    open(marca, "w").write(mac)
+try:
+    nome = json.load(open(os.path.join(LIB, "identidade.json"))).get("nome") or "Caixinha"
+except (OSError, ValueError):
+    nome = "Caixinha"
+print("".join(c for c in nome if c.isalnum() or c in " -_.")[:40] or "Caixinha")
+PY
+}
 while true; do
-  sunshine /etc/multimidia/sunshine.conf >> $LOG 2>&1
+  NOME=$(identidade 2>>$LOG)
+  sunshine /etc/multimidia/sunshine.conf "sunshine_name=${NOME:-Caixinha}" >> $LOG 2>&1
   echo "[multimidia] sunshine saiu (codigo $?), reiniciando em 3 s" >> $LOG
   sleep 3
 done

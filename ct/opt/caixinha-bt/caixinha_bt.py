@@ -55,7 +55,51 @@ MQTT_PORT = int(CFG.get("MQTT_PORT") or "1883")
 MQTT_USER = CFG.get("MQTT_USER")
 MQTT_PASS = CFG.get("MQTT_PASS")
 
-NODE = "caixinha_bt"
+# ---------------------------------------------------------------- identidade (uma por caixinha)
+# /var/lib/multimidia/identidade.json: {"id", "nome", "node", "mac"}. O id/node mudam se o MAC do eth0 mudar
+# (container clonado / restaurado em outra maquina): duas caixinhas nunca dividem o mesmo dispositivo no HA.
+# A caixinha que ja existia antes disso (com MQTT configurado) fica com o node antigo "caixinha_bt": o HA,
+# os scripts e as automacoes dela continuam iguais.
+IDENT = "/var/lib/multimidia/identidade.json"
+
+
+def _mac():
+    try:
+        return open("/sys/class/net/eth0/address").read().strip()
+    except OSError:
+        return ""
+
+
+def _carrega_identidade():
+    import uuid
+    try:
+        d = json.load(open(IDENT, encoding="utf8"))
+    except (OSError, ValueError):
+        d = {}
+    mac, mudou = _mac(), False
+    if not d.get("id"):
+        d = {"id": uuid.uuid4().hex[:8], "nome": "Caixinha", "mac": mac,
+             "node": "caixinha_bt" if MQTT_HOST else None}
+        mudou = True
+    elif mac and d.get("mac") != mac:  # clone: identidade nova (o nome fica)
+        d.update(id=uuid.uuid4().hex[:8], mac=mac, node=None)
+        mudou = True
+    if not d.get("node"):
+        d["node"] = f"caixinha_{d['id']}"
+        mudou = True
+    if mudou:
+        try:
+            with open(IDENT + ".tmp", "w", encoding="utf8") as f:
+                json.dump(d, f, ensure_ascii=False)
+            os.replace(IDENT + ".tmp", IDENT)
+        except OSError as e:
+            print(f"[identidade] {e}", flush=True)
+    return d
+
+
+IDENTIDADE = _carrega_identidade()
+NODE = IDENTIDADE["node"]
+LEGADO = NODE == "caixinha_bt"  # entidades com os ids de antes (caixinha_saida_de_audio...)
 BASE = f"caixinha/{NODE}"
 DISC = "homeassistant"
 NADA = "—"
@@ -69,11 +113,19 @@ SUNSHINE = "https://127.0.0.1:47990"
 SUNSHINE_CREDS = "/etc/multimidia/sunshine.creds"
 MPD = ("127.0.0.1", 6600)
 
+def _versao():
+    try:
+        return open("/opt/multimidia/VERSAO", encoding="utf8").readline().strip()
+    except OSError:
+        return ""
+
+
 DEVICE = {
     "identifiers": [NODE],
-    "name": "Caixinha Bluetooth",
+    "name": IDENTIDADE.get("nome") or "Caixinha",
     "manufacturer": "Caixinha",
-    "model": "PipeWire + bluez + central multimidia",
+    "model": "Caixinha multimídia",
+    "sw_version": _versao(),
 }
 
 lock = threading.RLock()
@@ -550,6 +602,18 @@ class Agente:
         if self.bus:
             self.GLib.idle_add(_faz)
 
+    def apelido(self, nome):
+        def _faz():  # (no laco do GLib, como o visivel)
+            try:
+                props = self.dbus.Interface(self.bus.get_object("org.bluez", "/org/bluez/hci0"),
+                                            "org.freedesktop.DBus.Properties")
+                props.Set("org.bluez.Adapter1", "Alias", self.dbus.String(nome))
+            except Exception as e:  # noqa: BLE001 - sem adaptador / bluez parado
+                print(f"[bt] apelido: {e}", flush=True)
+            return False
+        if self.pronto:
+            self.GLib.idle_add(_faz)
+
     def esta_visivel(self):
         try:
             props = self.dbus.Interface(self.bus.get_object("org.bluez", "/org/bluez/hci0"),
@@ -573,7 +637,7 @@ def entity(component, key, name, extra):
     cfg = {
         "name": name,
         "unique_id": f"{NODE}_{key}",
-        "object_id": f"caixinha_{key}",
+        "object_id": f"caixinha_{key}" if LEGADO else f"{NODE}_{key}",
         "device": DEVICE,
         "availability_topic": f"{BASE}/disponivel",
         **extra,
@@ -1069,7 +1133,9 @@ def comando(nome, valor=""):
             publish_faixa()
         return
     print(f"[comando] {nome} = {valor}", flush=True)
-    if nome == "midia":
+    if nome == "renomear":
+        renomeia(valor)
+    elif nome == "midia":
         midia(str(valor))
     elif nome == "saida":
         with lock:
@@ -1209,6 +1275,7 @@ def estado_json():
             "procurando": state["scanning"], "visivel": state["visivel"], "pin": state["pin"],
             "mpd": state["mpd"],
             "tem_tocando": state["tocando"] is not None,  # False: servico reiniciou, a central reenvia
+            "nome": IDENTIDADE.get("nome") or "Caixinha", "node": NODE, "ha_ok": ha_par["ok"],
         }
     s["saida_atual"] = default_sink()
     s["volume"] = get_volume()
@@ -1251,9 +1318,169 @@ class Api(BaseHTTPRequestHandler):
             self._json({"erro": str(e)}, 400)
 
 
+# ---------------------------------------------------------------- nome e pareamento com o Home Assistant
+# A integracao "Caixinha" do HA acha a caixinha na rede (mDNS _caixinha._tcp, porta 8096) e:
+#   GET  /ha/info                -> id, nome, node, versao (sem segredo nenhum)
+#   POST /ha/codigo              -> a caixinha mostra um codigo de 6 digitos na tela (vale 3 min)
+#   POST /ha/configurar {codigo, mqtt: {host, port, user, pass}, ha: {url, token}}
+#                                -> grava mqtt.env e ha.env e reinicia este servico ja conectado
+HA_PORTA = 8096
+ha_par = {"codigo": None, "ate": 0, "erros": 0, "ok": 0}
+_avahi = {"p": None}
+
+
+def _salva_identidade():
+    with open(IDENT + ".tmp", "w", encoding="utf8") as f:
+        json.dump(IDENTIDADE, f, ensure_ascii=False)
+    os.replace(IDENT + ".tmp", IDENT)
+
+
+def _meu_ip():
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as so:
+            so.connect(("192.0.2.1", 9))  # (nao envia nada: so escolhe a interface da rede)
+            return so.getsockname()[0]
+    except OSError:
+        return ""
+
+
+def anuncia():
+    """mDNS: o HA acha a caixinha sozinho (o nome do servico e o nome da caixinha). O avahi do container
+    pode ser o do host (socket compartilhado): o endereco tem que ser o desta caixinha, com host proprio."""
+    for p in _avahi.values():
+        if p and p.poll() is None:
+            p.terminate()
+    ip = _meu_ip()
+    host = f"caixinha-{IDENTIDADE['id']}.local"
+    try:
+        if ip:
+            _avahi["h"] = subprocess.Popen(["avahi-publish", "-a", "-R", host, ip],
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        _avahi["p"] = subprocess.Popen(
+            ["avahi-publish", "-s"] + (["-H", host] if ip else []) +
+            [IDENTIDADE.get("nome") or "Caixinha", "_caixinha._tcp", str(HA_PORTA),
+             f"id={IDENTIDADE['id']}", f"node={NODE}", f"versao={_versao()}"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        print(f"[mdns] {e}", flush=True)
+
+
+def renomeia(nome):
+    nome = re.sub(r"\s+", " ", str(nome or "")).strip()[:40]
+    if not nome or nome == IDENTIDADE.get("nome"):
+        return
+    IDENTIDADE["nome"] = nome
+    DEVICE["name"] = nome
+    try:
+        _salva_identidade()
+    except OSError as e:
+        print(f"[nome] {e}", flush=True)
+    print(f"[nome] {nome}", flush=True)
+    agente.apelido(nome)  # nome que os celulares veem no Bluetooth (bluetoothctl nao funciona no container)
+    anuncia()
+    if client.is_connected():
+        publish_discovery()  # o HA atualiza o nome do dispositivo
+
+
+def _escreve_env(caminho, cabecalho, valores):
+    linhas = [f"# {cabecalho} (gravado pela integracao Caixinha do Home Assistant)"]
+    for k, v in valores.items():
+        v = str(v)
+        if "\n" in v or "\r" in v:
+            raise ValueError(f"valor invalido em {k}")
+        linhas.append(f"{k}={v}")
+    # no lugar (a pasta e do root; o arquivo e root:som 660, criado pelo instalador)
+    with open(caminho, "w", encoding="utf8") as f:
+        f.write("\n".join(linhas) + "\n")
+
+
+def ha_configurar(d):
+    import hmac
+    cod = str(d.get("codigo") or "")
+    with lock:
+        certo = ha_par["codigo"] and time.time() < ha_par["ate"] and hmac.compare_digest(cod, ha_par["codigo"])
+        if not certo:
+            ha_par["erros"] += 1
+            if ha_par["erros"] >= 5:  # chute: o codigo morre, tem que pedir outro
+                ha_par["codigo"] = None
+                state["pin"] = None
+            return 403, {"erro": "codigo errado ou vencido"}
+        ha_par["codigo"] = None
+        state["pin"] = None
+    m, h = d.get("mqtt") or {}, d.get("ha") or {}
+    if not m.get("host"):
+        return 400, {"erro": "faltou o servidor MQTT"}
+    _escreve_env("/etc/caixinha/mqtt.env", "Broker MQTT",
+                 {"MQTT_HOST": m["host"], "MQTT_PORT": int(m.get("port") or 1883),
+                  "MQTT_USER": m.get("user", ""), "MQTT_PASS": m.get("pass", "")})
+    if h.get("url") and h.get("token"):
+        _escreve_env("/etc/multimidia/ha.env", "Home Assistant do painel Casa",
+                     {"HA_URL": str(h["url"]).rstrip("/"), "HA_TOKEN": h["token"]})
+    ha_par["ok"] = int(time.time())  # a central ve no /estado e recarrega
+    print("[ha] configurada pela integracao do Home Assistant; reiniciando", flush=True)
+    threading.Timer(4, lambda: os._exit(0)).start()  # o systemd religa com o mqtt.env novo
+    return 200, {"ok": True, "node": NODE, "id": IDENTIDADE["id"]}
+
+
+class ApiHA(BaseHTTPRequestHandler):
+    """Porta da rede (8096): so o que a integracao do HA precisa; configurar exige o codigo da tela."""
+    def log_message(self, *a):
+        pass
+
+    def _resp(self, code, obj):
+        b = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        if self.path.startswith("/ha/info"):
+            self._resp(200, {"id": IDENTIDADE["id"], "nome": IDENTIDADE.get("nome") or "Caixinha", "node": NODE,
+                             "versao": _versao(), "mac": _mac(), "mqtt": bool(MQTT_HOST), "mpd_porta": MPD[1]})
+        else:
+            self._resp(404, {"erro": "?"})
+
+    def do_POST(self):
+        try:
+            n = min(int(self.headers.get("Content-Length", "0")), 16384)
+            d = json.loads(self.rfile.read(n) or b"{}")
+        except (ValueError, OSError):
+            return self._resp(400, {"erro": "json"})
+        if self.path.startswith("/ha/codigo"):
+            import secrets
+            with lock:
+                ha_par.update(codigo=f"{secrets.randbelow(10 ** 6):06d}", ate=time.time() + 180, erros=0)
+                state["pin"] = {"aparelho": "Home Assistant", "codigo": ha_par["codigo"], "tipo": "ha"}
+            threading.Timer(180, _vence_codigo).start()
+            return self._resp(200, {"ok": True})
+        if self.path.startswith("/ha/configurar"):
+            try:
+                code, obj = ha_configurar(d)
+            except (OSError, ValueError) as e:
+                code, obj = 500, {"erro": str(e)}
+            return self._resp(code, obj)
+        self._resp(404, {"erro": "?"})
+
+
+def _vence_codigo():
+    with lock:
+        if ha_par["codigo"] and time.time() >= ha_par["ate"]:
+            ha_par["codigo"] = None
+            if (state["pin"] or {}).get("tipo") == "ha":
+                state["pin"] = None
+
+
 def main():
     srv = ThreadingHTTPServer(("127.0.0.1", API_PORTA), Api)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        srv_ha = ThreadingHTTPServer(("0.0.0.0", HA_PORTA), ApiHA)
+        threading.Thread(target=srv_ha.serve_forever, daemon=True).start()
+        anuncia()
+    except OSError as e:
+        print(f"[ha] porta {HA_PORTA}: {e}", flush=True)
     in_thread(bt_ligar, bt_ligado_salvo(), False)  # no boot volta como a pessoa deixou
     if not MQTT_HOST:
         print("[mqtt] sem servidor em /etc/caixinha/mqtt.env (configure no app Conexoes): seguindo sem MQTT", flush=True)

@@ -1,0 +1,14 @@
+{
+  "domain": "caixinha",
+  "name": "Caixinha",
+  "codeowners": ["@JeanMB2003"],
+  "config_flow": true,
+  "dependencies": ["mqtt", "network"],
+  "after_dependencies": ["mpd"],
+  "documentation": "https://github.com/JeanMB2003/caixinha-multimidia",
+  "issue_tracker": "https://github.com/JeanMB2003/caixinha-multimidia/issues",
+  "iot_class": "local_push",
+  "requirements": [],
+  "version": "1.0.0",
+  "zeroconf": ["_caixinha._tcp.local."]
+}
