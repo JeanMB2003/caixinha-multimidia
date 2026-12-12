@@ -1,0 +1,37 @@
+#!/bin/bash
+# Vigia do som da caixinha (CT 104).
+# Se o PipeWire comecar a dar erro na placa USB (snd_pcm_start: Broken pipe /
+# File descriptor in bad state), reinicia o som. Protecoes: no maximo 1 vez por
+# minuto e 5 vezes por hora (depois disso so registra no log, sem insistir).
+# Teste sem reiniciar nada:  printf 'linha\n' | TESTE=1 caixinha-som-vigia
+if [ -n "$TESTE" ]; then
+  fonte() { cat; }
+  reinicia() { echo "REINICIARIA o som agora"; }
+  log() { echo "log: $*"; }
+else
+  fonte() { journalctl -u caixinha-pipewire -f -n 0 -o cat; }
+  reinicia() { systemctl restart caixinha-pipewire caixinha-wireplumber caixinha-pipewire-pulse; sleep 3; pkill -x sunshine; pkill -9 -x shortwave; }  # Sunshine (central) volta sozinho com o audio novo
+  log() { logger -t caixinha-som "$*"; }
+fi
+ultimo=0
+historico=()
+fonte | while IFS= read -r linha; do
+  case "$linha" in
+    *snd_pcm_start*|*"File descriptor in bad state"*) ;;
+    *) continue ;;
+  esac
+  agora=$(date +%s)
+  (( agora - ultimo < 60 )) && continue
+  recentes=0
+  for t in "${historico[@]}"; do (( agora - t < 3600 )) && recentes=$((recentes + 1)); done
+  if (( recentes >= 5 )); then
+    log "erro na placa, mas ja reiniciei 5x na ultima hora: nao vou insistir ($linha)"
+    ultimo=$agora
+    continue
+  fi
+  log "erro na placa USB ($linha): reiniciando o som"
+  sleep 2
+  reinicia
+  ultimo=$(date +%s)
+  historico+=("$ultimo")
+done

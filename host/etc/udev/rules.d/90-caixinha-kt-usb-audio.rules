@@ -1,0 +1,2 @@
+# KT USB Audio (alto-falante da caixinha, CT 104): ao (re)conectar, reinicia o som do conteiner
+ACTION=="add", SUBSYSTEM=="sound", KERNEL=="card*", ATTRS{idVendor}=="12d1", ATTRS{idProduct}=="0010", TAG+="systemd", ENV{SYSTEMD_WANTS}+="caixinha-som-reset.service"

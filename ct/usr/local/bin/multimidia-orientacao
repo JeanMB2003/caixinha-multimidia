@@ -1,0 +1,45 @@
+#!/bin/sh
+# multimidia-orientacao [conf|aplicar]
+# Acerta a saida em uso conforme Ajustes > Tela (/var/lib/multimidia/tela.conf: 1280x720 = paisagem,
+# 720x1280 = retrato).
+#  - Tela virtual: so o modo WxH (o tela.conf ja faz isso no sway.conf).
+#  - HDMI: modo nativo do monitor; gira se o painel nao estiver na orientacao escolhida (ex.: tela touch
+#    em pe que anuncia 1920x1080) e ajusta a escala para a interface continuar vendo 1280x720/720x1280.
+#    O toque segue o giro sozinho (map_to_output no sway.conf).
+#    Sentido do giro: /var/lib/multimidia/tela-giro com 90 ou 270 (padrao 90).
+#    Frequencia: /var/lib/multimidia/tela-hz (padrao 60).
+#    Resolucao: /var/lib/multimidia/tela-resolucao (ex.: 1280x720@59.943; padrao: a nativa do monitor).
+# conf    -> imprime a linha "output ..." (usado pelo multimidia-tela antes do sway subir)
+# aplicar -> manda a linha para o sway em execucao (usado pela interface ao trocar a orientacao)
+TELA=/var/lib/multimidia/tela.conf
+RUN=${XDG_RUNTIME_DIR:-/run/som}
+if grep -q '720x1280' $TELA 2>/dev/null; then RET=1; else RET=0; fi
+set -- ${1:-conf} $(cat $RUN/tela-modo 2>/dev/null)   # $2=hdmi|virtual $3=saida $4=cardN
+ACAO=$1; MODO=$2; SAIDA=$3; CARD=$4
+if [ "$MODO" = hdmi ] && [ -n "$CARD" ]; then
+  WH=$(head -1 /sys/class/drm/$CARD-$SAIDA/modes 2>/dev/null)
+  # resolucao escolhida (ex.: 1280x720@59.943): com ela a escala fica inteira (1). Escala fracionaria
+  # (1080p -> 1,5) fazia a barra de baixo aparecer esticada quando mudava de altura (GTK + sway).
+  RES=$(cat /var/lib/multimidia/tela-resolucao 2>/dev/null)
+  [ -n "$RES" ] && WH=${RES%@*}
+  W=${WH%x*}; H=${WH#*x}
+  GIRO=$(cat /var/lib/multimidia/tela-giro 2>/dev/null); case "$GIRO" in 90|270) ;; *) GIRO=90 ;; esac
+  if [ "$H" -gt "$W" ] 2>/dev/null; then PRET=1; else PRET=0; fi
+  [ $RET = $PRET ] && T=normal || T=$GIRO
+  MENOR=$W; [ "$H" -lt "$W" ] && MENOR=$H
+  ESC=$(LC_ALL=C awk -v m="$MENOR" 'BEGIN { printf "%.3f", m/720 }')
+  # frequencia fixa (padrao 60 Hz): sem isso o sway pega a maior que a tela anuncia (ex.: 75 Hz) e telas
+  # baratas piscam. Outra: /var/lib/multimidia/tela-hz (ex.: 59.94)
+  HZ=$(cat /var/lib/multimidia/tela-hz 2>/dev/null); HZ=${HZ:-60}
+  case "$RES" in *@*) HZ=${RES#*@} ;; esac
+  # tela que nao manda o EDID (falha de leitura): a lista de modos vem so com os genericos (1024x768...) e o
+  # modo escolhido nao aparece - sem --custom o sway cai num generico e a telinha fica preta
+  CUSTOM=""; [ -n "$RES" ] && ! grep -qx "$WH" /sys/class/drm/$CARD-$SAIDA/modes 2>/dev/null && CUSTOM="--custom "
+  LINHA="output $SAIDA mode ${CUSTOM}${WH}@${HZ}Hz transform $T scale $ESC"
+else
+  [ $RET = 1 ] && LINHA="output HEADLESS-1 mode 720x1280@60Hz" || LINHA="output HEADLESS-1 mode 1280x720@60Hz"
+fi
+case $ACAO in
+  conf)    echo "$LINHA" ;;
+  aplicar) swaymsg -- $LINHA ;;
+esac

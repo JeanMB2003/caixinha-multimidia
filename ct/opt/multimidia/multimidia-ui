@@ -1,0 +1,9 @@
+#!/bin/bash
+# Mantem a central viva: se o processo cair (ex.: segfault do GStreamer dentro do GTK), volta em 1 s.
+# Para reiniciar a central de proposito basta matar o python: este laco sobe de novo.
+LOG=/var/log/multimidia/ui.log
+while true; do
+  env LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libgtk4-layer-shell.so.0 /usr/bin/python3 /opt/multimidia/multimidia.py >> "$LOG" 2>&1
+  echo "multimidia-ui: central saiu (codigo $?) em $(date '+%F %T') - religando" >> "$LOG"
+  sleep 1
+done

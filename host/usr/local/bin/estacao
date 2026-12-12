@@ -1,0 +1,61 @@
+#!/bin/bash
+# estacao - mostra e define qual porta USB / placa de som pertence a cada grupo de tela.
+#   estacao                         lista teclados/mouses/controles, a porta e o grupo atual
+#   estacao usb <eventN|porta> <grupo>   prende a PORTA onde esta o eventN (ou o prefixo dado) ao grupo
+#   estacao usb <eventN|porta> padrao    remove o mapa da porta (volta ao padrao: linha "padrao todos|host" do conf)
+#   estacao som <pci> <grupo>            ex.: estacao som pci-0000:07:00.1 tela-vega
+# Grupos = tags tela-* dos containers (tela-vega, tela-nvidia, ...).
+set -u
+CONF=/etc/estacoes.conf
+touch $CONF
+PADRAO=$(awk '$1=="padrao" {print $2}' $CONF | tail -1); PADRAO=${PADRAO:-todos}
+
+porta_de() {  # ID_PATH sem a parte ":config.interface" -> identifica a porta fisica (ou porta do hub)
+  udevadm info -q property -n "$1" 2>/dev/null | sed -n 's/^ID_PATH=//p' | sed -E 's/:[0-9]+\.[0-9]+$//'
+}
+grupo_de() {
+  awk -v p="$1" '$1=="input" && index(p,$2)==1 {print length($2), $3}' $CONF | sort -rn | head -1 | cut -d' ' -f2
+}
+
+if [ $# -eq 0 ]; then
+  printf "%-8s %-34s %-48s %s\n" "DISP" "NOME" "PORTA" "GRUPO"
+  for dev in /dev/input/event*; do
+    nome=$(cat /sys/class/input/$(basename $dev)/device/name 2>/dev/null)
+    p=$(porta_de "$dev"); [ -n "$p" ] || continue
+    case "$p" in *usb*) ;; *) continue ;; esac
+    g=$(grupo_de "$p"); printf "%-8s %-34.34s %-48s %s\n" "$(basename $dev)" "$nome" "$p" "${g:-$PADRAO}"
+  done
+  echo; echo "== audio =="
+  for l in /dev/snd/by-path/*; do
+    pci=$(basename $l); idx=$(readlink -f $l); idx=${idx##*controlC}
+    g=$(awk -v p="$pci" '$1=="snd" && $2==p {print $3}' $CONF)
+    printf "  card%-3s %-20s %-30s %s\n" "$idx" "$pci" "$(cat /proc/asound/card$idx/id 2>/dev/null)" "${g:-(nenhum)}"
+  done
+  echo; echo "uso: estacao usb <eventN|porta> <grupo|padrao>   |   estacao som <pci> <grupo|nenhum>"
+  exit 0
+fi
+
+case "$1" in
+  usb)
+    alvo=$2; g=$3
+    [[ "$alvo" == event* ]] && alvo=$(porta_de /dev/input/$alvo)
+    [ -n "$alvo" ] || { echo "porta nao encontrada"; exit 1; }
+    sed -i "\#^input $alvo #d" $CONF
+    case "$g" in padrao|todos|host) ;; *) echo "input $alvo $g" >> $CONF ;; esac
+    echo "porta $alvo -> $g"
+    /usr/local/bin/estacoes-sync
+    # move na hora: tira o dispositivo de todos os KDE/Android ligados e entrega ao(s) grupo(s) certo(s)
+    for dev in /dev/input/event*; do
+      [ "$(porta_de $dev)" = "$alvo" ] || [[ "$(porta_de $dev)" == "$alvo"* ]] || continue
+      /usr/local/bin/estacoes-inject remove $(basename $dev)
+      /usr/local/bin/estacoes-inject add $(basename $dev)
+    done
+    echo "pronto"; exit 0 ;;
+  som)
+    sed -i "\#^snd $2 #d" $CONF
+    [ "$3" != nenhum ] && echo "snd $2 $3" >> $CONF
+    echo "placa $2 -> $3" ;;
+  *) echo "uso: estacao [usb|som] ..."; exit 1 ;;
+esac
+/usr/local/bin/estacoes-sync
+echo "pronto (dispositivo novo pode exigir reiniciar a sessao do container para aparecer)"

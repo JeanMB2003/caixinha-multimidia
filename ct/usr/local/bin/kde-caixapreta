@@ -1,0 +1,18 @@
+#!/usr/bin/python3
+"""Caixa-preta do KDE: le a saida do kwin (com WAYLAND_DEBUG=client). Linhas de protocolo ficam so na memoria
+(ultimas ~60 mil); o resto vai para o kde.log com hora. kill -USR1 <pid> grava a memoria em /run/som/kde/caixapreta.txt."""
+import collections, signal, sys, time
+buf = collections.deque(maxlen=60000)
+log = open("/var/log/multimidia/kde.log", "a", buffering=1)
+def despeja(*_):
+    with open("/run/som/kde/caixapreta.txt", "w") as f:
+        f.write(f"# despejo {time.strftime('%H:%M:%S')}\n")
+        f.writelines(buf)
+signal.signal(signal.SIGUSR1, despeja)
+for linha in sys.stdin.buffer:
+    t = linha.decode("utf8", "replace")
+    if t.startswith("[") and "] " in t[:20] and (" -> " in t[:40] or "#" in t[:60]):
+        buf.append(t)
+    else:
+        log.write(time.strftime("%H:%M:%S ") + t)
+        buf.append("## " + time.strftime("%H:%M:%S ") + t)

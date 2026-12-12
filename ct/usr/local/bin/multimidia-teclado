@@ -1,0 +1,10 @@
+#!/bin/sh
+# teclado virtual da caixinha (squeekboard): sobe sozinho em cima de qualquer campo de texto (text-input-v3)
+gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled false
+gsettings set org.gnome.desktop.input-sources sources "[('xkb', 'br')]"
+gsettings set org.gnome.desktop.interface color-scheme prefer-dark
+export GTK_THEME=Adwaita:dark
+while true; do
+  [ -f /var/lib/multimidia/teclado.off ] || squeekboard >> /var/log/multimidia/teclado.log 2>&1
+  sleep 2
+done

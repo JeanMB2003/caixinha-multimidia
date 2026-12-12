@@ -1,0 +1,40 @@
+#!/bin/sh
+# KDE Plasma como app da caixinha (CT 106): kwin_wayland aninhado vira UMA janela do sway.
+# Usuario som (o mesmo da caixinha), mas runtime e sessao dbus proprios: nao enxerga o swaymsg da caixinha.
+R=/run/som/kde
+pgrep -u som -f "kwin_wayland --socket kde-0" >/dev/null && exit 0   # ja aberto: a central so traz para frente
+mkdir -p $R && chmod 700 $R
+# perfil proprio: config/cache/dados do KDE e dos apps abertos nele (Chromium, YouTube Music...) ficam separados
+# da caixinha - cada lado tem sua copia do app, sem um abrir janela no outro
+export HOME=/home/som/kde
+mkdir -p $HOME/.config $HOME/.cache $HOME/.local/share
+unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME
+export KDE_DEBUG=1   # sem DrKonqi: janelas de falha do KDE caiam na tela da caixinha
+export SHELL=/bin/bash   # o som tem shell nologin (usuario de servico): sem isto o Konsole nao abre
+export XDG_RUNTIME_DIR=$R
+export WAYLAND_DISPLAY=/run/som/wayland-1          # janela no sway da caixinha
+export PULSE_SERVER=unix:/run/som/pulse/native     # som pelo mesmo pipewire da caixinha
+export PIPEWIRE_RUNTIME_DIR=/run/som
+export GBM_BACKEND=nvidia-drm __GLX_VENDOR_LIBRARY_NAME=nvidia
+export XDG_DATA_DIRS=/var/lib/flatpak/exports/share:/usr/local/share/:/usr/share/
+export LANG=pt_BR.UTF-8 XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 \
+       XDG_SESSION_DESKTOP=KDE DESKTOP_SESSION=plasma XDG_MENU_PREFIX=plasma-
+unset DISPLAY DBUS_SESSION_BUS_ADDRESS SWAYSOCK I3SOCK
+cat > $R/sessao.sh <<'S'
+#!/bin/sh
+export WAYLAND_DISPLAY=kde-0
+unset DISPLAY LD_PRELOAD KWIN_FORCE_OWN_QPA WAYLAND_DEBUG   # so do kwin, nao dos apps
+kbuildsycoca6 --noincremental >/dev/null 2>&1
+plasmashell &
+wait
+S
+chmod 755 $R/sessao.sh
+# kwin-dano.so: todo commit do kwin vai com damage total (senao o sway as vezes nao redesenha e a imagem congela).
+# O kwin_wayland tem cap_sys_nice, que faz o LD_PRELOAD ser ignorado: carrega pelo ld.so com --preload.
+export WAYLAND_DEBUG=client   # so vai para a caixa-preta (memoria); unset no sessao.sh
+export KWIN_FORCE_OWN_QPA=1   # pelo ld.so o nome do executavel muda; sem isto o kwin recusa o proprio plugin
+dbus-run-session /lib64/ld-linux-x86-64.so.2 --preload /usr/local/lib/kwin-dano.so /usr/bin/kwin_wayland --socket kde-0 --width 720 --height 1200 --exit-with-session $R/sessao.sh 2>&1 | /usr/local/bin/kde-caixapreta
+# o KDE fechou: mata o que sobrou da sessao dele (kded6 etc. ficavam orfaos e depois caiam na tela da caixinha)
+for p in $(pgrep -u som); do
+  grep -qz "^XDG_RUNTIME_DIR=$R$" /proc/$p/environ 2>/dev/null && kill -9 $p 2>/dev/null
+done

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Tocar na Caixinha</title>
+<style>
+  body { font: 15px "Segoe UI", "Noto Sans", sans-serif; background: #0a2160; color: #fff; margin: 0;
+         display: flex; justify-content: center; padding: 40px 16px; }
+  .cx { background: #0d2a74; border-radius: 22px; padding: 26px 28px; width: 460px; box-shadow: 0 10px 40px #0008; }
+  h1 { font-size: 22px; margin: 0 0 6px; } p { color: #ffffffb0; margin: 0 0 18px; line-height: 1.45; }
+  label { display: block; font-size: 13px; color: #ffffffb0; margin: 14px 0 6px; }
+  input[type=text] { width: 100%; box-sizing: border-box; padding: 11px 14px; border-radius: 12px; border: none;
+         background: #ffffff14; color: #fff; font-size: 16px; }
+  .linha { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+  button { margin-top: 20px; padding: 10px 20px; border-radius: 999px; border: none; font-weight: 700;
+           background: #6CCBFF; color: #0A2A4D; cursor: pointer; font-size: 15px; }
+  #st { margin-top: 14px; min-height: 20px; }
+  .ok { color: #8ef0a8; } .erro { color: #ff9a8f; }
+  code { background: #ffffff14; padding: 2px 6px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<div class="cx">
+  <h1>Tocar na Caixinha</h1>
+  <p>No YouTube e no YouTube Music aparece o botão <b>Caixinha</b> (ou use <code>Alt+Shift+C</code>, o ícone da
+     extensão, ou o botão direito num link de vídeo).</p>
+  <label for="ip">Endereço da caixinha</label>
+  <input id="ip" type="text" placeholder="192.168.3.104">
+  <label for="chave">Chave (está na caixinha, em Ajustes)</label>
+  <input id="chave" type="text" placeholder="cole a chave aqui">
+  <div class="linha"><input id="pausar" type="checkbox"><label for="pausar" style="margin:0;color:#fff">
+    Pausar no PC quando mandar para a caixinha</label></div>
+  <button id="salvar">Salvar e testar</button>
+  <div id="st"></div>
+</div>
+<script src="opcoes.js"></script>
+</body>
+</html>

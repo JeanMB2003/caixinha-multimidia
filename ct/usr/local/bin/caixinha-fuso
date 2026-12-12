@@ -1,0 +1,4 @@
+#!/bin/sh
+# troca o fuso horario da caixinha (Ajustes > Sistema > Data e hora)
+case "$1" in America/*) [ -f "/usr/share/zoneinfo/$1" ] || exit 1;; *) exit 1;; esac
+ln -sf "/usr/share/zoneinfo/$1" /etc/localtime && echo "$1" > /etc/timezone

@@ -1,0 +1,23 @@
+#!/bin/bash
+# multimidia-tela-hotplug <cardN>   (udev: monitor ligado/desligado numa GPU)
+# Se a GPU e a da caixinha (grupo tela-nvidia), a caixinha e dona da tela e a sessao dela esta na
+# saida errada (HDMI sem monitor, ou virtual com monitor recem-ligado), reinicia a sessao, que
+# escolhe de novo (ver /usr/local/bin/multimidia-tela no CT).
+CT=${MULTIMIDIA_CT:-106}; GRUPO=${MULTIMIDIA_GRUPO:-tela-nvidia}; LOG=/var/log/tela-hook.log
+if [ "$1" != laco ]; then  # nunca segura o udev
+  timeout 5 systemd-run --no-block --no-ask-password --collect --quiet /usr/local/bin/multimidia-tela-hotplug laco "$1" >/dev/null 2>&1
+  exit 0
+fi
+card=$2
+[ -e /run/estacoes/$GRUPO/dri/$card ] || exit 0
+exec 9>/run/multimidia-tela-hotplug.lock; flock -n 9 || exit 0
+sleep 3   # o monitor costuma piscar ligado/desligado ao acordar
+[ -z "$(cat /run/estacoes/$GRUPO/dono 2>/dev/null)" ] || exit 0
+pct status $CT 2>/dev/null | grep -q running || exit 0
+lig=""
+for c in /sys/class/drm/$card-*; do [ "$(cat $c/status 2>/dev/null)" = connected ] && { lig=${c##*/$card-}; break; }; done
+set -- $(pct exec $CT -- cat /run/som/tela-modo 2>/dev/null)
+if [ -z "$lig" ]; then [ "$1" = virtual ] && exit 0
+else [ "$1" = hdmi ] && [ "$2" = "$lig" ] && exit 0; fi
+echo "$(date '+%F %T') [$GRUPO] monitor em $card: ${lig:-nenhum} (sessao: $*) -> CT $CT refaz a sessao" >> $LOG
+pct exec $CT -- /usr/local/sbin/tela-evento retomar >> $LOG 2>&1

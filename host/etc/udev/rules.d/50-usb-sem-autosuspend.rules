@@ -1,0 +1,2 @@
+# Servidor sempre na tomada: sem economia de energia USB (hubs baratos caem com autosuspend, erro -71)
+ACTION=="add", SUBSYSTEM=="usb", TEST=="power/control", ATTR{power/control}="on"

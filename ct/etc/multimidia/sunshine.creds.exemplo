@@ -1,0 +1,3 @@
+# Usuario/senha da interface web do Sunshine (https://<ip-da-caixinha>:47990)
+SUNSHINE_USUARIO=caixinha
+SUNSHINE_SENHA=troque-esta-senha

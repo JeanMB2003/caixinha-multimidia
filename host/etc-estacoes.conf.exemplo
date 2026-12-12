@@ -1,0 +1,8 @@
+# Mapa das estacoes (recriado na migracao .3 -> .77 em 2026-12-05; Vega mudou de 07:00 para 08:00)
+dri pci-0000:08:00.0 tela-vega
+snd pci-0000:08:00.1 tela-vega
+dri pci-0000:01:00.0 tela-nvidia
+input pci-0000:02:00.0-usb-0:4 tela-vega
+input pci-0000:02:00.0-usb-0:3 tela-nvidia
+# porta sem mapa: fica so no Proxmox
+padrao host

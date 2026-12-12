@@ -1,0 +1,4 @@
+#!/bin/sh
+# tecla Windows (sway bindsym): o mesmo que tocar no botao ○ da barra (gaveta de apps)
+exec gdbus call --session --dest br.casa.multimidia --object-path /br/casa/multimidia \
+  --method org.gtk.Actions.Activate abrir "[<'drawer'>]" "{}" >/dev/null

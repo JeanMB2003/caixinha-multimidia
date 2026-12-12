@@ -1,0 +1,13 @@
+#!/bin/sh
+# Blur de verdade atras dos flutuantes (so no SwayFX; no sway normal nao faz nada).
+# Cada flutuante e uma janela layer-shell com fundo transparente: blur_ignore_transparent deixa o blur so atras do painel.
+swaymsg -t get_version 2>/dev/null | grep -q sway_original_version || exit 0
+swaymsg blur_passes 3 >/dev/null
+swaymsg blur_radius 6 >/dev/null
+swaymsg blur_noise 0.02 >/dev/null
+swaymsg blur_brightness 0.95 >/dev/null
+swaymsg blur_saturation 1.15 >/dev/null
+for ns in drawer rapida calendario ajustes menu-app painel barra aviso escolha-metade; do
+  swaymsg layer_effects "$ns" "blur enable" >/dev/null
+  swaymsg layer_effects "$ns" "blur_ignore_transparent enable" >/dev/null
+done

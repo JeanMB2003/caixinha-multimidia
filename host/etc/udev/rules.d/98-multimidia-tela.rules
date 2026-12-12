@@ -1,0 +1,2 @@
+# monitor ligado/desligado na GPU da caixinha -> a sessao troca entre HDMI e tela virtual
+SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ACTION=="change", RUN+="/usr/local/bin/multimidia-tela-hotplug %k"

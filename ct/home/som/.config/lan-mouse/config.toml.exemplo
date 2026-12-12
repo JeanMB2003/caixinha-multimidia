@@ -1,0 +1,12 @@
+# Lan Mouse da caixinha: recebe teclado/mouse do PC (que fica a ESQUERDA da tela da caixinha)
+port = 4242
+
+# fingerprint do certificado do PC (aparece no Lan Mouse do PC); autorize tambem pelo app Conexoes
+[authorized_fingerprints]
+"aa:bb:cc:...:ff" = "PC"
+
+# o PC: o mouse volta para ele pela borda esquerda da caixinha
+[[clients]]
+position = "left"
+ips = ["192.168.0.20"]
+activate_on_startup = true

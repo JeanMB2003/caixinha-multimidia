@@ -1,0 +1,7 @@
+[Unit]
+Description=Caixinha - reinicia o som do CT 104 quando o KT USB Audio reconecta
+After=pve-guests.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/caixinha-som-reset

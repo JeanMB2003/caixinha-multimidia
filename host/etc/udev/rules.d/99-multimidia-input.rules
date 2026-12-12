@@ -1,0 +1,4 @@
+# entradas do CT multimidia -> /run/multimidia/input
+#   virtuais (Sunshine) sempre; fisicas so se a porta USB for do grupo da caixinha (o script decide)
+SUBSYSTEM=="input", KERNEL=="event*", ACTION=="add", RUN+="/usr/local/bin/multimidia-input add %k"
+SUBSYSTEM=="input", KERNEL=="event*", ACTION=="remove", RUN+="/usr/local/bin/multimidia-input remove %k"

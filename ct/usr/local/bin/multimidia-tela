@@ -1,0 +1,38 @@
+#!/bin/sh
+# multimidia-tela - sobe a sessao sway da caixinha na saida certa:
+#   HDMI da NVIDIA  : se ninguem mais e dono da tela (/mnt/estacao/dono vazio) e ha monitor ligado
+#   tela virtual    : caso contrario (outro CT tela-nvidia esta na tela, ou nada conectado)
+# O Sunshine (Moonlight) captura a saida 0, entao espelha o HDMI quando ele esta em uso.
+# Quem troca a saida e o hookscript do host (tela-hook.sh) via /usr/local/sbin/tela-evento.
+DONO=$(cat /mnt/estacao/dono 2>/dev/null)
+CARD=$(ls /dev/dri/card* 2>/dev/null | head -1)
+REND=$(ls /dev/dri/renderD* 2>/dev/null | head -1)
+SAIDA=""
+if [ -z "$DONO" ] && [ -n "$CARD" ]; then
+  n=$(basename "$CARD")
+  for c in /sys/class/drm/$n-*; do
+    [ "$(cat "$c/status" 2>/dev/null)" = connected ] && { SAIDA=${c##*/$n-}; break; }
+  done
+fi
+if [ -n "$SAIDA" ]; then
+  MODO=hdmi;    export WLR_BACKENDS=drm,libinput WLR_DRM_DEVICES=$CARD
+else
+  MODO=virtual; SAIDA=HEADLESS-1; export WLR_BACKENDS=headless,libinput
+fi
+if [ $MODO = hdmi ]; then
+  # HDMI: tudo na NVIDIA (sway e apps via EGL/GBM da NVIDIA)
+  [ -n "$REND" ] && export WLR_RENDER_DRM_DEVICE=$REND
+  export GBM_BACKEND=nvidia-drm __GLX_VENDOR_LIBRARY_NAME=nvidia WLR_NO_HARDWARE_CURSORS=1
+else
+  # Virtual: NINGUEM da sessao pode abrir /dev/dri/cardN (o 1o a abrir vira "DRM master" e
+  # o outro CT nao consegue pegar o HDMI). O EGL da NVIDIA abre o cardN, entao aqui a sessao
+  # desenha por software (pixman/Mesa). O Sunshine continua no NVENC (usa /dev/nvidia*, nao o cardN).
+  export WLR_RENDERER=pixman __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json          __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 GSK_RENDERER=cairo
+fi
+printf 'set $saida %s\n' "$SAIDA" > "$XDG_RUNTIME_DIR/saida.conf"
+if [ $MODO = hdmi ]; then echo "$MODO $SAIDA $n" > "$XDG_RUNTIME_DIR/tela-modo"
+else echo "$MODO $SAIDA ${DONO:+dono=$DONO}" > "$XDG_RUNTIME_DIR/tela-modo"; fi
+# orientacao de Ajustes > Tela (no HDMI: giro + escala para a interface ver 1280x720 / 720x1280)
+/usr/local/bin/multimidia-orientacao conf >> "$XDG_RUNTIME_DIR/saida.conf"
+echo "$(date '+%F %T') sessao em $MODO ($SAIDA) ${DONO:+- tela com o CT $DONO}" >> /var/log/multimidia/tela.log
+exec /usr/bin/dbus-run-session -- /usr/bin/sway --unsupported-gpu -c /etc/multimidia/sway.conf

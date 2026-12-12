@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "Tocar na Caixinha",
+  "version": "1.1",
+  "description": "Manda o vídeo/música do YouTube e do YouTube Music para tocar na caixinha (central multimídia).",
+  "permissions": ["storage", "contextMenus", "notifications"],
+  "host_permissions": ["http://*/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*", "https://music.youtube.com/*", "https://m.youtube.com/*"],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": { "default_title": "Tocar na Caixinha", "default_icon": { "32": "icone32.png", "128": "icone128.png" } },
+  "commands": {
+    "tocar": {
+      "suggested_key": { "default": "Alt+Shift+C" },
+      "description": "Ativar / desativar: tudo do YouTube vai para a caixinha"
+    }
+  },
+  "options_page": "opcoes.html",
+  "icons": { "32": "icone32.png", "128": "icone128.png" }
+}

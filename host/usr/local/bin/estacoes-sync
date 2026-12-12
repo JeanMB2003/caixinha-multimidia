@@ -1,0 +1,153 @@
+#!/bin/bash
+# estacoes-sync - monta /run/estacoes/<grupo>/{input,snd} com os dispositivos de cada estacao.
+# Cada container de tela ve como /dev/input e /dev/snd apenas a pasta do seu grupo (tags tela-*).
+# Mapa em /etc/estacoes.conf:
+#   input <prefixo do ID_PATH da porta USB> <grupo>     ex.: input pci-0000:07:00.4-usb-0:1 tela-nvidia
+#   snd   <endereco PCI da placa de som>    <grupo>     ex.: snd   pci-0000:07:00.1 tela-vega
+#   padrao <todos|host>                                 o que fazer com entrada SEM mapa:
+#                                                       todos = vai para todos os grupos (antigo, se a linha faltar)
+#                                                       host  = fica so no Proxmox
+# Dispositivo de entrada sem mapa -> segue a linha "padrao" (sem ela: TODOS os grupos).
+# Placa de som sem mapa -> nao vai para nenhum grupo.
+set -u
+CONF=/etc/estacoes.conf
+BASE=/run/estacoes
+exec 9>/run/estacoes.lock; flock 9
+
+# /run do host e montado com "nodev" (dispositivos ali nao podem ser abertos): usa um tmpfs proprio, com dev
+if ! mountpoint -q $BASE; then
+  mkdir -p $BASE
+  mount -t tmpfs -o mode=0755,dev,nosuid,size=1m estacoes $BASE
+fi
+
+grupos() {  # grupos existentes: do mapa + das tags dos containers
+  { awk '!/^#/ && NF>=3 {print $3}' $CONF 2>/dev/null
+    grep -h '^tags:' /etc/pve/lxc/*.conf 2>/dev/null | cut -d' ' -f2 | tr ';,' '\n\n'; } | grep -E '^tela' | sort -u
+}
+
+ALL=$(grupos)
+PADRAO=$(awk '$1=="padrao" {print $2}' $CONF 2>/dev/null | tail -1)
+for g in $ALL; do mkdir -p $BASE/$g/input $BASE/$g/snd $BASE/$g/dri/by-path; done
+
+# sincronizacao incremental: nunca apaga um no que continua valido (evita janelas sem o dispositivo)
+declare -A QUERO=()
+copia() {  # garante o no de dispositivo $1 na pasta $2, mesmas permissoes e mesmo major:minor
+  local src=$1 dst=$2/$(basename $1)
+  QUERO[$dst]=1
+  local t; t=$(stat -c '%t %T %a %g' "$src") || return
+  set -- $t
+  local maj=$((16#$1)) min=$((16#$2))
+  if [ -c "$dst" ] && [ "$(stat -c '%t %T' "$dst")" = "$(stat -c '%t %T' "$src")" ]; then return; fi
+  rm -f "$dst"; mknod -m "$3" "$dst" c $maj $min && chgrp "$4" "$dst"
+}
+
+# ---------- dispositivos virtuais do Sunshine/Moonlight (uinput, sem porta USB) ----------
+# Cada dispositivo uinput mantem um fd /dev/uinput aberto no processo que o criou.
+# Sabendo quantos fds cada container tem e quantos ja foram atribuidos, os novos vao para quem "sobrou".
+VMAP=$BASE/.virtuais          # linhas: "<inputN> <grupo>"
+touch $VMAP
+declare -A VGRP=()            # inputN -> grupo
+declare -A CNT=() INI=()      # grupo -> qtd de fds uinput / inicio do processo mais antigo
+for p in $(pgrep -x sunshine); do
+  ct=$(grep -oE 'lxc/[0-9]+' /proc/$p/cgroup 2>/dev/null | head -1 | cut -d/ -f2) || continue
+  [ -n "$ct" ] || continue
+  g=$(awk -F': ' '/^tags:/ {print $2}' /etc/pve/lxc/$ct.conf 2>/dev/null | tr ';,' '\n\n' | grep -m1 '^tela') || continue
+  n=$(ls -l /proc/$p/fd 2>/dev/null | grep -c '/dev/uinput')
+  CNT[$g]=$(( ${CNT[$g]:-0} + n ))
+  s=$(stat -c %Y /proc/$p); [ -z "${INI[$g]:-}" ] || [ "$s" -lt "${INI[$g]}" ] && INI[$g]=$s
+done
+VIRT=$(for d in /sys/devices/virtual/input/input*; do [ -d "$d" ] && basename $d; done | sort -t t -k2 -n)
+# mantem atribuicoes de dispositivos que ainda existem
+while read -r inp g; do echo "$VIRT" | grep -qx "$inp" && VGRP[$inp]=$g; done < $VMAP
+for inp in $VIRT; do
+  [ -n "${VGRP[$inp]:-}" ] && continue
+  escolhido=""
+  for g in $(for k in "${!CNT[@]}"; do echo "${INI[$k]} $k"; done | sort -n | awk '{print $2}'); do
+    usados=0; for v in "${!VGRP[@]}"; do [ "${VGRP[$v]}" = "$g" ] && usados=$((usados+1)); done
+    if [ "$usados" -lt "${CNT[$g]}" ]; then escolhido=$g; break; fi
+  done
+  VGRP[$inp]=${escolhido:-nenhum}
+done
+: > $VMAP; for k in "${!VGRP[@]}"; do echo "$k ${VGRP[$k]}" >> $VMAP; done
+
+# ---------- entrada (teclado, mouse, controle) ----------
+for dev in /dev/input/event* /dev/input/js* /dev/input/mice; do
+  [ -c "$dev" ] || continue
+  # dispositivo virtual (uinput): vai so para o grupo de quem o criou
+  sysd=$(readlink -f /sys/class/input/$(basename $dev)/device 2>/dev/null)
+  case "$sysd" in
+    /sys/devices/virtual/input/input*)
+      g=${VGRP[$(basename $sysd)]:-nenhum}
+      [ "$g" != nenhum ] && [ -d $BASE/$g/input ] && copia "$dev" $BASE/$g/input
+      continue ;;
+  esac
+  path=$(udevadm info -q property -n "$dev" 2>/dev/null | sed -n 's/^ID_PATH=//p')
+  alvo=""
+  if [ -n "$path" ]; then
+    # o prefixo mais longo que casar ganha (permite mapear um hub inteiro ou uma porta do hub)
+    alvo=$(awk -v p="$path" '$1=="input" && index(p,$2)==1 {print length($2), $3}' $CONF 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2)
+  fi
+  if [ -n "$alvo" ]; then copia "$dev" $BASE/$alvo/input
+  elif [ "${PADRAO:-todos}" = todos ]; then for g in $ALL; do copia "$dev" $BASE/$g/input; done; fi
+done
+
+# ---------- audio (placas por endereco PCI) ----------
+while read -r tipo pci g; do
+  [ "$tipo" = snd ] || continue
+  ctl=$(readlink -f /dev/snd/by-path/$pci 2>/dev/null) || continue
+  idx=${ctl##*controlC}
+  [ -n "$idx" ] || continue
+  mkdir -p $BASE/$g/snd
+  for n in /dev/snd/controlC$idx /dev/snd/pcmC${idx}D* /dev/snd/hwC${idx}D*; do [ -c "$n" ] && copia "$n" $BASE/$g/snd; done
+  for n in /dev/snd/timer /dev/snd/seq; do [ -c "$n" ] && copia "$n" $BASE/$g/snd; done
+done < <(grep -vE '^\s*#' $CONF 2>/dev/null)
+
+# ---------- GPU (cada grupo ve so a sua placa de video, por endereco PCI) ----------
+#   dri <pci> <grupo>     ex.: dri pci-0000:07:00.0 tela-vega
+while read -r tipo pci g; do
+  [ "$tipo" = dri ] || continue
+  mkdir -p $BASE/$g/dri/by-path
+  for kind in card render; do
+    n=$(readlink -f /dev/dri/by-path/$pci-$kind 2>/dev/null) || continue
+    [ -c "$n" ] || continue
+    copia "$n" $BASE/$g/dri
+    QUERO[$BASE/$g/dri/by-path/$pci-$kind]=1
+    ln -sfn ../$(basename $n) $BASE/$g/dri/by-path/$pci-$kind
+  done
+  # barramentos I2C da placa (DDC/CI: brilho do monitor). Grupo video (o 44 e o mesmo no host e nos CTs),
+  # para o usuario da sessao do CT abrir. Qual barramento e de qual conector o CT descobre pelo EDID.
+  mkdir -p $BASE/$g/i2c
+  for b in /sys/bus/pci/devices/${pci#pci-}/i2c-*; do
+    [ -c /dev/$(basename $b) ] || continue
+    copia /dev/$(basename $b) $BASE/$g/i2c && chgrp video $BASE/$g/i2c/$(basename $b) && chmod 660 $BASE/$g/i2c/$(basename $b)
+  done
+done < <(grep -vE '^\s*#' $CONF 2>/dev/null)
+
+# remove so o que nao deveria mais estar la (dispositivo desplugado ou porta remapeada)
+for g in $ALL; do
+  for f in $BASE/$g/input/* $BASE/$g/snd/* $BASE/$g/dri/card* $BASE/$g/dri/render* $BASE/$g/dri/by-path/* $BASE/$g/i2c/*; do
+    [ -e "$f" ] || continue
+    [ -n "${QUERO[$f]:-}" ] || rm -f "$f"
+  done
+done
+
+# Avisos de hotplug aos containers. So quando ha container LIGADO: no boot nenhum esta, e chamar o
+# systemd (systemd-run/systemctl) de dentro do udev nessa hora trava os dois (o systemd espera o udev
+# esvaziar a fila -> a rede nao sobe). Container que liga depois ja recebe os dispositivos na partida.
+# timeout: em nenhuma situacao um aviso pode segurar o udev.
+ct_ligado() { compgen -G '/sys/fs/cgroup/lxc/[0-9]*' >/dev/null; }
+avisa() { timeout 5 systemd-run --no-block --no-ask-password --collect --quiet "$@" >/dev/null 2>&1 || true; }
+
+# teclado/mouse/controle entrou ou saiu
+if ct_ligado && [ -n "${DEVNAME:-}" ] && [[ "$DEVNAME" == /dev/input/event* ]] && [[ "${ACTION:-}" =~ ^(add|remove)$ ]]; then
+  avisa -E DEVPATH_OVERRIDE="${DEVPATH:-}" -E SEQNUM="${SEQNUM:-}" \
+    /usr/local/bin/estacoes-inject "$ACTION" "$(basename $DEVNAME)"
+fi
+# saida de audio HDMI apareceu/sumiu (monitor/TV ligado, desligado ou trocado de porta): avisa os
+# containers do grupo. Varios pcm chegam juntos -> uma reentrega so, 3 s depois (unit com nome fixo).
+if ct_ligado && [[ "${ACTION:-}" == add || "${ACTION:-}" == remove ]] && [[ "${DEVNAME:-}" =~ ^/dev/snd/pcmC([0-9]+)D[0-9]+p$ ]]; then
+  N=${BASH_REMATCH[1]}
+  timeout 5 systemctl is-active --quiet estacoes-som-card$N.timer || \
+    avisa --unit=estacoes-som-card$N --on-active=3 /usr/local/bin/estacoes-inject card $N
+fi
+exit 0

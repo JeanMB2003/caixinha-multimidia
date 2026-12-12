@@ -1,0 +1,15 @@
+#!/bin/sh
+# tela-evento soltar|retomar - chamado pelo hookscript do host (tela-hook.sh, tag compartilha-tela).
+# O host ja gravou/apagou o dono em /mnt/estacao/dono; reinicia a sessao e espera ela soltar/pegar o HDMI.
+case "$1" in soltar|retomar) ;; *) echo "uso: tela-evento soltar|retomar"; exit 1 ;; esac
+usa_card() { for f in /proc/[0-9]*/fd/*; do case "$(readlink "$f" 2>/dev/null)" in /dev/dri/card*) return 0 ;; esac; done; return 1; }
+rm -f /run/som/tela-modo
+systemctl restart multimidia-sessao
+for i in $(seq 30); do
+  sleep 1
+  m=$(cut -d' ' -f1 /run/som/tela-modo 2>/dev/null)
+  [ -n "$m" ] || continue
+  if [ "$1" = soltar ]; then usa_card || { echo "caixinha: tela solta (modo $m)"; exit 0; }
+  else echo "caixinha: sessao em $m"; exit 0; fi
+done
+echo "caixinha: tempo esgotado esperando a sessao ($1)"; exit 1

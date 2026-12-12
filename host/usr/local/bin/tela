@@ -1,0 +1,58 @@
+#!/bin/bash
+# tela - rodizio de containers na tela, por grupo (tags tela-*, ex.: tela-vega, tela-nvidia).
+#   tela               lista os grupos, os containers e quem esta ligado
+#   tela <id|nome>     desliga os outros do MESMO grupo e liga este
+# Container novo no rodizio:  pct set <id> --tags tela-vega   (ou tela-nvidia, ou outro tela-xxx)
+# O hookscript local:snippets/tela-hook.sh faz o mesmo quando o container e ligado pelo painel/pct start.
+set -u
+HOOK=local:snippets/tela-hook.sh
+
+grupos() { pct config "$1" 2>/dev/null | awk -F': ' '/^tags:/ {print $2}' | tr ';, ' '\n\n\n' | grep -E '^tela' || true; }
+
+listar() {  # imprime: id nome status grupos(separados por ,)
+  pct list | awk 'NR>1 {print $1}' | while read -r id; do
+    g=$(grupos "$id" | paste -sd, -)
+    [ -n "$g" ] || continue
+    # garante o hookscript (desliga os outros do grupo ao ligar pelo painel / pct start)
+    pct config "$id" | grep -q "^hookscript: $HOOK" || pct set "$id" --hookscript "$HOOK" >/dev/null 2>&1
+    nome=$(pct config "$id" | awk -F': ' '/^hostname:/ {print $2}')
+    st=$(pct status "$id" | awk '{print $2}')
+    echo "$id $nome $st $g"
+  done
+}
+
+if [ $# -eq 0 ]; then
+  L=$(listar)
+  for g in $(echo "$L" | awk '{print $4}' | tr ',' '\n' | sort -u); do
+    echo "[$g]"
+    echo "$L" | awk -v g="$g" '{split($4,a,","); for(i in a) if(a[i]==g){ if($3=="running") printf "  * %s  %s  (na tela)\n",$1,$2; else printf "    %s  %s\n",$1,$2 }}'
+  done
+  echo; echo "uso: tela <id|nome>"
+  exit 0
+fi
+
+L=$(listar)
+alvo=$(echo "$L" | awk -v x="$1" '$1==x || $2==x {print $1; exit}')
+if [ -z "$alvo" ]; then
+  echo "nenhum container de tela chamado '$1'"; echo "$L" | awk '{print "  "$1"  "$2"  ["$4"]"}'; exit 1
+fi
+meus=$(echo "$L" | awk -v a="$alvo" '$1==a {print $4}' | tr ',' '\n' | sort -u)
+
+# desliga os outros que compartilham algum grupo (desligamento normal, forca se travar)
+echo "$L" | while read -r id nome st g; do
+  [ "$id" = "$alvo" ] && continue
+  [ "$st" = running ] || continue
+  comum=$(comm -12 <(echo "$meus") <(echo "$g" | tr ',' '\n' | sort -u) | head -1)
+  [ -n "$comum" ] || continue
+  # compartilha-tela: nao desliga, so solta a tela (o hookscript cuida ao ligar o alvo)
+  pct config "$id" | awk -F': ' '/^tags:/ {print $2}' | tr ';, ' '\n\n\n' | grep -qx compartilha-tela && { echo "$id ($nome) vai soltar a tela [$comum]"; continue; }
+  echo "desligando $id ($nome) [$comum]..."
+  pct shutdown "$id" --timeout 30 2>/dev/null || pct stop "$id"
+done
+
+if [ "$(pct status "$alvo" | awk '{print $2}')" = running ]; then
+  echo "$alvo ja esta na tela"
+else
+  echo "ligando $alvo..."
+  pct start "$alvo" && echo "pronto: $alvo na tela (a interface leva uns segundos para aparecer)"
+fi

@@ -1,0 +1,11 @@
+[Unit]
+Description=Monta /run/estacoes (GPU, entrada e audio por grupo de tela)
+After=systemd-udev-settle.service systemd-modules-load.service pve-cluster.service nvidia-devices.service
+Before=pve-guests.service
+[Service]
+Type=oneshot
+ExecStartPre=/usr/local/bin/majors-dinamicos
+ExecStart=/usr/local/bin/estacoes-sync
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target

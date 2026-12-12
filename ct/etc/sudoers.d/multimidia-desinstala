@@ -1,0 +1,1 @@
+som ALL=(root) NOPASSWD: /usr/local/sbin/multimidia-desinstala

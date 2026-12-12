@@ -1,0 +1,4 @@
+# Atualiza /run/estacoes quando teclado/mouse/controle/placa de som/GPU entra ou sai
+SUBSYSTEM=="input", KERNEL=="event*|js*", ACTION=="add|remove", RUN+="/usr/local/bin/estacoes-sync"
+SUBSYSTEM=="sound", ACTION=="add|remove", RUN+="/usr/local/bin/estacoes-sync"
+SUBSYSTEM=="drm", ACTION=="add|remove", RUN+="/usr/local/bin/estacoes-sync"

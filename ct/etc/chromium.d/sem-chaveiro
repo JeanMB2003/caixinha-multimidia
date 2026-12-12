@@ -1,0 +1,2 @@
+# a central nao tem chaveiro (gnome-keyring): senhas do Chromium no armazenamento simples
+export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --password-store=basic"

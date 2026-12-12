@@ -1,0 +1,16 @@
+[Unit]
+Description=Caixinha: troca de dono da tela-nvidia -> reentrega as entradas fisicas (touch)
+# sem as dependencias padrao: uma .path padrao fica antes de paths.target/basic.target, e com After=estacoes
+# fechava um ciclo (estacoes -> nvidia-devices -> basic.target) - o systemd quebrava apagando o nvidia-devices
+# e os containers com GPU nao subiam no boot ("Device /dev/nvidiactl does not exist")
+DefaultDependencies=no
+After=sysinit.target estacoes.service multimidia-input.service
+Before=shutdown.target
+Conflicts=shutdown.target
+
+[Path]
+PathModified=/run/estacoes/tela-nvidia/dono
+Unit=multimidia-input-sync.service
+
+[Install]
+WantedBy=multi-user.target

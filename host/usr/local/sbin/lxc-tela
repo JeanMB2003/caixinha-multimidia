@@ -1,0 +1,1127 @@
+#!/bin/bash
+# =====================================================================================
+#  lxc-tela  -  instalador de LXC com SAIDA DE VIDEO direta no Proxmox
+#
+#  Cria um container privilegiado que usa uma GPU do host para mostrar um desktop
+#  (KDE Plasma) ou um kiosk (navegador em tela cheia) direto no HDMI/DP daquela GPU,
+#  com teclado/mouse/controle por porta ou controladora USB, audio HDMI da propria GPU,
+#  hotplug funcionando dentro do container e, opcionalmente, Sunshine (Moonlight).
+#
+#  Uso:   lxc-tela               (interativo)
+#         lxc-tela --simular     (mostra o que faria, nao altera nada)
+#         lxc-tela --so-base     (so instala/atualiza as pecas do host)
+#  Respostas prontas (automacao): DISTRO GPU GRUPO AMBIENTE KIOSK_URL SND_LISTA USB_LISTA STORAGE
+#         CTID HOSTN DISCO CORES RAM BRIDGE SUNSHINE(0/1) ONBOOT(0/1) CONFIRMA=sim
+#
+#  Pecas instaladas no host (idempotente, pode rodar varias vezes):
+#   /etc/estacoes.conf                  mapa: GPU/som/USB -> grupo (tags tela-*)
+#   /usr/local/bin/estacoes-sync        monta /run/estacoes/<grupo>/{dri,input,snd}
+#   /usr/local/bin/estacao              lista/mapeia portas USB e placas de som
+#   /usr/local/bin/estacoes-inject      entrega hotplug aos containers (via udev-inject)
+#   /usr/local/bin/tela + hookscript    um container ligado por grupo
+#   regras udev, servico estacoes, autosuspend USB desligado, uinput/uhid p/ grupo input
+# =====================================================================================
+set -uo pipefail
+VERSAO="1.0 (2026-11-23)"
+LOG=/var/log/lxc-tela.log
+SIMULAR=0; SO_BASE=0
+for a in "$@"; do
+  case "$a" in
+    --simular) SIMULAR=1 ;;
+    --so-base) SO_BASE=1 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+  esac
+done
+
+# ------------------------------ utilitarios ------------------------------
+C_OK=$'\e[32m'; C_AV=$'\e[33m'; C_ER=$'\e[31m'; C_B=$'\e[1m'; C_0=$'\e[0m'
+msg()  { echo "${C_B}==>${C_0} $*"; echo "$(date '+%F %T') $*" >> $LOG; }
+ok()   { echo "  ${C_OK}ok${C_0} $*"; }
+aviso(){ echo "  ${C_AV}aviso:${C_0} $*"; echo "$(date '+%F %T') AVISO $*" >> $LOG; }
+erro() { echo "${C_ER}ERRO:${C_0} $*" >&2; echo "$(date '+%F %T') ERRO $*" >> $LOG; exit 1; }
+roda() { # executa (ou so mostra, no modo simular)
+  if [ $SIMULAR = 1 ]; then echo "  [simular] $*"; else echo "$(date '+%F %T') \$ $*" >> $LOG; eval "$@"; fi
+}
+WT=$(command -v whiptail || true)
+TITULO="lxc-tela $VERSAO"
+menu() { # menu "pergunta" tag1 desc1 tag2 desc2 ...  -> imprime tag escolhida
+  local q=$1; shift
+  if [ -n "$WT" ]; then whiptail --title "$TITULO" --menu "$q" 22 100 12 "$@" 3>&1 1>&2 2>&3 || exit 1
+  else echo "$q" >&2; local i=1; local -a t=(); while [ $# -gt 0 ]; do echo "  $i) $2" >&2; t+=("$1"); shift 2; i=$((i+1)); done
+       read -rp "numero: " n; echo "${t[$((n-1))]}"; fi
+}
+checklist() { # checklist "pergunta" tag desc on|off ... -> imprime tags escolhidas
+  local q=$1; shift
+  if [ -n "$WT" ]; then whiptail --title "$TITULO" --separate-output --checklist "$q" 24 110 14 "$@" 3>&1 1>&2 2>&3 || exit 1
+  else echo "$q" >&2; local i=1; local -a t=(); while [ $# -gt 0 ]; do echo "  $i) [$3] $2" >&2; t+=("$1"); shift 3; i=$((i+1)); done
+       read -rp "numeros separados por espaco (vazio = nenhum): " ns; for n in $ns; do echo "${t[$((n-1))]}"; done; fi
+}
+entrada() { # entrada "pergunta" "padrao"
+  if [ -n "$WT" ]; then whiptail --title "$TITULO" --inputbox "$1" 10 80 "$2" 3>&1 1>&2 2>&3 || exit 1
+  else read -rp "$1 [$2]: " r; echo "${r:-$2}"; fi
+}
+simnao() { # simnao "pergunta" [padrao s|n]
+  if [ -n "$WT" ]; then
+    if [ "${2:-s}" = n ]; then whiptail --title "$TITULO" --defaultno --yesno "$1" 12 80; else whiptail --title "$TITULO" --yesno "$1" 12 80; fi
+  else read -rp "$1 [${2:-s}/$( [ "${2:-s}" = s ] && echo n || echo s)]: " r; r=${r:-${2:-s}}; [[ "$r" =~ ^[sSyY] ]]; fi
+}
+
+[ "$(id -u)" = 0 ] || erro "rode como root no host Proxmox"
+command -v pct >/dev/null || erro "isto precisa rodar no host Proxmox (pct nao encontrado)"
+touch $LOG
+
+# =====================================================================================
+#  1. PECAS DO HOST
+# =====================================================================================
+escreve_se_mudou() { # escreve_se_mudou <destino> <modo>  (conteudo em stdin)
+  local tmp; tmp=$(mktemp); cat > "$tmp"
+  if [ -f "$1" ] && cmp -s "$tmp" "$1"; then rm -f "$tmp"; return 0; fi
+  if [ $SIMULAR = 1 ]; then echo "  [simular] gravaria $1"; rm -f "$tmp"; return 0; fi
+  install -D -m "$2" "$tmp" "$1"; rm -f "$tmp"; ok "atualizado $1"
+}
+
+instalar_base() {
+  msg "Pecas do host (estacoes, hotplug, rodizio de tela)"
+  escreve_se_mudou /usr/local/bin/estacoes-sync 755 <<'__ESTACOES_SYNC__'
+#!/bin/bash
+# estacoes-sync - monta /run/estacoes/<grupo>/{input,snd} com os dispositivos de cada estacao.
+# Cada container de tela ve como /dev/input e /dev/snd apenas a pasta do seu grupo (tags tela-*).
+# Mapa em /etc/estacoes.conf:
+#   input <prefixo do ID_PATH da porta USB> <grupo>     ex.: input pci-0000:07:00.4-usb-0:1 tela-nvidia
+#   snd   <endereco PCI da placa de som>    <grupo>     ex.: snd   pci-0000:07:00.1 tela-vega
+#   padrao <todos|host>                                 o que fazer com entrada SEM mapa:
+#                                                       todos = vai para todos os grupos (antigo, se a linha faltar)
+#                                                       host  = fica so no Proxmox
+# Dispositivo de entrada sem mapa -> segue a linha "padrao" (sem ela: TODOS os grupos).
+# Placa de som sem mapa -> nao vai para nenhum grupo.
+set -u
+CONF=/etc/estacoes.conf
+BASE=/run/estacoes
+exec 9>/run/estacoes.lock; flock 9
+
+# /run do host e montado com "nodev" (dispositivos ali nao podem ser abertos): usa um tmpfs proprio, com dev
+if ! mountpoint -q $BASE; then
+  mkdir -p $BASE
+  mount -t tmpfs -o mode=0755,dev,nosuid,size=1m estacoes $BASE
+fi
+
+grupos() {  # grupos existentes: do mapa + das tags dos containers
+  { awk '!/^#/ && NF>=3 {print $3}' $CONF 2>/dev/null
+    grep -h '^tags:' /etc/pve/lxc/*.conf 2>/dev/null | cut -d' ' -f2 | tr ';,' '\n\n'; } | grep -E '^tela' | sort -u
+}
+
+ALL=$(grupos)
+PADRAO=$(awk '$1=="padrao" {print $2}' $CONF 2>/dev/null | tail -1)
+for g in $ALL; do mkdir -p $BASE/$g/input $BASE/$g/snd $BASE/$g/dri/by-path; done
+
+# sincronizacao incremental: nunca apaga um no que continua valido (evita janelas sem o dispositivo)
+declare -A QUERO=()
+copia() {  # garante o no de dispositivo $1 na pasta $2, mesmas permissoes e mesmo major:minor
+  local src=$1 dst=$2/$(basename $1)
+  QUERO[$dst]=1
+  local t; t=$(stat -c '%t %T %a %g' "$src") || return
+  set -- $t
+  local maj=$((16#$1)) min=$((16#$2))
+  if [ -c "$dst" ] && [ "$(stat -c '%t %T' "$dst")" = "$(stat -c '%t %T' "$src")" ]; then return; fi
+  rm -f "$dst"; mknod -m "$3" "$dst" c $maj $min && chgrp "$4" "$dst"
+}
+
+# ---------- dispositivos virtuais do Sunshine/Moonlight (uinput, sem porta USB) ----------
+# Cada dispositivo uinput mantem um fd /dev/uinput aberto no processo que o criou.
+# Sabendo quantos fds cada container tem e quantos ja foram atribuidos, os novos vao para quem "sobrou".
+VMAP=$BASE/.virtuais          # linhas: "<inputN> <grupo>"
+touch $VMAP
+declare -A VGRP=()            # inputN -> grupo
+declare -A CNT=() INI=()      # grupo -> qtd de fds uinput / inicio do processo mais antigo
+for p in $(pgrep -x sunshine); do
+  ct=$(grep -oE 'lxc/[0-9]+' /proc/$p/cgroup 2>/dev/null | head -1 | cut -d/ -f2) || continue
+  [ -n "$ct" ] || continue
+  g=$(awk -F': ' '/^tags:/ {print $2}' /etc/pve/lxc/$ct.conf 2>/dev/null | tr ';,' '\n\n' | grep -m1 '^tela') || continue
+  n=$(ls -l /proc/$p/fd 2>/dev/null | grep -c '/dev/uinput')
+  CNT[$g]=$(( ${CNT[$g]:-0} + n ))
+  s=$(stat -c %Y /proc/$p); [ -z "${INI[$g]:-}" ] || [ "$s" -lt "${INI[$g]}" ] && INI[$g]=$s
+done
+VIRT=$(for d in /sys/devices/virtual/input/input*; do [ -d "$d" ] && basename $d; done | sort -t t -k2 -n)
+# mantem atribuicoes de dispositivos que ainda existem
+while read -r inp g; do echo "$VIRT" | grep -qx "$inp" && VGRP[$inp]=$g; done < $VMAP
+for inp in $VIRT; do
+  [ -n "${VGRP[$inp]:-}" ] && continue
+  escolhido=""
+  for g in $(for k in "${!CNT[@]}"; do echo "${INI[$k]} $k"; done | sort -n | awk '{print $2}'); do
+    usados=0; for v in "${!VGRP[@]}"; do [ "${VGRP[$v]}" = "$g" ] && usados=$((usados+1)); done
+    if [ "$usados" -lt "${CNT[$g]}" ]; then escolhido=$g; break; fi
+  done
+  VGRP[$inp]=${escolhido:-nenhum}
+done
+: > $VMAP; for k in "${!VGRP[@]}"; do echo "$k ${VGRP[$k]}" >> $VMAP; done
+
+# ---------- entrada (teclado, mouse, controle) ----------
+for dev in /dev/input/event* /dev/input/js* /dev/input/mice; do
+  [ -c "$dev" ] || continue
+  # dispositivo virtual (uinput): vai so para o grupo de quem o criou
+  sysd=$(readlink -f /sys/class/input/$(basename $dev)/device 2>/dev/null)
+  case "$sysd" in
+    /sys/devices/virtual/input/input*)
+      g=${VGRP[$(basename $sysd)]:-nenhum}
+      [ "$g" != nenhum ] && [ -d $BASE/$g/input ] && copia "$dev" $BASE/$g/input
+      continue ;;
+  esac
+  path=$(udevadm info -q property -n "$dev" 2>/dev/null | sed -n 's/^ID_PATH=//p')
+  alvo=""
+  if [ -n "$path" ]; then
+    # o prefixo mais longo que casar ganha (permite mapear um hub inteiro ou uma porta do hub)
+    alvo=$(awk -v p="$path" '$1=="input" && index(p,$2)==1 {print length($2), $3}' $CONF 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2)
+  fi
+  if [ -n "$alvo" ]; then copia "$dev" $BASE/$alvo/input
+  elif [ "${PADRAO:-todos}" = todos ]; then for g in $ALL; do copia "$dev" $BASE/$g/input; done; fi
+done
+
+# ---------- audio (placas por endereco PCI) ----------
+while read -r tipo pci g; do
+  [ "$tipo" = snd ] || continue
+  ctl=$(readlink -f /dev/snd/by-path/$pci 2>/dev/null) || continue
+  idx=${ctl##*controlC}
+  [ -n "$idx" ] || continue
+  mkdir -p $BASE/$g/snd
+  for n in /dev/snd/controlC$idx /dev/snd/pcmC${idx}D* /dev/snd/hwC${idx}D*; do [ -c "$n" ] && copia "$n" $BASE/$g/snd; done
+  for n in /dev/snd/timer /dev/snd/seq; do [ -c "$n" ] && copia "$n" $BASE/$g/snd; done
+done < <(grep -vE '^\s*#' $CONF 2>/dev/null)
+
+# ---------- GPU (cada grupo ve so a sua placa de video, por endereco PCI) ----------
+#   dri <pci> <grupo>     ex.: dri pci-0000:07:00.0 tela-vega
+while read -r tipo pci g; do
+  [ "$tipo" = dri ] || continue
+  mkdir -p $BASE/$g/dri/by-path
+  for kind in card render; do
+    n=$(readlink -f /dev/dri/by-path/$pci-$kind 2>/dev/null) || continue
+    [ -c "$n" ] || continue
+    copia "$n" $BASE/$g/dri
+    QUERO[$BASE/$g/dri/by-path/$pci-$kind]=1
+    ln -sfn ../$(basename $n) $BASE/$g/dri/by-path/$pci-$kind
+  done
+  # barramentos I2C da placa (DDC/CI: brilho do monitor). Grupo video (o 44 e o mesmo no host e nos CTs),
+  # para o usuario da sessao do CT abrir. Qual barramento e de qual conector o CT descobre pelo EDID.
+  mkdir -p $BASE/$g/i2c
+  for b in /sys/bus/pci/devices/${pci#pci-}/i2c-*; do
+    [ -c /dev/$(basename $b) ] || continue
+    copia /dev/$(basename $b) $BASE/$g/i2c && chgrp video $BASE/$g/i2c/$(basename $b) && chmod 660 $BASE/$g/i2c/$(basename $b)
+  done
+done < <(grep -vE '^\s*#' $CONF 2>/dev/null)
+
+# remove so o que nao deveria mais estar la (dispositivo desplugado ou porta remapeada)
+for g in $ALL; do
+  for f in $BASE/$g/input/* $BASE/$g/snd/* $BASE/$g/dri/card* $BASE/$g/dri/render* $BASE/$g/dri/by-path/* $BASE/$g/i2c/*; do
+    [ -e "$f" ] || continue
+    [ -n "${QUERO[$f]:-}" ] || rm -f "$f"
+  done
+done
+
+# Avisos de hotplug aos containers. So quando ha container LIGADO: no boot nenhum esta, e chamar o
+# systemd (systemd-run/systemctl) de dentro do udev nessa hora trava os dois (o systemd espera o udev
+# esvaziar a fila -> a rede nao sobe). Container que liga depois ja recebe os dispositivos na partida.
+# timeout: em nenhuma situacao um aviso pode segurar o udev.
+ct_ligado() { compgen -G '/sys/fs/cgroup/lxc/[0-9]*' >/dev/null; }
+avisa() { timeout 5 systemd-run --no-block --no-ask-password --collect --quiet "$@" >/dev/null 2>&1 || true; }
+
+# teclado/mouse/controle entrou ou saiu
+if ct_ligado && [ -n "${DEVNAME:-}" ] && [[ "$DEVNAME" == /dev/input/event* ]] && [[ "${ACTION:-}" =~ ^(add|remove)$ ]]; then
+  avisa -E DEVPATH_OVERRIDE="${DEVPATH:-}" -E SEQNUM="${SEQNUM:-}" \
+    /usr/local/bin/estacoes-inject "$ACTION" "$(basename $DEVNAME)"
+fi
+# saida de audio HDMI apareceu/sumiu (monitor/TV ligado, desligado ou trocado de porta): avisa os
+# containers do grupo. Varios pcm chegam juntos -> uma reentrega so, 3 s depois (unit com nome fixo).
+if ct_ligado && [[ "${ACTION:-}" == add || "${ACTION:-}" == remove ]] && [[ "${DEVNAME:-}" =~ ^/dev/snd/pcmC([0-9]+)D[0-9]+p$ ]]; then
+  N=${BASH_REMATCH[1]}
+  timeout 5 systemctl is-active --quiet estacoes-som-card$N.timer || \
+    avisa --unit=estacoes-som-card$N --on-active=3 /usr/local/bin/estacoes-inject card $N
+fi
+exit 0
+__ESTACOES_SYNC__
+  escreve_se_mudou /usr/local/bin/estacao 755 <<'__ESTACAO__'
+#!/bin/bash
+# estacao - mostra e define qual porta USB / placa de som pertence a cada grupo de tela.
+#   estacao                         lista teclados/mouses/controles, a porta e o grupo atual
+#   estacao usb <eventN|porta> <grupo>   prende a PORTA onde esta o eventN (ou o prefixo dado) ao grupo
+#   estacao usb <eventN|porta> padrao    remove o mapa da porta (volta ao padrao: linha "padrao todos|host" do conf)
+#   estacao som <pci> <grupo>            ex.: estacao som pci-0000:07:00.1 tela-vega
+# Grupos = tags tela-* dos containers (tela-vega, tela-nvidia, ...).
+set -u
+CONF=/etc/estacoes.conf
+touch $CONF
+PADRAO=$(awk '$1=="padrao" {print $2}' $CONF | tail -1); PADRAO=${PADRAO:-todos}
+
+porta_de() {  # ID_PATH sem a parte ":config.interface" -> identifica a porta fisica (ou porta do hub)
+  udevadm info -q property -n "$1" 2>/dev/null | sed -n 's/^ID_PATH=//p' | sed -E 's/:[0-9]+\.[0-9]+$//'
+}
+grupo_de() {
+  awk -v p="$1" '$1=="input" && index(p,$2)==1 {print length($2), $3}' $CONF | sort -rn | head -1 | cut -d' ' -f2
+}
+
+if [ $# -eq 0 ]; then
+  printf "%-8s %-34s %-48s %s\n" "DISP" "NOME" "PORTA" "GRUPO"
+  for dev in /dev/input/event*; do
+    nome=$(cat /sys/class/input/$(basename $dev)/device/name 2>/dev/null)
+    p=$(porta_de "$dev"); [ -n "$p" ] || continue
+    case "$p" in *usb*) ;; *) continue ;; esac
+    g=$(grupo_de "$p"); printf "%-8s %-34.34s %-48s %s\n" "$(basename $dev)" "$nome" "$p" "${g:-$PADRAO}"
+  done
+  echo; echo "== audio =="
+  for l in /dev/snd/by-path/*; do
+    pci=$(basename $l); idx=$(readlink -f $l); idx=${idx##*controlC}
+    g=$(awk -v p="$pci" '$1=="snd" && $2==p {print $3}' $CONF)
+    printf "  card%-3s %-20s %-30s %s\n" "$idx" "$pci" "$(cat /proc/asound/card$idx/id 2>/dev/null)" "${g:-(nenhum)}"
+  done
+  echo; echo "uso: estacao usb <eventN|porta> <grupo|padrao>   |   estacao som <pci> <grupo|nenhum>"
+  exit 0
+fi
+
+case "$1" in
+  usb)
+    alvo=$2; g=$3
+    [[ "$alvo" == event* ]] && alvo=$(porta_de /dev/input/$alvo)
+    [ -n "$alvo" ] || { echo "porta nao encontrada"; exit 1; }
+    sed -i "\#^input $alvo #d" $CONF
+    case "$g" in padrao|todos|host) ;; *) echo "input $alvo $g" >> $CONF ;; esac
+    echo "porta $alvo -> $g"
+    /usr/local/bin/estacoes-sync
+    # move na hora: tira o dispositivo de todos os KDE/Android ligados e entrega ao(s) grupo(s) certo(s)
+    for dev in /dev/input/event*; do
+      [ "$(porta_de $dev)" = "$alvo" ] || [[ "$(porta_de $dev)" == "$alvo"* ]] || continue
+      /usr/local/bin/estacoes-inject remove $(basename $dev)
+      /usr/local/bin/estacoes-inject add $(basename $dev)
+    done
+    echo "pronto"; exit 0 ;;
+  som)
+    sed -i "\#^snd $2 #d" $CONF
+    [ "$3" != nenhum ] && echo "snd $2 $3" >> $CONF
+    echo "placa $2 -> $3" ;;
+  *) echo "uso: estacao [usb|som] ..."; exit 1 ;;
+esac
+/usr/local/bin/estacoes-sync
+echo "pronto (dispositivo novo pode exigir reiniciar a sessao do container para aparecer)"
+__ESTACAO__
+  escreve_se_mudou /usr/local/bin/estacoes-inject 755 <<'__ESTACOES_INJECT__'
+#!/bin/bash
+# estacoes-inject <add|remove> <eventN> [ct...]
+# Entrega o hotplug do /dev/input/eventN aos containers de tela LIGADOS:
+#  add    -> nos containers cujo grupo recebeu o dispositivo
+#  remove -> em todos os containers de tela ligados (ou nos ct indicados)
+#
+# estacoes-inject card <N>
+# Audio HDMI: o driver cria/remove as saidas (pcmCND*p) quando o monitor/TV aparece ou some.
+# Reentrega a placa N (remove + add) aos containers ligados do grupo dela, para o PipeWire
+# reler as saidas (senao fica na "Saida falsa" ate reiniciar).
+if [ "$1" = card ]; then
+  N=$2; SYSP=$(readlink -f /sys/class/sound/card$N 2>/dev/null) || exit 0; DP=${SYSP#/sys}
+  for ct in $(pct list | awk 'NR>1 && $2=="running" {print $1}'); do
+    g=$(awk -F': ' '/^tags:/ {print $2}' /etc/pve/lxc/$ct.conf | tr ';,' '\n\n' | grep -m1 '^tela') || continue
+    [ -e /run/estacoes/$g/snd/controlC$N ] || continue
+    grep -q "/run/estacoes/$g/snd " /etc/pve/lxc/$ct.conf || continue   # CT que nao monta a pasta do grupo
+    for a in remove add; do
+      { udevadm info -q property -p "$DP" | grep -vE '^(ACTION|SEQNUM)='
+        echo "ACTION=$a"; echo "SEQNUM=$(date +%s%N | cut -c1-15)"; } \
+        | pct exec $ct -- /usr/local/bin/udev-inject 2>&1 | sed "s/^/[ct $ct card$N] /" >> /var/log/estacoes-inject.log
+      sleep 1
+    done
+  done
+  exit 0
+fi
+ACAO=$1; EV=$2; shift 2
+SYS=$(readlink -f /sys/class/input/$EV 2>/dev/null)
+DEVPATH=${DEVPATH_OVERRIDE:-${SYS#/sys}}
+[ -n "$DEVPATH" ] || exit 0
+PROPS=$(mktemp)
+if [ "$ACAO" = add ]; then
+  udevadm info -q property -p "$DEVPATH" | grep -vE '^(ACTION|SEQNUM)=' > $PROPS
+else
+  printf 'DEVPATH=%s\nSUBSYSTEM=input\nDEVNAME=/dev/input/%s\n' "$DEVPATH" "$EV" > $PROPS
+fi
+echo "ACTION=$ACAO" >> $PROPS
+echo "SEQNUM=${SEQNUM:-$(date +%s%N | cut -c1-15)}" >> $PROPS
+grep -q '^SUBSYSTEM=' $PROPS || echo "SUBSYSTEM=input" >> $PROPS
+
+alvos="$*"
+if [ -z "$alvos" ]; then
+  for ct in $(pct list | awk 'NR>1 && $2=="running" {print $1}'); do
+    g=$(awk -F': ' '/^tags:/ {print $2}' /etc/pve/lxc/$ct.conf | tr ';,' '\n\n' | grep -m1 '^tela') || continue
+    grep -q "/run/estacoes/$g/input " /etc/pve/lxc/$ct.conf || continue   # ex.: caixinha (tem a propria entrada)
+    if [ "$ACAO" = remove ] || [ -e /run/estacoes/$g/input/$EV ]; then alvos="$alvos $ct"; fi
+  done
+fi
+for ct in $alvos; do
+  pct exec $ct -- /usr/local/bin/udev-inject < $PROPS 2>&1 | sed "s/^/[ct $ct] /" >> /var/log/estacoes-inject.log
+done
+rm -f $PROPS
+__ESTACOES_INJECT__
+  escreve_se_mudou /usr/local/share/lxc-tela/udev-inject 755 <<'__UDEV_INJECT__'
+#!/usr/bin/env python3
+"""udev-inject - entrega um evento de hotplug (formato libudev) aos programas DENTRO do container.
+
+Dentro de um LXC nao roda udevd, entao libinput/KWin/Weston nunca ficam sabendo quando um
+teclado/mouse/controle aparece ou some. Este script recebe as propriedades do dispositivo
+(KEY=VALUE por linha, em stdin; precisa de ACTION, DEVPATH, SUBSYSTEM, SEQNUM) e as envia no
+grupo multicast "udev" do netlink, igual o systemd-udevd faria.
+"""
+import socket, struct, sys
+
+def murmur2(data: bytes, seed: int = 0) -> int:
+    m, r = 0x5bd1e995, 24
+    h = (seed ^ len(data)) & 0xffffffff
+    n = len(data) // 4
+    for i in range(n):
+        k = struct.unpack_from("<I", data, i * 4)[0]
+        k = (k * m) & 0xffffffff; k ^= k >> r; k = (k * m) & 0xffffffff
+        h = (h * m) & 0xffffffff; h ^= k
+    rest = data[n * 4:]
+    if len(rest) == 3: h ^= rest[2] << 16
+    if len(rest) >= 2: h ^= rest[1] << 8
+    if len(rest) >= 1:
+        h ^= rest[0]; h = (h * m) & 0xffffffff
+    h ^= h >> 13; h = (h * m) & 0xffffffff; h ^= h >> 15
+    return h
+
+props = {}
+for line in sys.stdin.read().splitlines():
+    if "=" in line:
+        k, v = line.split("=", 1)
+        props[k.strip()] = v
+for req in ("ACTION", "DEVPATH", "SUBSYSTEM", "SEQNUM"):
+    if req not in props:
+        sys.exit(f"faltando {req}")
+
+body = b"".join(f"{k}={v}".encode() + b"\0" for k, v in props.items())
+sub_hash = murmur2(props["SUBSYSTEM"].encode())
+dt = props.get("DEVTYPE")
+dt_hash = murmur2(dt.encode()) if dt else 0
+hdr_size = 40
+header = b"libudev\0" + struct.pack(">I", 0xfeedcafe) + struct.pack("=III", hdr_size, hdr_size, len(body)) \
+         + struct.pack(">IIII", sub_hash, dt_hash, 0, 0)
+s = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 15)  # NETLINK_KOBJECT_UEVENT
+s.bind((0, 0))
+s.sendto(header + body, (0, 2))  # grupo 2 = "udev"
+print(f"{props['ACTION']} {props.get('DEVNAME', props['DEVPATH'])} enviado")
+__UDEV_INJECT__
+  escreve_se_mudou /usr/local/bin/tela 755 <<'__TELA__'
+#!/bin/bash
+# tela - rodizio de containers na tela, por grupo (tags tela-*, ex.: tela-vega, tela-nvidia).
+#   tela               lista os grupos, os containers e quem esta ligado
+#   tela <id|nome>     desliga os outros do MESMO grupo e liga este
+# Container novo no rodizio:  pct set <id> --tags tela-vega   (ou tela-nvidia, ou outro tela-xxx)
+# O hookscript local:snippets/tela-hook.sh faz o mesmo quando o container e ligado pelo painel/pct start.
+set -u
+HOOK=local:snippets/tela-hook.sh
+
+grupos() { pct config "$1" 2>/dev/null | awk -F': ' '/^tags:/ {print $2}' | tr ';, ' '\n\n\n' | grep -E '^tela' || true; }
+
+listar() {  # imprime: id nome status grupos(separados por ,)
+  pct list | awk 'NR>1 {print $1}' | while read -r id; do
+    g=$(grupos "$id" | paste -sd, -)
+    [ -n "$g" ] || continue
+    # garante o hookscript (desliga os outros do grupo ao ligar pelo painel / pct start)
+    pct config "$id" | grep -q "^hookscript: $HOOK" || pct set "$id" --hookscript "$HOOK" >/dev/null 2>&1
+    nome=$(pct config "$id" | awk -F': ' '/^hostname:/ {print $2}')
+    st=$(pct status "$id" | awk '{print $2}')
+    echo "$id $nome $st $g"
+  done
+}
+
+if [ $# -eq 0 ]; then
+  L=$(listar)
+  for g in $(echo "$L" | awk '{print $4}' | tr ',' '\n' | sort -u); do
+    echo "[$g]"
+    echo "$L" | awk -v g="$g" '{split($4,a,","); for(i in a) if(a[i]==g){ if($3=="running") printf "  * %s  %s  (na tela)\n",$1,$2; else printf "    %s  %s\n",$1,$2 }}'
+  done
+  echo; echo "uso: tela <id|nome>"
+  exit 0
+fi
+
+L=$(listar)
+alvo=$(echo "$L" | awk -v x="$1" '$1==x || $2==x {print $1; exit}')
+if [ -z "$alvo" ]; then
+  echo "nenhum container de tela chamado '$1'"; echo "$L" | awk '{print "  "$1"  "$2"  ["$4"]"}'; exit 1
+fi
+meus=$(echo "$L" | awk -v a="$alvo" '$1==a {print $4}' | tr ',' '\n' | sort -u)
+
+# desliga os outros que compartilham algum grupo (desligamento normal, forca se travar)
+echo "$L" | while read -r id nome st g; do
+  [ "$id" = "$alvo" ] && continue
+  [ "$st" = running ] || continue
+  comum=$(comm -12 <(echo "$meus") <(echo "$g" | tr ',' '\n' | sort -u) | head -1)
+  [ -n "$comum" ] || continue
+  # compartilha-tela: nao desliga, so solta a tela (o hookscript cuida ao ligar o alvo)
+  pct config "$id" | awk -F': ' '/^tags:/ {print $2}' | tr ';, ' '\n\n\n' | grep -qx compartilha-tela && { echo "$id ($nome) vai soltar a tela [$comum]"; continue; }
+  echo "desligando $id ($nome) [$comum]..."
+  pct shutdown "$id" --timeout 30 2>/dev/null || pct stop "$id"
+done
+
+if [ "$(pct status "$alvo" | awk '{print $2}')" = running ]; then
+  echo "$alvo ja esta na tela"
+else
+  echo "ligando $alvo..."
+  pct start "$alvo" && echo "pronto: $alvo na tela (a interface leva uns segundos para aparecer)"
+fi
+__TELA__
+  escreve_se_mudou /etc/udev/rules.d/99-estacoes.rules 644 <<'__R1__'
+# Atualiza /run/estacoes quando teclado/mouse/controle/placa de som/GPU entra ou sai
+SUBSYSTEM=="input", KERNEL=="event*|js*", ACTION=="add|remove", RUN+="/usr/local/bin/estacoes-sync"
+SUBSYSTEM=="sound", ACTION=="add|remove", RUN+="/usr/local/bin/estacoes-sync"
+SUBSYSTEM=="drm", ACTION=="add|remove", RUN+="/usr/local/bin/estacoes-sync"
+__R1__
+  escreve_se_mudou /etc/udev/rules.d/60-uinput-containers.rules 644 <<'__R2__'
+# Sunshine nos containers (grupo input) cria teclado/mouse/controle virtuais
+KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"
+KERNEL=="uhid", SUBSYSTEM=="misc", GROUP="input", MODE="0660"
+__R2__
+  escreve_se_mudou /etc/udev/rules.d/50-usb-sem-autosuspend.rules 644 <<'__R3__'
+# Servidor sempre na tomada: sem economia de energia USB (hubs baratos caem com autosuspend, erro -71)
+ACTION=="add", SUBSYSTEM=="usb", TEST=="power/control", ATTR{power/control}="on"
+__R3__
+  escreve_se_mudou /etc/modprobe.d/usb-autosuspend.conf 644 <<< "options usbcore autosuspend=-1"
+  escreve_se_mudou /etc/modules-load.d/lxc-tela.conf 644 <<< $'uinput\nuhid'
+  escreve_se_mudou /usr/local/bin/majors-dinamicos 755 <<'__MAJ__'
+#!/bin/bash
+# majors-dinamicos - binder, dma_heap e nvidia-uvm recebem numero (major) dinamico, que muda conforme a ordem
+# em que os modulos carregam (ex.: depois de instalar o driver NVIDIA). Roda no boot, antes dos
+# containers: se o major mudou, corrige a linha devices.allow nos containers que usam o dispositivo.
+EST=/etc/estacoes-majors; touch $EST
+declare -A USA=( [binder]="dev/binderfs" [dma_heap]="dev/dma_heap" [nvidia-uvm]="dev/nvidia-uvm" )
+for nome in "${!USA[@]}"; do
+  novo=$(awk -v n=$nome '$2==n {print $1}' /proc/devices); [ -n "$novo" ] || continue
+  velho=$(awk -v n=$nome '$1==n {print $2}' $EST)
+  for c in /etc/pve/lxc/*.conf; do
+    grep -q "${USA[$nome]}" "$c" || continue
+    if [ -n "$velho" ] && [ "$velho" != "$novo" ]; then
+      sed -i "s/^lxc.cgroup2.devices.allow: c $velho:\* rwm$/lxc.cgroup2.devices.allow: c $novo:* rwm/" "$c"
+      echo "$(basename $c .conf): $nome $velho -> $novo"
+    fi
+    grep -q "^lxc.cgroup2.devices.allow: c $novo:\* rwm$" "$c" || { sed -i "0,/^lxc.cgroup2.devices.allow:/s//lxc.cgroup2.devices.allow: c $novo:* rwm\n&/" "$c"; echo "$(basename $c .conf): liberado $nome ($novo)"; }
+  done
+  sed -i "/^$nome /d" $EST; echo "$nome $novo" >> $EST
+done
+__MAJ__
+  escreve_se_mudou /etc/systemd/system/estacoes.service 644 <<'__S1__'
+[Unit]
+Description=Monta /run/estacoes (GPU, entrada e audio por grupo de tela)
+After=systemd-udev-settle.service systemd-modules-load.service pve-cluster.service nvidia-devices.service
+Before=pve-guests.service
+[Service]
+Type=oneshot
+ExecStartPre=/usr/local/bin/majors-dinamicos
+ExecStart=/usr/local/bin/estacoes-sync
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+__S1__
+  # hookscript (snippets precisam estar habilitados num storage de diretorio)
+  if ! pvesm status --content snippets 2>/dev/null | awk 'NR>1' | grep -q .; then
+    local c; c=$(pvesm config local 2>/dev/null | awk '/content/ {print $2}')
+    roda "pvesm set local --content ${c:+$c,}snippets"
+  fi
+  local snipdir; snipdir=$(pvesm path local:snippets/x 2>/dev/null | xargs -r dirname); snipdir=${snipdir:-/var/lib/vz/snippets}
+  escreve_se_mudou $snipdir/tela-hook.sh 755 <<'__HOOK__'
+#!/bin/bash
+# Hookscript do Proxmox: rodizio de tela por GRUPO.
+# Cada tag que comeca com "tela" e um grupo independente (ex.: tela-vega, tela-nvidia).
+# Antes de um container ligar (pre-start), desliga os outros containers que tenham
+# alguma tag de grupo em comum com ele. Containers de grupos diferentes podem ficar
+# ligados ao mesmo tempo (ex.: um na Vega e um na NVIDIA, cada um no seu HDMI).
+# Vale para qualquer forma de ligar: painel web, pct start, onboot, comando tela.
+# Instalar num container:  pct set <id> --hookscript local:snippets/tela-hook.sh
+#
+# Tag "compartilha-tela": o container NAO e desligado quando outro do grupo liga.
+#   Ele so SOLTA a tela (a sessao dele vai para uma tela virtual) e a RETOMA quando
+#   o outro desliga. Ex.: a caixinha multimidia (som/BT da casa nao podem parar).
+#   - Quem e o dono da tela fica em /run/estacoes/<grupo>/dono (o CT ve em /mnt/estacao/dono);
+#     tela livre = arquivo vazio (nunca e apagado, para quem vigia o arquivo ver a troca).
+#   - O hook chama dentro do CT:  /usr/local/sbin/tela-evento soltar|retomar
+#   - Um container com compartilha-tela, ao ligar, nunca derruba ninguem: se ja ha
+#     dono, a sessao dele sobe direto na tela virtual.
+vmid="$1"; phase="$2"
+LOG=/var/log/tela-hook.log
+BASE=/run/estacoes
+
+tags() { pct config "$1" 2>/dev/null | awk -F': ' '/^tags:/ {print $2}' | tr ';, ' '\n\n\n'; }
+grupos() { tags "$1" | grep -E '^tela' || true; }   # tags tela*, uma por linha
+compartilha() { tags "$1" | grep -qx 'compartilha-tela'; }
+rodando() { pct list | awk 'NR>1 && $2=="running" {print $1}'; }
+log() { echo "$(date '+%F %T') $*" >> $LOG; }
+evento() {  # $1=id $2=soltar|retomar (espera a sessao do CT reagir, no maximo 40 s)
+  log "[$3] CT $1: $2 a tela"
+  timeout 40 pct exec "$1" -- sh -c "[ -x /usr/local/sbin/tela-evento ] && exec /usr/local/sbin/tela-evento $2" >> $LOG 2>&1 || log "CT $1: tela-evento $2 falhou"
+}
+
+meus=$(grupos "$vmid" | sort -u)
+[ -n "$meus" ] || exit 0
+
+case "$phase" in
+  pre-start)
+    if compartilha "$vmid"; then
+      # dono "fantasma" (CT que ja nao roda) nao conta
+      for g in $meus; do
+        d=$(cat $BASE/$g/dono 2>/dev/null)
+        [ -n "$d" ] && ! rodando | grep -qx "$d" && : > $BASE/$g/dono && log "[$g] dono $d nao roda mais: tela livre"
+      done
+      exit 0
+    fi
+    for g in $meus; do mkdir -p $BASE/$g; echo "$vmid" > $BASE/$g/dono; done
+    for id in $(rodando); do
+      [ "$id" = "$vmid" ] && continue
+      comum=$(comm -12 <(echo "$meus") <(grupos "$id" | sort -u) | head -1)
+      [ -n "$comum" ] || continue
+      if compartilha "$id"; then
+        evento "$id" soltar "$comum"
+      else
+        log "[$comum] $vmid vai ligar -> desligando $id"
+        pct shutdown "$id" --timeout 30 >/dev/null 2>&1 || pct stop "$id" >/dev/null 2>&1
+      fi
+    done
+    ;;
+  post-stop)
+    compartilha "$vmid" && exit 0
+    for g in $meus; do
+      [ "$(cat $BASE/$g/dono 2>/dev/null)" = "$vmid" ] || continue
+      : > $BASE/$g/dono
+      for id in $(rodando); do
+        grupos "$id" | grep -qx "$g" && compartilha "$id" && evento "$id" retomar "$g"
+      done
+    done
+    ;;
+esac
+exit 0
+__HOOK__
+  [ -f /etc/estacoes.conf ] || escreve_se_mudou /etc/estacoes.conf 644 <<'__CONF__'
+# Mapa das estacoes (editar com o comando: estacao)
+# dri   <PCI da GPU>                    <grupo>
+# snd   <PCI da placa de som>           <grupo>
+# input <prefixo ID_PATH (controladora ou porta USB)> <grupo>   -> sem mapa = vai para todos os grupos
+__CONF__
+  if [ $SIMULAR = 0 ]; then
+    modprobe uinput 2>/dev/null; modprobe uhid 2>/dev/null
+    [ -e /dev/uinput ] && chgrp input /dev/uinput /dev/uhid 2>/dev/null && chmod 660 /dev/uinput /dev/uhid 2>/dev/null
+    echo -1 > /sys/module/usbcore/parameters/autosuspend 2>/dev/null
+    for f in /sys/bus/usb/devices/*/power/control; do echo on > $f 2>/dev/null; done
+    udevadm control --reload
+    systemctl daemon-reload; systemctl enable --now estacoes >/dev/null 2>&1
+    /usr/local/bin/estacoes-sync
+  fi
+  ok "pecas do host prontas"
+}
+
+# ------------------------------ NVIDIA no host ------------------------------
+nvidia_host() { # garante driver oficial NVIDIA no host; retorna versao em NV_VER
+  NV_VER=$(sed -n 's/.*Kernel Module *\([0-9.]*\).*/\1/p' /proc/driver/nvidia/version 2>/dev/null | head -1)
+  if [ -n "$NV_VER" ]; then ok "driver NVIDIA $NV_VER ativo no host"; nvidia_devices; return 0; fi
+  aviso "a GPU NVIDIA nao esta com o driver oficial (nouveau e lento e sem decodificacao de video)"
+  local sugest="latest" modelo=$1
+  case "$modelo" in *GTX\ 9*|*GTX\ 10*|*TITAN\ X*|*Quadro\ P*|*Quadro\ M*|*Tesla\ P*|*GT\ 10*) sugest=580;; esac
+  simnao "Instalar o driver oficial NVIDIA no host agora?\n\n(GPUs Maxwell/Pascal/Volta, como GTX 9xx/10xx, so funcionam ate a serie 580.\nPode precisar reiniciar o host e rodar o instalador de novo.)" s || erro "sem driver NVIDIA nao da para continuar com esta GPU"
+  local base=https://download.nvidia.com/XFree86/Linux-x86_64 ver
+  if [ "$sugest" = 580 ]; then ver=$(curl -fsS $base/ | grep -oE "580\.[0-9]+(\.[0-9]+)?/" | sort -uV | tail -1 | tr -d /)
+  else ver=$(curl -fsS $base/latest.txt | awk '{print $1}'); fi
+  ver=$(entrada "Versao do driver NVIDIA" "$ver")
+  roda "apt-get install -y -q dkms pkg-config libglvnd-dev proxmox-headers-\$(uname -r) >/dev/null"
+  roda "mkdir -p /root/nvidia && cd /root/nvidia && { [ -f NVIDIA-Linux-x86_64-$ver.run ] || curl -fsSL -o NVIDIA-Linux-x86_64-$ver.run $base/$ver/NVIDIA-Linux-x86_64-$ver.run; }"
+  roda "echo 'options nvidia-drm modeset=1 fbdev=1' > /etc/modprobe.d/nvidia-drm.conf; echo nvidia-drm > /etc/modules-load.d/nvidia.conf"
+  if lsmod | grep -q '^nouveau'; then
+    roda "printf 'blacklist nouveau\noptions nouveau modeset=0\n' > /etc/modprobe.d/blacklist-nouveau.conf; update-initramfs -u -k \$(uname -r) >/dev/null"
+    echo; echo "${C_AV}O nouveau precisa sair antes da instalacao: REINICIE o host e rode 'lxc-tela' de novo.${C_0}"
+    exit 0
+  fi
+  roda "sh /root/nvidia/NVIDIA-Linux-x86_64-$ver.run --silent --dkms --no-x-check" || erro "falha instalando o driver (veja /var/log/nvidia-installer.log)"
+  roda "modprobe nvidia-drm"
+  NV_VER=$ver; nvidia_devices
+}
+nvidia_devices() { # servico que cria /dev/nvidia* no boot (precisam existir para o bind no container)
+  escreve_se_mudou /etc/systemd/system/nvidia-devices.service 644 <<'__S2__'
+[Unit]
+Description=Cria os dispositivos /dev/nvidia* no boot (para containers LXC)
+After=systemd-modules-load.service
+Before=pve-guests.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/nvidia-modprobe -c0 -u -m
+ExecStart=/usr/bin/nvidia-smi -pm 1
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+__S2__
+  [ $SIMULAR = 1 ] || { systemctl daemon-reload; systemctl enable --now nvidia-devices >/dev/null 2>&1; }
+}
+
+instalar_base
+[ $SO_BASE = 1 ] && { msg "pronto (--so-base)"; exit 0; }
+
+# =====================================================================================
+#  2. PERGUNTAS
+# =====================================================================================
+msg "Escolhas"
+
+# --- Linux ---
+DISTRO=${DISTRO:-}; [ -n "$DISTRO" ] || DISTRO=$(menu "Qual Linux no container?" \
+  debian-13 "Debian 13 (trixie) - recomendado, testado com KDE/Sunshine/NVIDIA" \
+  ubuntu-24.04 "Ubuntu 24.04 LTS (KDE Plasma 5.27)")
+
+# --- GPU ---
+declare -a GOPT=()
+while read -r pci rest; do
+  [ -n "$pci" ] || continue
+  drv=$(basename "$(readlink -f /sys/bus/pci/devices/$pci/driver 2>/dev/null)" 2>/dev/null); drv=${drv:-sem-driver}
+  mon="sem monitor"
+  for c in /sys/bus/pci/devices/$pci/drm/card*/card*-*; do [ -f "$c/status" ] && [ "$(cat $c/status)" = connected ] && mon="MONITOR: $(basename $c | cut -d- -f2-)"; done
+  grp=$(awk -v p="pci-$pci" '$1=="dri" && $2==p {print $3}' /etc/estacoes.conf 2>/dev/null)
+  GOPT+=("$pci" "$(echo "$rest" | sed -E 's/.*(controller|VGA[^:]*|Display[^:]*): //; s/ \[[0-9a-f:]+\].*//' | cut -c1-48) | $drv | $mon${grp:+ | grupo $grp}")
+done < <(lspci -D | grep -E "VGA compatible|3D controller|Display controller" | awk '{pci=$1; $1=""; print pci, $0}')
+[ ${#GOPT[@]} -gt 0 ] || erro "nenhuma GPU encontrada"
+GPU=${GPU:-}; [ -n "$GPU" ] || GPU=$(menu "Qual GPU vai mostrar a tela deste container?" "${GOPT[@]}")
+GPU_NOME=$(lspci -s "$GPU" | sed -E 's/^[^:]+:[^:]+: //')
+GPU_VENDOR=$(cat /sys/bus/pci/devices/$GPU/vendor)
+case "$GPU_VENDOR" in 0x10de) GPU_TIPO=nvidia;; 0x1002) GPU_TIPO=amd;; 0x8086) GPU_TIPO=intel;; *) GPU_TIPO=outra;; esac
+[ "$GPU_TIPO" = nvidia ] && nvidia_host "$GPU_NOME"
+NV_VER=${NV_VER:-}
+[ -e /dev/dri/by-path/pci-$GPU-card ] || [ $SIMULAR = 1 ] || erro "a GPU $GPU nao tem /dev/dri (driver nao carregado? veja: lspci -k -s $GPU)"
+if ! ls /sys/bus/pci/devices/$GPU/drm/card*/card*-*/status 2>/dev/null | xargs -r cat | grep -qx connected; then
+  aviso "nao ha monitor ligado nessa GPU agora: a interface so aparece com monitor ou dummy plug HDMI"
+fi
+
+# --- grupo de tela (um container ligado por grupo) ---
+GRUPO=$(awk -v p="pci-$GPU" '$1=="dri" && $2==p {print $3}' /etc/estacoes.conf 2>/dev/null)
+if [ -z "$GRUPO" ]; then
+  GRUPO=${GRUPO:-}; [ -n "$GRUPO" ] || GRUPO=$(entrada "Nome do grupo de tela desta GPU (containers do mesmo grupo se revezam no HDMI)" "tela-$GPU_TIPO")
+fi
+[[ "$GRUPO" == tela* ]] || GRUPO="tela-$GRUPO"
+
+# --- ambiente ---
+AMBIENTE=${AMBIENTE:-}; [ -n "$AMBIENTE" ] || AMBIENTE=$(menu "O que o container mostra na tela?" \
+  kde   "KDE Plasma (desktop completo, Discover/Flatpak, Chromium)" \
+  kiosk "Kiosk: navegador em tela cheia numa pagina (painel, dashboard)" \
+  base  "So a base (GPU/audio/USB prontos, sem interface)")
+case "$AMBIENTE" in kde|kiosk|base) ;; *) erro "ambiente '$AMBIENTE' invalido (use kde, kiosk ou base)";; esac
+KIOSK_URL="${KIOSK_URL:-}"; KIOSK_URL_PRE="$KIOSK_URL"
+[ "$AMBIENTE" = kiosk ] && [ -z "${KIOSK_URL_PRE:-}" ] && KIOSK_URL=$(entrada "Endereco que o kiosk abre" "http://192.168.3.1")
+
+# --- audio ---
+declare -a SND=()
+hdmi_audio=""
+for f in /dev/snd/by-path/pci-${GPU%.*}.*; do [ -e "$f" ] && hdmi_audio=$(basename $f | sed 's/^pci-//'); done
+declare -a AOPT=()
+for f in /dev/snd/by-path/pci-*; do
+  [ -e "$f" ] || continue
+  pci=$(basename $f | sed 's/^pci-//'); idx=$(readlink -f $f); idx=${idx##*controlC}
+  nome=$(cat /proc/asound/card$idx/id 2>/dev/null); dono=$(awk -v p="pci-$pci" '$1=="snd" && $2==p {print $3}' /etc/estacoes.conf 2>/dev/null)
+  extra=""; [ "$pci" = "$hdmi_audio" ] && extra=" (audio HDMI desta GPU)"
+  estado=off; { [ "$pci" = "$hdmi_audio" ] || [ "$dono" = "$GRUPO" ]; } && estado=on
+  AOPT+=("$pci" "card$idx $nome$extra${dono:+ [hoje: $dono]}" "$estado")
+done
+if [ -n "${SND_LISTA+x}" ]; then read -ra SND <<< "$SND_LISTA"
+elif [ ${#AOPT[@]} -gt 0 ]; then
+  mapfile -t SND < <(checklist "Placas de som deste grupo (o audio HDMI da GPU ja vem marcado)" "${AOPT[@]}")
+fi
+
+# --- USB ---
+declare -a UOPT=()
+while read -r ctl rest; do
+  [ -n "$ctl" ] || continue
+  devs=$(for d in /sys/bus/usb/devices/[0-9]*; do [ -f $d/idVendor ] || continue
+           readlink -f $d | grep -q "/$ctl/" && echo -n "$(cat $d/product 2>/dev/null | cut -c1-18), "; done | sed 's/, $//')
+  dono=$(awk -v p="pci-$ctl" '$1=="input" && $2==p {print $3}' /etc/estacoes.conf 2>/dev/null)
+  UOPT+=("pci-$ctl" "CONTROLADORA INTEIRA $ctl ${dono:+[hoje: $dono] }- ${devs:-vazia}" "$( [ "$dono" = "$GRUPO" ] && echo on || echo off)")
+done < <(lspci -D | grep -i "USB controller" | awk '{print $1}')
+# portas ocupadas (para mapear so uma porta)
+for d in /sys/bus/usb/devices/[0-9]*-[0-9]*; do
+  [ -f $d/idVendor ] || continue; case "$(basename $d)" in *.*) continue;; esac   # so portas da raiz
+  p=$(udevadm info -q property -p $(readlink -f $d | sed 's#^/sys##') 2>/dev/null | sed -n 's/^ID_PATH=//p'); [ -n "$p" ] || continue
+  dono=$(awk -v x="$p" '$1=="input" && $2==x {print $3}' /etc/estacoes.conf 2>/dev/null)
+  UOPT+=("$p" "porta $(basename $d): $(cat $d/product 2>/dev/null | cut -c1-30) ${dono:+[hoje: $dono]}" "$( [ "$dono" = "$GRUPO" ] && echo on || echo off)")
+done
+declare -a USB=()
+if [ -n "${USB_LISTA+x}" ]; then read -ra USB <<< "$USB_LISTA"; else
+mapfile -t USB < <(checklist "Teclado/mouse/controle deste grupo: marque controladoras inteiras e/ou portas.\nO que ficar sem dono vai para TODOS os grupos. Hub numa porta = o hub inteiro vai junto." "${UOPT[@]}"); fi
+
+# --- armazenamento e recursos ---
+declare -a SOPT=()
+while read -r nome tipo st tot usado livre pct; do
+  SOPT+=("$nome" "$tipo - livre $((livre/1048576)) GiB")
+done < <(pvesm status --content rootdir 2>/dev/null | awk 'NR>1 && $3=="active"')
+STORAGE=${STORAGE:-}; [ -n "$STORAGE" ] || STORAGE=$(menu "Armazenamento do disco do container" "${SOPT[@]}")
+TSTORE=$(pvesm status --content vztmpl 2>/dev/null | awk 'NR>1 && $3=="active" {print $1; exit}')
+CTID=${CTID:-}; [ -n "$CTID" ] || CTID=$(entrada "ID do container" "$(pvesh get /cluster/nextid)")
+pct status "$CTID" >/dev/null 2>&1 && erro "o ID $CTID ja existe"
+HOSTN=${HOSTN:-}; [ -n "$HOSTN" ] || HOSTN=$(entrada "Nome (hostname)" "$( [ $AMBIENTE = kiosk ] && echo kiosk-web || echo desktop)-$GPU_TIPO")
+DISCO=${DISCO:-}; [ -n "$DISCO" ] || DISCO=$(entrada "Disco (GiB)" "$( [ $AMBIENTE = kde ] && echo 24 || echo 12)")
+CORES=${CORES:-}; [ -n "$CORES" ] || CORES=$(entrada "Nucleos de CPU" "4")
+RAM=${RAM:-}; [ -n "$RAM" ] || RAM=$(entrada "Memoria RAM (MiB)" "$( [ $AMBIENTE = kde ] && echo 4096 || echo 2048)")
+BRIDGE=${BRIDGE:-}; [ -n "$BRIDGE" ] || BRIDGE=$(entrada "Bridge de rede (DHCP)" "vmbr0")
+if [ -n "${SUNSHINE+x}" ]; then :; else SUNSHINE=0; [ "$AMBIENTE" != base ] && simnao "Instalar o Sunshine (jogar/usar remoto pelo Moonlight)?" s && SUNSHINE=1; fi
+if [ -n "${ONBOOT+x}" ]; then :; else ONBOOT=0; simnao "Ligar este container junto com o host (onboot)?\n(so um container por grupo fica ligado; o hook desliga os outros do grupo)" n && ONBOOT=1; fi
+
+RESUMO="Linux: $DISTRO
+GPU: $GPU  $GPU_NOME ($GPU_TIPO${NV_VER:+, driver $NV_VER})
+Grupo de tela: $GRUPO
+Ambiente: $AMBIENTE ${KIOSK_URL:+($KIOSK_URL)}
+Som: ${SND[*]:-nenhum}
+USB: ${USB[*]:-nenhum (so virtuais/Sunshine; o que nao tem dono vai para todos)}
+Container: $CTID '$HOSTN'  disco ${DISCO}G em $STORAGE  ${CORES} CPU  ${RAM}MB  rede $BRIDGE
+Sunshine: $( [ $SUNSHINE = 1 ] && echo sim || echo nao)   onboot: $( [ $ONBOOT = 1 ] && echo sim || echo nao)"
+echo; echo "$RESUMO"; echo
+[ "${CONFIRMA:-}" = sim ] || simnao "Confirmar?\n\n$RESUMO" s || erro "cancelado"
+
+# =====================================================================================
+#  3. MAPA DAS ESTACOES
+# =====================================================================================
+msg "Mapa das estacoes ($GRUPO)"
+conf_set() { # conf_set <tipo> <chave> <grupo>
+  roda "sed -i '\\#^$1 $2 #d' /etc/estacoes.conf; echo '$1 $2 $3' >> /etc/estacoes.conf"
+}
+conf_set dri "pci-$GPU" "$GRUPO"
+for s in "${SND[@]}"; do [ -n "$s" ] && conf_set snd "pci-$s" "$GRUPO"; done
+for u in "${USB[@]}"; do [ -n "$u" ] && conf_set input "$u" "$GRUPO"; done
+roda /usr/local/bin/estacoes-sync
+
+# =====================================================================================
+#  4. CONTAINER
+# =====================================================================================
+msg "Template $DISTRO"
+case $DISTRO in
+  debian-13) TPAT='debian-13-standard_.*_amd64' ;;
+  ubuntu-24.04) TPAT='ubuntu-24.04-standard_.*_amd64' ;;
+esac
+TPL=$(pveam list $TSTORE 2>/dev/null | awk '{print $1}' | grep -E "$TPAT" | sort -V | tail -1)
+if [ -z "$TPL" ]; then
+  roda "pveam update >/dev/null"
+  TNAME=$(pveam available --section system | awk '{print $2}' | grep -E "$TPAT" | sort -V | tail -1)
+  [ -n "$TNAME" ] || erro "template $DISTRO nao encontrado (pveam available)"
+  roda "pveam download $TSTORE $TNAME >/dev/null"
+  TPL="$TSTORE:vztmpl/$TNAME"
+fi
+ok "template $TPL"
+
+msg "Criando o container $CTID"
+roda "pct create $CTID '$TPL' --hostname '$HOSTN' --cores $CORES --memory $RAM --swap 1024 \
+  --rootfs $STORAGE:$DISCO --net0 name=eth0,bridge=$BRIDGE,ip=dhcp --unprivileged 0 --features nesting=1 \
+  --onboot $ONBOOT --tags '$GRUPO' --ostype $( [ ${DISTRO%%-*} = ubuntu ] && echo ubuntu || echo debian) \
+  --hookscript local:snippets/tela-hook.sh >/dev/null"
+CONF=/etc/pve/lxc/$CTID.conf
+{
+  echo "# --- lxc-tela: GPU $GPU, audio e entrada do grupo $GRUPO (montados por estacoes-sync) ---"
+  echo "lxc.cgroup2.devices.allow: c 226:* rwm"
+  echo "lxc.cgroup2.devices.allow: c 13:* rwm"
+  echo "lxc.cgroup2.devices.allow: c 116:* rwm"
+  echo "lxc.cgroup2.devices.allow: c 4:* rwm"
+  echo "lxc.cgroup2.devices.allow: c 10:223 rwm"
+  echo "lxc.cgroup2.devices.allow: c 10:239 rwm"
+  echo "lxc.mount.entry: /run/estacoes/$GRUPO/dri dev/dri none bind,optional,create=dir"
+  echo "lxc.mount.entry: /run/estacoes/$GRUPO/input dev/input none bind,optional,create=dir"
+  echo "lxc.mount.entry: /run/estacoes/$GRUPO/snd dev/snd none bind,optional,create=dir"
+  echo "lxc.mount.entry: /run/udev mnt/hostudev none bind,ro,optional,create=dir"
+  echo "lxc.mount.entry: /dev/uinput dev/uinput none bind,optional,create=file"
+  echo "lxc.mount.entry: /dev/uhid dev/uhid none bind,optional,create=file"
+  if [ "$GPU_TIPO" = nvidia ]; then
+    uvm=$(awk '$2=="nvidia-uvm" {print $1}' /proc/devices)
+    echo "lxc.cgroup2.devices.allow: c 195:* rwm"
+    [ -n "$uvm" ] && echo "lxc.cgroup2.devices.allow: c $uvm:* rwm"
+    for n in nvidia0 nvidiactl nvidia-modeset nvidia-uvm nvidia-uvm-tools; do
+      echo "lxc.mount.entry: /dev/$n dev/$n none bind,optional,create=file"
+    done
+  fi
+} > /tmp/lxc-tela-$CTID.conf
+if [ $SIMULAR = 1 ]; then echo "  [simular] acrescentaria ao $CONF:"; sed 's/^/    /' /tmp/lxc-tela-$CTID.conf
+else cat /tmp/lxc-tela-$CTID.conf >> $CONF; fi
+rm -f /tmp/lxc-tela-$CTID.conf
+
+# =====================================================================================
+#  5. PROVISIONAMENTO (dentro do container)
+# =====================================================================================
+msg "Ligando o container (o hook desliga os outros do grupo $GRUPO)"
+roda "pct start $CTID"
+if [ $SIMULAR = 0 ]; then
+  for i in $(seq 1 30); do pct exec $CTID -- sh -c 'ip -4 -br a show eth0 | grep -q "[0-9]\."' 2>/dev/null && break; sleep 2; done
+fi
+
+PROV=$(mktemp)
+cat > $PROV <<__VARS__
+DISTRO='$DISTRO'
+GPU='$GPU'
+GPU_TIPO='$GPU_TIPO'
+AMBIENTE='$AMBIENTE'
+KIOSK_URL='$KIOSK_URL'
+SUNSHINE='$SUNSHINE'
+NV_VER='$NV_VER'
+H_RENDER='$(getent group render | cut -d: -f3)'
+H_INPUT='$(getent group input | cut -d: -f3)'
+H_TZ='$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || echo UTC)'
+__VARS__
+cat >> $PROV <<'__PROVISIONA__'
+# ---------------- provisionamento dentro do container (gerado pelo lxc-tela) ----------------
+set -uo pipefail
+export DEBIAN_FRONTEND=noninteractive
+p()  { echo "==> $*"; }
+ok() { echo "  ok $*"; }
+av() { echo "  aviso $*"; }
+die(){ echo "ERRO $*"; exit 1; }
+
+# ---- rede/apt ----
+p "Atualizando pacotes"
+for i in $(seq 1 20); do getent hosts deb.debian.org >/dev/null 2>&1 || getent hosts archive.ubuntu.com >/dev/null 2>&1 && break; sleep 2; done
+apt-get update -q >/dev/null || die "apt update falhou"
+apt-get -y -q full-upgrade >/dev/null || av "full-upgrade com avisos"
+ok "sistema atualizado"
+
+disponiveis() { # filtra pacotes que existem nesta distro
+  for x in "$@"; do apt-cache show "$x" >/dev/null 2>&1 && echo "$x"; done
+}
+instala() { local l; l=$(disponiveis "$@" | tr '\n' ' '); [ -n "$l" ] && apt-get install -y -q --no-install-recommends $l >/dev/null; }
+
+# ---- grupos com os mesmos GIDs do host (privilegiado: o no do dispositivo chega com o GID do host) ----
+p "Grupos de dispositivos"
+alinha_gid() { # alinha_gid <grupo> <gid do host>
+  local g=$1 gid=$2 atual outro
+  [ -n "$gid" ] || return 0
+  getent group "$g" >/dev/null || groupadd -g "$gid" "$g" 2>/dev/null
+  atual=$(getent group "$g" | cut -d: -f3); [ "$atual" = "$gid" ] && return 0
+  outro=$(getent group "$gid" | cut -d: -f1)
+  [ -n "$outro" ] && groupmod -g $((20000 + gid)) "$outro"
+  groupmod -g "$gid" "$g"
+  find / -xdev -group "$atual" -not -path '/proc/*' -exec chgrp -h "$g" {} + 2>/dev/null || true
+  [ -n "$outro" ] && find / -xdev -gid "$gid" -not -path '/proc/*' ! -group "$g" -exec chgrp -h "$outro" {} + 2>/dev/null || true
+}
+alinha_gid render "$H_RENDER"; alinha_gid input "$H_INPUT"
+ok "render=$H_RENDER input=$H_INPUT"
+
+# ---- base comum ----
+p "Base grafica, audio e utilitarios"
+instala dbus-user-session pipewire pipewire-pulse wireplumber alsa-utils locales python3 acl curl ca-certificates \
+        mesa-utils libgl1-mesa-dri mesa-vulkan-drivers mesa-va-drivers vainfo xwayland fonts-noto-core fonts-noto-color-emoji \
+        polkitd pkexec avahi-daemon
+[ "$GPU_TIPO" = intel ] && instala intel-media-va-driver
+ok "base instalada"
+
+# ---- usuario, idioma, fuso ----
+p "Usuario 'kiosk', idioma e fuso"
+id kiosk >/dev/null 2>&1 || useradd -m -s /bin/bash kiosk
+usermod -aG video,render,input,audio kiosk
+loginctl enable-linger kiosk 2>/dev/null || true
+sed -i 's/^# *pt_BR.UTF-8/pt_BR.UTF-8/' /etc/locale.gen 2>/dev/null; locale-gen >/dev/null 2>&1; update-locale LANG=pt_BR.UTF-8 2>/dev/null
+ln -sf /usr/share/zoneinfo/$H_TZ /etc/localtime 2>/dev/null
+ok "kiosk ($(id -nG kiosk | tr ' ' ','))"
+
+# ---- udev do host (logind/libinput precisam do banco de dispositivos) ----
+echo "L+ /run/udev - - - - /mnt/hostudev" > /etc/tmpfiles.d/hostudev.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/hostudev.conf 2>/dev/null
+
+# ---- GPU pelo endereco PCI (o numero cardN muda entre boots) ----
+cat > /usr/local/bin/gpu-card <<EOF
+#!/bin/sh
+# aponta /run/gpu-card para a GPU $GPU (o numero cardN muda entre boots)
+ln -sf "\$(readlink -f /dev/dri/by-path/pci-$GPU-card)" /run/gpu-card
+EOF
+chmod +x /usr/local/bin/gpu-card
+
+# ---- NVIDIA: mesma versao do host, so a parte de usuario ----
+if [ "$GPU_TIPO" = nvidia ]; then
+  p "Driver NVIDIA $NV_VER (parte de usuario)"
+  instala pkg-config libglvnd0 libegl1 libgles2 libgl1 >/dev/null
+  sh /root/nvidia.run --silent --no-kernel-module --no-x-check >/root/nvidia-install.log 2>&1 || die "driver NVIDIA falhou (veja /root/nvidia-install.log)"
+  nvidia-smi --query-gpu=name,driver_version --format=csv,noheader >/dev/null || die "nvidia-smi nao enxerga a GPU"
+  ok "$(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader)"
+  rm -f /root/nvidia.run
+fi
+
+# ---- ambiente ----
+H=/home/kiosk
+if [ "$AMBIENTE" = kde ]; then
+  p "KDE Plasma (pode demorar)"
+  instala kde-plasma-desktop plasma-workspace plasma-workspace-wayland kwin-wayland plasma-pa pavucontrol-qt \
+          konsole dolphin plasma-discover plasma-discover-backend-flatpak flatpak breeze-icon-theme
+  [ "${DISTRO%%-*}" = debian ] && instala chromium
+  flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo 2>/dev/null || true
+  command -v startplasma-wayland >/dev/null || die "startplasma-wayland nao instalado"
+  # sem senha no kiosk: sem bloqueio de tela nem KWallet
+  mkdir -p $H/.config
+  printf '[Daemon]\nAutolock=false\nLockOnResume=false\nTimeout=0\n' > $H/.config/kscreenlockerrc
+  printf '[Wallet]\nEnabled=false\nFirst Use=false\n' > $H/.config/kwalletrc
+  # Chromium nao espera o KWallet (senao nenhuma pagina carrega)
+  mkdir -p /etc/chromium.d
+  echo 'export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --password-store=basic"' > /etc/chromium.d/kiosk-password-store
+  SESS_DESC="KDE Plasma (Wayland) no HDMI da GPU $GPU"
+  SESS_ENV="Environment=KWIN_DRM_DEVICES=/run/gpu-card"
+  SESS_EXEC="/usr/bin/startplasma-wayland"
+  ok "KDE instalado"
+elif [ "$AMBIENTE" = kiosk ]; then
+  p "Kiosk (cage + navegador)"
+  instala cage chromium
+  command -v chromium >/dev/null || instala firefox-esr firefox
+  NAV=$(command -v chromium || command -v firefox-esr || command -v firefox) || die "nenhum navegador disponivel"
+  mkdir -p /etc/chromium.d
+  echo 'export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --password-store=basic --noerrdialogs --disable-infobars"' > /etc/chromium.d/kiosk
+  SESS_DESC="Kiosk ($KIOSK_URL) no HDMI da GPU $GPU"
+  SESS_ENV="Environment=WLR_DRM_DEVICES=/run/gpu-card"
+  case "$NAV" in *chromium) SESS_EXEC="/usr/bin/cage -d -- $NAV --kiosk --ozone-platform=wayland $KIOSK_URL";;
+                 *) SESS_EXEC="/usr/bin/cage -d -- $NAV --kiosk $KIOSK_URL";; esac
+  ok "kiosk com $(basename $NAV)"
+fi
+
+# polkit: instalar apps / desligar sem senha (usuario sem senha)
+mkdir -p /etc/polkit-1/rules.d
+cat > /etc/polkit-1/rules.d/50-kiosk.rules <<'EOF'
+// lxc-tela: o usuario kiosk nao tem senha
+polkit.addRule(function(action, subject) {
+  if (subject.user == "kiosk" &&
+      (action.id.indexOf("org.freedesktop.packagekit.") == 0 ||
+       action.id.indexOf("org.freedesktop.Flatpak.") == 0 ||
+       action.id.indexOf("org.freedesktop.login1.") == 0)) {
+    return polkit.Result.YES;
+  }
+});
+EOF
+
+# ---- sessao no HDMI ----
+if [ "$AMBIENTE" != base ]; then
+  p "Sessao automatica no HDMI"
+  cat > /etc/systemd/system/kiosk-session.service <<EOF
+[Unit]
+Description=$SESS_DESC
+After=user@1000.service systemd-user-sessions.service network-online.target
+Wants=user@1000.service
+
+[Service]
+User=kiosk
+# PAM + XDG_SEAT=seat0: sessao do logind que pode assumir GPU/teclado (sem TTYPath: o container nao tem VT)
+PAMName=login
+Environment=XDG_SEAT=seat0
+Environment=XDG_SESSION_CLASS=user
+Environment=XDG_SESSION_TYPE=wayland
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+Environment=LANG=pt_BR.UTF-8
+$SESS_ENV
+ExecStartPre=+/usr/local/bin/gpu-card
+ExecStart=$SESS_EXEC
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+
+[Install]
+WantedBy=graphical.target
+EOF
+  systemctl set-default graphical.target >/dev/null 2>&1
+  systemctl daemon-reload; systemctl enable kiosk-session >/dev/null 2>&1
+  ok "kiosk-session habilitado"
+fi
+
+# ---- volume HDMI 100% (o PipeWire comeca em 40-70%) ----
+mkdir -p $H/.config/systemd/user/default.target.wants
+cat > $H/.config/systemd/user/volume-100.service <<'EOF'
+[Unit]
+Description=Volume da saida padrao em 100% no primeiro login
+After=wireplumber.service
+ConditionPathExists=!%h/.config/.volume-100-feito
+[Service]
+Type=oneshot
+ExecStartPre=/bin/sleep 8
+ExecStart=/bin/sh -c 'wpctl set-volume @DEFAULT_AUDIO_SINK@ 1.0 && touch %h/.config/.volume-100-feito'
+[Install]
+WantedBy=default.target
+EOF
+ln -sf ../volume-100.service $H/.config/systemd/user/default.target.wants/volume-100.service
+
+# ---- audio sem pipocar (stream do Sunshine/Moonlight) ----
+# Sem RTKit o PipeWire roda sem tempo real e, com buffer de 128 amostras, perde prazos (xruns).
+# No container o rtkit morre com "File size limit exceeded" ao trocar de usuario -> --no-drop-privileges.
+apt-get install -y -q rtkit >/dev/null 2>&1 || true
+mkdir -p /etc/systemd/system/rtkit-daemon.service.d
+cat > /etc/systemd/system/rtkit-daemon.service.d/lxc.conf <<'EOF'
+[Service]
+ExecStart=
+ExecStart=/usr/libexec/rtkit-daemon --no-drop-privileges
+EOF
+systemctl daemon-reload
+mkdir -p $H/.config/pipewire/pipewire.conf.d $H/.config/pipewire/pipewire-pulse.conf.d
+cat > $H/.config/pipewire/pipewire.conf.d/10-latencia-moonlight.conf <<'EOF'
+# buffer minimo de 512 amostras (~10.7 ms): com 128 o audio do Sunshine pipocava
+context.properties = {
+    default.clock.min-quantum = 512
+}
+EOF
+cat > $H/.config/pipewire/pipewire-pulse.conf.d/10-latencia-moonlight.conf <<'EOF'
+pulse.properties = {
+    pulse.min.req = 512/48000
+    pulse.min.quantum = 512/48000
+    pulse.min.frag = 512/48000
+}
+EOF
+
+# ---- Sunshine ----
+if [ "$SUNSHINE" = 1 ]; then
+  p "Sunshine (servidor do Moonlight)"
+  case "$DISTRO" in debian-13) SUF=debiantrixie_amd64;; ubuntu-24.04) SUF=ubuntu24.04_amd64;; esac
+  URL=$(curl -fsSL https://api.github.com/repos/LizardByte/Sunshine/releases/latest | python3 -c "import json,sys; print([a['browser_download_url'] for a in json.load(sys.stdin)['assets'] if a['name'].endswith('$SUF.deb')][0])") \
+    || die "nao achei o .deb do Sunshine para $DISTRO"
+  curl -fsSL -o /root/sunshine.deb "$URL" || die "download do Sunshine falhou"
+  apt-get install -y -q /root/sunshine.deb >/dev/null || die "instalacao do Sunshine falhou"
+  rm -f /root/sunshine.deb
+  setcap cap_sys_admin+p "$(readlink -f "$(command -v sunshine)")"   # captura KMS
+  IP=$(ip -4 -br a show eth0 | awk '{print $3}' | cut -d/ -f1); HN=$(hostname)
+  case $GPU_TIPO in
+    nvidia) ENC="encoder = nvenc" ;;
+    *)      ENC="encoder = vaapi
+adapter_name = /dev/dri/by-path/pci-$GPU-render" ;;
+  esac
+  mkdir -p $H/.config/sunshine
+  cat > $H/.config/sunshine/sunshine.conf <<EOF
+sunshine_name = $HN
+capture = kms
+$ENC
+csrf_allowed_origins = https://$IP:47990,https://$HN:47990,https://$HN.local:47990,https://localhost:47990
+EOF
+  U=$(ls /usr/lib/systemd/user/ | grep -iE '^(app-dev\.lizardbyte\.app\.)?sunshine\.service$' | head -1)
+  mkdir -p $H/.config/systemd/user/graphical-session.target.wants
+  ln -sf /usr/lib/systemd/user/$U $H/.config/systemd/user/graphical-session.target.wants/$U
+  systemctl enable --now avahi-daemon >/dev/null 2>&1
+  ok "Sunshine $(dpkg-query -W -f='${Version}' sunshine) ($ENC)"
+fi
+chown -R kiosk:kiosk $H
+
+# ---- liga a sessao ----
+if [ "$AMBIENTE" != base ]; then
+  p "Iniciando a sessao"
+  systemctl restart user@1000 2>/dev/null || true
+  systemctl start kiosk-session
+  sleep 15
+  systemctl is-active kiosk-session >/dev/null && ok "sessao ativa" || av "sessao nao ficou ativa (sem monitor nessa GPU?): journalctl -u kiosk-session"
+fi
+p "Provisionamento concluido"
+__PROVISIONA__
+
+if [ $SIMULAR = 1 ]; then
+  echo "  [simular] enviaria e rodaria o provisionamento ($(wc -l < $PROV) linhas) dentro do $CTID"
+else
+  pct push $CTID $PROV /root/lxc-tela-provisiona.sh --perms 755
+  pct push $CTID /usr/local/share/lxc-tela/udev-inject /usr/local/bin/udev-inject --perms 755
+  if [ "$GPU_TIPO" = nvidia ]; then
+    RUN=/root/nvidia/NVIDIA-Linux-x86_64-$NV_VER.run
+    [ -f $RUN ] || RUN=$(ls /root/nvtest/NVIDIA-Linux-x86_64-$NV_VER.run 2>/dev/null)
+    [ -f "$RUN" ] || { mkdir -p /root/nvidia; RUN=/root/nvidia/NVIDIA-Linux-x86_64-$NV_VER.run
+      curl -fsSL -o $RUN https://download.nvidia.com/XFree86/Linux-x86_64/$NV_VER/NVIDIA-Linux-x86_64-$NV_VER.run || erro "nao consegui baixar o driver $NV_VER"; }
+    pct push $CTID "$RUN" /root/nvidia.run
+  fi
+  msg "Provisionando (pode levar 5-15 min; log em /root/lxc-tela-provisiona.log dentro do container)"
+  pct exec $CTID -- bash -c "/root/lxc-tela-provisiona.sh 2>&1 | tee /root/lxc-tela-provisiona.log | grep --line-buffered -E '^(==>|  ok|  aviso|ERRO)'" \
+    || erro "o provisionamento falhou: veja /root/lxc-tela-provisiona.log no container $CTID"
+fi
+rm -f $PROV
+
+# =====================================================================================
+#  6. FIM
+# =====================================================================================
+IP=$(pct exec $CTID -- sh -c "ip -4 -br a show eth0 | awk '{print \$3}' | cut -d/ -f1" 2>/dev/null)
+msg "Pronto"
+cat <<__FIM__
+
+  Container $CTID '$HOSTN'  -  IP ${IP:-?}  -  grupo $GRUPO  -  GPU $GPU
+  Tela:     ${AMBIENTE}  (monitor/dummy plug na GPU $GPU)
+  Trocar:   tela $HOSTN        (desliga os outros do grupo $GRUPO e liga este)
+  USB/som:  estacao             (lista e remapeia portas USB e placas de som)
+$( [ $SUNSHINE = 1 ] && echo "  Sunshine: https://${IP:-IP}:47990  (crie usuario/senha; no Moonlight adicione ${IP:-o IP}, digite o PIN na aba PIN)")
+  Log do instalador: $LOG
+
+__FIM__

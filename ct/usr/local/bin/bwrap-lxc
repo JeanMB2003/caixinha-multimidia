@@ -1,0 +1,37 @@
+#!/usr/bin/python3
+# bwrap para o Flatpak dentro do CT sem privilegio (instalado em /usr/local/bin/bwrap-lxc).
+# "--disable-userns"/"--assert-userns-disabled" precisam escrever em /proc/sys/user/max_user_namespaces, que e
+# somente leitura aqui (o app nem abria) -> sao retirados; o resto do sandbox fica igual. O Flatpak manda parte dos
+# argumentos por um descritor ("--args N", cada um terminado em \0, vazios contam): esses tambem sao filtrados.
+# Usado via FLATPAK_BWRAP (multimidia.py exporta para os apps e a Loja).
+import os
+import sys
+
+FORA = {b"--disable-userns", b"--assert-userns-disabled"}
+args, i = [], 1
+while i < len(sys.argv):
+    a = sys.argv[i]
+    if a == "--args" and i + 1 < len(sys.argv):
+        fd = int(sys.argv[i + 1])
+        dados = b""
+        while True:
+            b = os.read(fd, 65536)
+            if not b:
+                break
+            dados += b
+        os.close(fd)
+        partes = dados.split(b"\0")
+        if partes and partes[-1] == b"":
+            partes.pop()  # o \0 final de cada argumento
+        partes = [p for p in partes if p not in FORA]
+        r, w = os.pipe()
+        os.write(w, b"".join(p + b"\0" for p in partes))
+        os.close(w)
+        os.set_inheritable(r, True)
+        args += ["--args", str(r)]
+        i += 2
+        continue
+    if a.encode() not in FORA:
+        args.append(a)
+    i += 1
+os.execv("/usr/bin/bwrap", ["bwrap"] + args)

@@ -1,0 +1,4 @@
+#!/bin/sh
+# multimidia-acao <acao> <argumento>: atalhos de teclado do sway -> acoes da central (gdbus)
+gdbus call --session --dest br.casa.multimidia --object-path /br/casa/multimidia \
+  --method org.gtk.Actions.Activate "$1" "[<'$2'>]" "{}" >/dev/null 2>&1

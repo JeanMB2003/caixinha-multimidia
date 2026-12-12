@@ -1,0 +1,14 @@
+#!/bin/bash
+# Chamado pela regra udev quando o KT USB Audio (12d1:0010) aparece no host
+# (foi desplugado e plugado). Reinicia o som do CT 104 para ele reabrir a placa.
+# No boot nao faz nada: o conteiner sobe depois e abre a placa sozinho.
+sleep 3
+up=$(cut -d. -f1 /proc/uptime)
+if (( up < 180 )); then echo "boot recente (${up}s): nada a fazer"; exit 0; fi
+if ! pct status 104 2>/dev/null | grep -q running; then echo "CT 104 nao esta rodando: nada a fazer"; exit 0; fi
+card=$(grep "KT USB Audio" /proc/asound/cards | head -1 | awk '{print $1}')
+if [ "$card" != "1" ]; then
+  echo "AVISO: o KT voltou como card ${card:-?}, mas o CT 104 recebe o card 1 (/etc/pve/lxc/104.conf)"
+fi
+echo "KT USB Audio reconectado (card ${card:-?}): reiniciando o som do CT 104"
+pct exec 104 -- systemctl restart caixinha-pipewire caixinha-wireplumber caixinha-pipewire-pulse

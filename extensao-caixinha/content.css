@@ -1,0 +1,21 @@
+/* botao flutuante DENTRO do player (canto superior direito do video) */
+#caixinha-botao {
+  position: absolute; top: 14px; right: 14px; z-index: 70;
+  display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px 0 11px;
+  border: 1px solid rgba(255, 255, 255, .14); border-radius: 999px; cursor: pointer;
+  background: rgba(10, 18, 40, .62); color: #fff; backdrop-filter: blur(8px);
+  font: 600 14px "Roboto", "Noto Sans", sans-serif; letter-spacing: .2px;
+  opacity: .78; transition: opacity .15s ease, background .15s ease, transform .15s ease;
+}
+#caixinha-botao:hover { opacity: 1; transform: translateY(-1px); }
+#caixinha-botao .led { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, .35); }
+#caixinha-botao.ativo { background: linear-gradient(135deg, #0f3596, #2f6fe4); opacity: .95; border-color: transparent; }
+#caixinha-botao.ativo .led { background: #7CFFB0; box-shadow: 0 0 8px #7CFFB0; }
+#caixinha-toast {
+  position: fixed; left: 50%; bottom: 120px; transform: translate(-50%, 12px); z-index: 2147483001;
+  padding: 12px 20px; border-radius: 14px; background: #0d2a74; color: #fff;
+  font: 500 15px "Roboto", "Noto Sans", sans-serif; box-shadow: 0 8px 28px rgba(0, 0, 0, .5);
+  opacity: 0; pointer-events: none; transition: opacity .18s ease, transform .18s ease;
+}
+#caixinha-toast.mostra { opacity: 1; transform: translate(-50%, 0); }
+#caixinha-toast.erro { background: #8e2a24; }

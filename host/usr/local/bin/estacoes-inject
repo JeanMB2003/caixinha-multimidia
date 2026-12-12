@@ -1,0 +1,51 @@
+#!/bin/bash
+# estacoes-inject <add|remove> <eventN> [ct...]
+# Entrega o hotplug do /dev/input/eventN aos containers de tela LIGADOS:
+#  add    -> nos containers cujo grupo recebeu o dispositivo
+#  remove -> em todos os containers de tela ligados (ou nos ct indicados)
+#
+# estacoes-inject card <N>
+# Audio HDMI: o driver cria/remove as saidas (pcmCND*p) quando o monitor/TV aparece ou some.
+# Reentrega a placa N (remove + add) aos containers ligados do grupo dela, para o PipeWire
+# reler as saidas (senao fica na "Saida falsa" ate reiniciar).
+if [ "$1" = card ]; then
+  N=$2; SYSP=$(readlink -f /sys/class/sound/card$N 2>/dev/null) || exit 0; DP=${SYSP#/sys}
+  for ct in $(pct list | awk 'NR>1 && $2=="running" {print $1}'); do
+    g=$(awk -F': ' '/^tags:/ {print $2}' /etc/pve/lxc/$ct.conf | tr ';,' '\n\n' | grep -m1 '^tela') || continue
+    [ -e /run/estacoes/$g/snd/controlC$N ] || continue
+    grep -q "/run/estacoes/$g/snd " /etc/pve/lxc/$ct.conf || continue   # CT que nao monta a pasta do grupo
+    for a in remove add; do
+      { udevadm info -q property -p "$DP" | grep -vE '^(ACTION|SEQNUM)='
+        echo "ACTION=$a"; echo "SEQNUM=$(date +%s%N | cut -c1-15)"; } \
+        | pct exec $ct -- /usr/local/bin/udev-inject 2>&1 | sed "s/^/[ct $ct card$N] /" >> /var/log/estacoes-inject.log
+      sleep 1
+    done
+  done
+  exit 0
+fi
+ACAO=$1; EV=$2; shift 2
+SYS=$(readlink -f /sys/class/input/$EV 2>/dev/null)
+DEVPATH=${DEVPATH_OVERRIDE:-${SYS#/sys}}
+[ -n "$DEVPATH" ] || exit 0
+PROPS=$(mktemp)
+if [ "$ACAO" = add ]; then
+  udevadm info -q property -p "$DEVPATH" | grep -vE '^(ACTION|SEQNUM)=' > $PROPS
+else
+  printf 'DEVPATH=%s\nSUBSYSTEM=input\nDEVNAME=/dev/input/%s\n' "$DEVPATH" "$EV" > $PROPS
+fi
+echo "ACTION=$ACAO" >> $PROPS
+echo "SEQNUM=${SEQNUM:-$(date +%s%N | cut -c1-15)}" >> $PROPS
+grep -q '^SUBSYSTEM=' $PROPS || echo "SUBSYSTEM=input" >> $PROPS
+
+alvos="$*"
+if [ -z "$alvos" ]; then
+  for ct in $(pct list | awk 'NR>1 && $2=="running" {print $1}'); do
+    g=$(awk -F': ' '/^tags:/ {print $2}' /etc/pve/lxc/$ct.conf | tr ';,' '\n\n' | grep -m1 '^tela') || continue
+    grep -q "/run/estacoes/$g/input " /etc/pve/lxc/$ct.conf || continue   # ex.: caixinha (tem a propria entrada)
+    if [ "$ACAO" = remove ] || [ -e /run/estacoes/$g/input/$EV ]; then alvos="$alvos $ct"; fi
+  done
+fi
+for ct in $alvos; do
+  pct exec $ct -- /usr/local/bin/udev-inject < $PROPS 2>&1 | sed "s/^/[ct $ct] /" >> /var/log/estacoes-inject.log
+done
+rm -f $PROPS

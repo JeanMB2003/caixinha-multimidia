@@ -1,0 +1,14 @@
+[Unit]
+Description=Caixinha Bluetooth - controle de saida/Bluetooth via MQTT (Home Assistant)
+After=network-online.target caixinha-pipewire-pulse.service
+Wants=network-online.target caixinha-pipewire-pulse.service
+
+[Service]
+User=som
+EnvironmentFile=/etc/caixinha/ambiente
+ExecStart=/usr/bin/python3 /opt/caixinha-bt/caixinha_bt.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

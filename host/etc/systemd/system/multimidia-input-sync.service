@@ -1,0 +1,6 @@
+[Unit]
+Description=Caixinha: reentrega as entradas do CT multimidia
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/multimidia-input sync

@@ -1,0 +1,2 @@
+# teclado virtual da caixinha sobe sozinho nos campos de texto
+export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --enable-wayland-ime --wayland-text-input-version=3"

@@ -1,0 +1,19 @@
+#!/bin/bash
+# majors-dinamicos - binder, dma_heap e nvidia-uvm recebem numero (major) dinamico, que muda conforme a ordem
+# em que os modulos carregam (ex.: depois de instalar o driver NVIDIA). Roda no boot, antes dos
+# containers: se o major mudou, corrige a linha devices.allow nos containers que usam o dispositivo.
+EST=/etc/estacoes-majors; touch $EST
+declare -A USA=( [binder]="dev/binderfs" [dma_heap]="dev/dma_heap" [nvidia-uvm]="dev/nvidia-uvm" )
+for nome in "${!USA[@]}"; do
+  novo=$(awk -v n=$nome '$2==n {print $1}' /proc/devices); [ -n "$novo" ] || continue
+  velho=$(awk -v n=$nome '$1==n {print $2}' $EST)
+  for c in /etc/pve/lxc/*.conf; do
+    grep -q "${USA[$nome]}" "$c" || continue
+    if [ -n "$velho" ] && [ "$velho" != "$novo" ]; then
+      sed -i "s/^lxc.cgroup2.devices.allow: c $velho:\* rwm$/lxc.cgroup2.devices.allow: c $novo:* rwm/" "$c"
+      echo "$(basename $c .conf): $nome $velho -> $novo"
+    fi
+    grep -q "^lxc.cgroup2.devices.allow: c $novo:\* rwm$" "$c" || { sed -i "0,/^lxc.cgroup2.devices.allow:/s//lxc.cgroup2.devices.allow: c $novo:* rwm\n&/" "$c"; echo "$(basename $c .conf): liberado $nome ($novo)"; }
+  done
+  sed -i "/^$nome /d" $EST; echo "$nome $novo" >> $EST
+done

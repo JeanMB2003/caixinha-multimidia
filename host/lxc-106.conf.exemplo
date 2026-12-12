@@ -1,0 +1,42 @@
+#Caixinha multimidia (clone do 104)%3A tela virtual + Sunshine + apps
+arch: amd64
+cores: 4
+dev0: /dev/snd/controlC3,gid=29,mode=0660
+dev1: /dev/snd/pcmC3D0p,gid=29,mode=0660
+dev2: /dev/nvidia0,mode=0666
+dev3: /dev/uinput,gid=996,mode=0660
+dev4: /dev/uhid,gid=996,mode=0660
+dev5: /dev/nvidiactl,mode=0666
+dev6: /dev/nvidia-modeset,mode=0666
+dev7: /dev/nvidia-uvm,mode=0666
+dev8: /dev/nvidia-uvm-tools,mode=0666
+features: nesting=1
+hookscript: local:snippets/tela-hook.sh
+hostname: caixinha-multimidia
+memory: 3072
+nameserver: 192.168.3.1
+net0: name=eth0,bridge=vmbr0,gw=192.168.3.1,ip=192.168.3.104/24,type=veth
+onboot: 1
+ostype: debian
+rootfs: SSD:vm-106-disk-1,size=16G
+swap: 512
+tags: audio;compartilha-tela;multimidia;tela-nvidia
+unprivileged: 1
+lxc.mount.entry: /run/dbus mnt/dbus-host none bind,create=dir 0 0
+lxc.idmap: u 0 100000 2000
+lxc.idmap: u 2000 2000 1
+lxc.idmap: u 2001 102001 63535
+lxc.idmap: g 0 100000 44
+lxc.idmap: g 44 44 1
+lxc.idmap: g 45 100045 947
+lxc.idmap: g 992 993 1
+lxc.idmap: g 993 100993 64543
+lxc.apparmor.raw: dbus,
+lxc.mount.entry: /run/udev mnt/hostudev none bind,ro,optional,create=dir 0 0
+lxc.cgroup2.devices.allow: c 506:* rwm
+lxc.cgroup2.devices.allow: c 13:* rwm
+lxc.mount.entry: /run/multimidia/input dev/input none bind,optional,create=dir 0 0
+lxc.cgroup2.devices.allow: c 226:* rwm
+lxc.mount.entry: /run/estacoes/tela-nvidia/dri dev/dri none bind,optional,create=dir 0 0
+lxc.mount.entry: /run/estacoes/tela-nvidia mnt/estacao none bind,ro,optional,create=dir 0 0
+lxc.cgroup2.devices.allow: c 89:* rwm

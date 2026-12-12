@@ -1,0 +1,10 @@
+[Unit]
+Description=Pasta /run/multimidia/input (entrada virtual do CT multimidia)
+After=systemd-udevd.service
+Before=pve-guests.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/multimidia-input sync
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
