@@ -13,6 +13,8 @@ import time
 
 from gi.repository import GLib, Gtk
 
+import tema
+
 LETRAS = ["qwertyuiop", "asdfghjklç", "zxcvbnm"]
 SIMBOLOS = ["1234567890", "@#$_&-+()/", "*\"':;!?"]
 SIMBOLOS2 = ["~`|•√π÷×¶∆", "£€¥^°={}\\", "%©®™✓[]"]
@@ -201,7 +203,7 @@ class Teclado:
     def _monta(self):
         lig, _c, tam = self._prefs()
         self._tam = tam
-        kh = int(round(52 * tam))
+        kh = int(round((44 if tema._tela[0] > tema._tela[1] else 52) * tam))  # deitada: mais baixo (e largo)
         self.kh = kh
         p = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         p.add_css_class("tv-painel")

@@ -19,14 +19,15 @@ import rapida_ui
 import tema
 
 CONF = "/var/lib/multimidia/drawer.json"
-COLS = 4
+_DEITADA = tema._tela[0] > tema._tela[1]  # tema.inicia ja rodou quando a gaveta e importada
+COLS = 4  # no maximo 4 colunas (mais que isso cansa a vista, mesmo na tela deitada)
 LARG = 520  # mesma largura dos outros flutuantes da barra
 CW = (LARG - 36) // COLS  # coluna
 CH = 108  # linha
 REORDENA_MS = 320  # parado nesse vao por esse tempo: os outros abrem espaco (antes disso da para cair em cima)
 SEGURA_MS = 450
 
-ALT = 5 * CH  # altura fixa da grade (nao encolhe na busca / com poucos apps)
+ALT = (tema._tela[1] - 210) if _DEITADA else 5 * CH  # deitada: a altura toda da tela (rola)  # altura fixa da grade (nao encolhe na busca / com poucos apps)
 
 CSS = """
 .dr-painel { padding: 10px 18px 10px 18px; }

@@ -207,10 +207,13 @@ class GradeApps:
         self._anim = None
 
         self.raiz = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-        sobre = Gtk.Overlay()
+        sobre = Gtk.Overlay(halign=Gtk.Align.CENTER)  # grade + camada do arrasto juntas (mesmas coordenadas)
         # janela de uma pagina; a faixa com todas as paginas lado a lado rola por dentro
+        # largura de UMA pagina e no meio: num espaco maior (escala 80%, coluna larga) a janela da grade mostrava o
+        # comeco da pagina seguinte
         self.vista = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.EXTERNAL,
-                                        vscrollbar_policy=Gtk.PolicyType.NEVER, kinetic_scrolling=False)
+                                        vscrollbar_policy=Gtk.PolicyType.NEVER, kinetic_scrolling=False,
+                                        hexpand=False)
         self.faixa = Gtk.Fixed()
         self.vista.set_child(self.faixa)
         sobre.set_child(self.vista)
@@ -291,7 +294,7 @@ class GradeApps:
 
     def _medidas(self):
         linhas = min(self.linhas, max(1, (len(self.ids) + self.cols - 1) // self.cols))
-        self.vista.set_size_request(-1, linhas * self.ch)
+        self.vista.set_size_request(self.W, linhas * self.ch)
         self.faixa.set_size_request(self._n_paginas() * self.W, linhas * self.ch)
         for t in self.tiles.values():
             t.set_size_request(self.cw, self.ch)
@@ -441,12 +444,17 @@ class GradeApps:
         self.pegado = botao._app
         self.ins = self.ids.index(self.pegado)
         bx, by = self.pos[botao]
-        gx, gy = bx - self.rolagem, by  # na tela (camada)
+        # camada da pagina inteira (se a central der uma): o app levantado passa por cima dos widgets tambem
+        ext = getattr(self.central, "camada_inicio", None) if self.filtro is None else None
+        r = self._sobre.translate_coordinates(ext, 0, 0) if ext is not None and ext.get_mapped() else None
+        self._cam, self._off = (ext, (r[-2], r[-1])) if r else (self.camada, (0, 0))
+        gx, gy = bx - self.rolagem, by  # na grade
         self._agarre = (self._ptr[0] - gx, self._ptr[1] - gy)
+        gx, gy = gx + self._off[0], gy + self._off[1]  # na camada
         fant = self._tile(self.cat.apps[self.pegado])
         fant.add_css_class("levantado")
         fant.set_size_request(self.cw, self.ch)
-        self.camada.put(fant, gx, gy)
+        self._cam.put(fant, gx, gy)
         self.pos[fant] = (gx, gy)
         self.fantasma = fant
         botao.set_opacity(0)  # o lugar dele vira o buraco
@@ -522,9 +530,10 @@ class GradeApps:
             self._movido = True  # mexeu antes de segurar: nao e toque nem segurar
             self._solta_aperto()
         if self.pegado:
-            fx, fy = self._ptr[0] - self._agarre[0], self._ptr[1] - self._agarre[1]
+            fx = self._ptr[0] - self._agarre[0] + self._off[0]
+            fy = self._ptr[1] - self._agarre[1] + self._off[1]
             self.alvos.pop(self.fantasma, None)
-            self.camada.move(self.fantasma, fx, fy)
+            self._cam.move(self.fantasma, fx, fy)
             self.pos[self.fantasma] = (fx, fy)
             if getattr(self, "_com_lixeira", False):
                 r = self._sobre.translate_coordinates(self._sobre.get_root(), *self._ptr)
@@ -598,10 +607,11 @@ class GradeApps:
                 t.set_opacity(1)
                 self.alvos.pop(fant, None)
                 self.pos.pop(fant, None)
-                if fant.get_parent() is self.camada:
-                    self.camada.remove(fant)
+                cam = fant.get_parent()
+                if cam is not None:
+                    cam.remove(fant)
             fant._ao_chegar = pousou
-            self._desliza(fant, self.camada, sx - self.rolagem, sy)
+            self._desliza(fant, self._cam, sx - self.rolagem + self._off[0], sy + self._off[1])
             if ordem != self.ids:
                 self.ids = list(ordem)
                 self.cat.reordena(self.ids)

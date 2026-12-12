@@ -322,7 +322,7 @@ class PreviaApp:
             baixo = (self.c.barra.get_height() or 80) + 4
         else:  # painel do "+N" (janela que comeca no topo da tela): logo acima do app
             mon = Gdk.Display.get_default().get_monitors().get_item(0)
-            H = mon.get_geometry().height if mon is not None else 1280
+            H = mon.get_geometry().height if mon is not None else tema._tela[1]
             baixo = int(H - (r[-1] if r else 0) + 2)
         LS = M.LS
         if LS:
@@ -523,7 +523,7 @@ class PainelMais:
         r = botao.translate_coordinates(self.c.barra, botao.get_width() / 2, 0)
         xc = r[-2] if r else 600
         larg = self.COLS * 64 + (self.COLS - 1) * 8 + 2 * 18
-        W = self.c.barra.get_width() or 720
+        W = self.c.barra.get_width() or tema._tela[0]
         self.p.set_margin_start(int(max(12, min(W - larg - 12, xc - 32 - 18))))
         self.c._mostra_suave(self.win)
         self.barra._mais_aceso()
@@ -954,7 +954,7 @@ class Barra:
         r = w.translate_coordinates(b, x, y)
         if not r:
             return x, y
-        H = self.c.zonas.win.get_height() or 1280
+        H = self.c.zonas.win.get_height() or tema._tela[1]  # (sem tamanho ainda: o da tela)
         return r[-2], H - b.get_height() + r[-1]
 
     def _arr_mexe(self, g, w, dx, dy):
@@ -1747,9 +1747,13 @@ class AjustesFlutuante:
 
     def abre(self, pagina="lista", de_rapida=False):
         aj = self.c.ajustes
-        if self.c.pilha.get_visible_child_name() == "ajustes" and self.conteudo.get_parent() is self.pagina:
+        cheia = self.c.pilha.get_visible_child_name() == "ajustes" and self.conteudo.get_parent() is self.pagina
+        if cheia and not de_rapida:
             aj.reinicia(pagina)  # ja esta em tela cheia: so navega
             return
+        if cheia:  # atalho da central (Modo noturno, Som...) com os Ajustes em tela cheia: sempre no flutuante -
+            # antes navegava a tela cheia e o flutuante nunca mais abria; a tela cheia vazia da lugar ao inicio
+            self.c.pilha.set_visible_child_name("inicio")
         _fecha_drawer(self.c)
         rp = self.c.rapida
         troca = de_rapida and rp.win.get_visible() and not getattr(rp.win, "_saindo", False) \

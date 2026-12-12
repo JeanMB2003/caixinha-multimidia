@@ -1,0 +1,75 @@
+#!/bin/bash
+# multimidia-ota verificar|aplicar|voltar - atualizacao pela internet (chamado pela central via sudo)
+#   verificar: "atual X" / "nova Y" e as novidades (linhas 2.. do VERSAO do repositorio)
+#   aplicar:   baixa o repositorio, guarda o programa atual e troca so o programa e os scripts
+#              (configs, senhas e estado ficam: mesmo que o "install.sh --atualizar")
+#   voltar:    volta a copia guardada antes da ultima atualizacao
+set -Eeuo pipefail
+REPO=JeanMB2003/caixinha-multimidia
+RAMO=main
+[ -f /etc/multimidia/ota.conf ] && . /etc/multimidia/ota.conf
+case "$REPO$RAMO" in *[!A-Za-z0-9._/-]*) echo "ota.conf invalido" >&2; exit 2 ;; esac
+VER=/opt/multimidia/VERSAO
+GUARDA=/var/lib/multimidia/ota-anterior.tar.gz
+LOG=/var/log/multimidia/ota.log
+atual() { head -n1 "$VER" 2>/dev/null | tr -d '[:space:]' || true; }
+log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
+religa() {
+  find /opt/multimidia -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null || true
+  systemctl restart caixinha-bt 2>/dev/null || true
+  (sleep 2; pkill -9 -f '^/usr/bin/python3 /opt/multimidia/multimidia[.]py' || true) >/dev/null 2>&1 &
+}
+
+case "${1:-}" in
+verificar)
+  tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT
+  cod=$(curl -sS --max-time 20 -o "$tmp" -w '%{http_code}' \
+        "https://raw.githubusercontent.com/$REPO/$RAMO/ct/opt/multimidia/VERSAO" 2>/dev/null) || cod=000
+  case "$cod" in
+    200) remoto=$(cat "$tmp") ;;
+    404) echo "o repositório ainda não tem uma versão publicada" >&2; exit 3 ;;
+    000) echo "sem internet (não alcancei o GitHub)" >&2; exit 3 ;;
+    *)   echo "o GitHub respondeu $cod" >&2; exit 3 ;;
+  esac
+  echo "atual $(atual)"
+  echo "nova $(printf '%s\n' "$remoto" | head -n1 | tr -d '[:space:]')"
+  printf '%s\n' "$remoto" | tail -n +2
+  ;;
+aplicar)
+  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+  curl -fsSL --max-time 300 -o "$tmp/r.tar.gz" "https://codeload.github.com/$REPO/tar.gz/refs/heads/$RAMO" \
+    || { echo "falha ao baixar" >&2; exit 3; }
+  tar -xzf "$tmp/r.tar.gz" -C "$tmp"
+  src=$(find "$tmp" -mindepth 2 -maxdepth 2 -type d -name ct | head -n1)
+  [ -n "$src" ] && [ -f "$src/opt/multimidia/multimidia.py" ] && [ -f "$src/opt/multimidia/VERSAO" ] \
+    || { echo "pacote estranho" >&2; exit 4; }
+  python3 -m py_compile "$src"/opt/multimidia/*.py || { echo "a versao nova tem erro, nao instalei" >&2; exit 5; }
+  nova=$(head -n1 "$src/opt/multimidia/VERSAO" | tr -d '[:space:]')
+  mkdir -p /var/lib/multimidia /var/log/multimidia
+  tar -czf "$GUARDA" -C / opt/multimidia opt/caixinha-bt usr/local/bin usr/local/sbin 2>/dev/null || true
+  cp -a "$src/opt/multimidia/." /opt/multimidia/
+  [ -d "$src/opt/caixinha-bt" ] && cp -a "$src/opt/caixinha-bt/." /opt/caixinha-bt/
+  cp -a "$src/usr/local/bin/." /usr/local/bin/
+  cp -a "$src/usr/local/sbin/." /usr/local/sbin/
+  for f in "$src"/etc/sudoers.d/*; do  # regras novas (ex.: a deste script) - so se o visudo aceitar
+    visudo -cf "$f" >/dev/null 2>&1 && install -m 440 "$f" /etc/sudoers.d/
+  done
+  [ -f /etc/sudoers.d/00-som-admin ] && rm -f /etc/sudoers.d/som-admin  # nome antigo (lido por ultimo)
+  chmod 755 /usr/local/bin/* /usr/local/sbin/* /opt/multimidia/multimidia-ui
+  log "atualizado para $nova"
+  echo "ok $nova"
+  religa
+  ;;
+voltar)
+  [ -f "$GUARDA" ] || { echo "nada para voltar" >&2; exit 3; }
+  tar -xzf "$GUARDA" -C /
+  rm -f "$GUARDA"
+  log "voltou para $(atual)"
+  echo "ok $(atual)"
+  religa
+  ;;
+tem-anterior)
+  [ -f "$GUARDA" ]
+  ;;
+*) echo "uso: multimidia-ota verificar|aplicar|voltar" >&2; exit 2 ;;
+esac

@@ -83,6 +83,19 @@ SAIDA = "HEADLESS-1"
 MODOS = {"paisagem": (1280, 720), "retrato": (720, 1280)}
 
 
+def tela_logica():
+    """(largura, altura) logicas da saida ativa (ja girada e na escala escolhida), ou None."""
+    try:
+        for o in json.loads(subprocess.run(["swaymsg", "-t", "get_outputs"], capture_output=True,
+                                           text=True, timeout=4).stdout or "[]"):
+            r = o.get("rect") or {}
+            if o.get("active", True) and r.get("width"):
+                return r["width"], r["height"]
+    except Exception:
+        pass
+    return None
+
+
 def orientacao_atual():
     try:
         for o in json.loads(subprocess.run(["swaymsg", "-t", "get_outputs"], capture_output=True,
@@ -98,6 +111,7 @@ def orientacao_atual():
 
 
 RETRATO = False  # definido no inicio do app
+TELA_W, TELA_H = 720, 1280  # tamanho logico da tela (deitada: 1280 x 720), definido no inicio do app
 FLUT_W, FLUT_H = 520, 606  # = tamanho da Central rapida (todos os flutuantes do canto iguais)  # paineis flutuantes Bluetooth / Saida / Ajustes: todos do mesmo tamanho
 DIAS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto",
@@ -125,7 +139,8 @@ RELOGIO_CONF = "/var/lib/multimidia/relogio.json"  # card do player no Relogio d
 # tela dividida: altura minima de cada metade (px) antes do app comecar a esconder controles
 # (None = o relogio/atalhos da central). Ajuste aqui se algum app ainda esconder coisas.
 ALTURA_MIN = {"ytmusic": 470, "radio": 330, None: 420, "apps": 420, "relogio": 500, "links": 440,
-              "cameras": 520, "casa": 480, "sistema": 480}  # None = relogio + player (capa, tempo e botoes inteiros)  # retrato: apps em "cheia" | "cima" | "baixo"
+              "cameras": 520, "casa": 480, "sistema": 480}
+LARGURA_MIN = {"ytmusic": 480, "chromium": 480, "cameras": 520, "casa": 520}  # deitada (o resto: 420)  # None = relogio + player (capa, tempo e botoes inteiros)  # retrato: apps em "cheia" | "cima" | "baixo"
 
 # YT Music: plugin "API Server" (127.0.0.1:26538), o mesmo que a telinha usa
 YTM = _conexao("YTM_URL", "http://127.0.0.1:26538").rstrip("/")
@@ -499,6 +514,8 @@ button.botao.vermelho:hover { background: #e4625a; }
 
 /* retrato (720x1280) */
 .relogio.retrato { font-size: 150px; }
+.relogio.deitado { font-size: 112px; margin-top: -6px; }
+.relogio.deitado.grande { font-size: 170px; }
 .lanc .relogio.retrato { font-size: 104px; }  /* tela dividida: coluna ao lado do player */
 .player-linha .redondo .icone, .player-coluna .redondo .icone { font-size: 28px; }
 .data.retrato { font-size: 24px; }
@@ -513,6 +530,7 @@ button.botao.vermelho:hover { background: #e4625a; }
 .player-vol .vol-bt .icone { font-size: 22px; color: white; }
 .rel-card { padding: 20px 22px; }
 .rel-card .rel-sep { min-width: 1px; background: alpha(white, 0.15); margin: 10px 0; }
+.rel-card.em-pe .rel-sep { min-width: 0; min-height: 1px; margin: 0 10px; }
 .rel-card-hora { font-size: 64px; font-weight: 200; color: white; }
 .rel-card-data { font-size: 16px; font-weight: 300; color: alpha(white, 0.85); }
 button.redondo.olho { background: alpha(white, 0.10); min-width: 42px; min-height: 42px; }
@@ -1301,12 +1319,13 @@ class Medidor(Gtk.Box):
 
     def __init__(self, ao_mudar, **kw):
         super().__init__(**kw)
-        self._ao_mudar, self._h = ao_mudar, 0
+        self._ao_mudar, self._h, self._w = ao_mudar, 0, 0
 
     def do_size_allocate(self, w, h, base):
         Gtk.Box.do_size_allocate(self, w, h, base)
-        if h != self._h:
-            self._h = h
+        self._w = w
+        if h != self._h or (not RETRATO and w != getattr(self, "_w_avisado", w)):
+            self._h, self._w_avisado = h, w
             GLib.idle_add(lambda: (self._ao_mudar(h), False)[1])
 
 
@@ -1337,8 +1356,9 @@ class Encolhe(Gtk.Widget):
     def do_size_allocate(self, w, h, _base):
         if self.filho is None or w <= 0 or h <= 0:
             return
-        if h != self._h:  # altura real nova: quem usa (Links / Casa) recalcula as linhas
-            self._h = h
+        if h != self._h or w != getattr(self, "_w", w):  # tamanho real novo: quem usa (Links / Casa) recalcula
+            # (deitada a barrinha muda a LARGURA da metade: antes so a altura avisava e as colunas nao mudavam)
+            self._h, self._w = h, w
             if self._ao_mudar:
                 GLib.idle_add(lambda: (self._ao_mudar(h), False)[1])
         gi.require_version("Gsk", "4.0")
@@ -1666,13 +1686,17 @@ class Central(Gtk.Application):
 
     # -------------------------------------------------- montagem
     def do_activate(self):
-        global RETRATO
+        global RETRATO, TELA_W, TELA_H
         self.connect("window-added", lambda _a, w: self._toque_sem_hover(w))
         GLib.timeout_add(500, self._vigia_hover)
         import teclado
         self.teclado = teclado.Teclado(self)  # teclado virtual em cima de qualquer campo de texto
         RETRATO = orientacao_atual() == "retrato"
-        tema.inicia((720, 1280) if RETRATO else (1280, 720))
+        TELA_W, TELA_H = (720, 1280) if RETRATO else (1280, 720)
+        tl = tela_logica()  # Ajustes > Tela > Escala (80% = 1600x900 deitada): tudo cabe mais na tela
+        if tl and (tl[1] > tl[0]) == RETRATO and min(tl) >= 600:
+            TELA_W, TELA_H = tl
+        tema.inicia((TELA_W, TELA_H))
         tema.provedor(CSS, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         tema.provedor(rapida_ui.CSS, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2)
         self.descanso = descanso.Descanso(self, LS)  # relogio grande (central rapida / sozinho sem musica)
@@ -1701,7 +1725,12 @@ class Central(Gtk.Application):
         self.grades = []
         import sistema_ui
         self.sistema = sistema_ui.PaginaSistema(self)
-        self.pilha.add_named(self._pagina_inicio(), "inicio")
+        # camada da pagina toda: o app arrastado da grade do inicio passa por cima dos widgets (relogio, cards)
+        self.camada_inicio = Gtk.Fixed(can_target=False)
+        ini = Gtk.Overlay()
+        ini.set_child(self._pagina_inicio())
+        ini.add_overlay(self.camada_inicio)
+        self.pilha.add_named(ini, "inicio")
         self.pilha.add_named(self._pagina_bluetooth(), "bluetooth")
         self.ajustes_conteudo = self._pagina_ajustes()
         aj = Gtk.Box()
@@ -1745,8 +1774,7 @@ class Central(Gtk.Application):
         self.dividido, self._div, self._app_cheio, self._div_topo = False, 0.5, None, 0
         self._trans = None  # transicao em andamento (capa por cima da tela)
         self._foco_metade = "-"  # app que recebe o foco (teclado) ao montar a tela dividida
-        if RETRATO:
-            self.pilha.add_named(self._pagina_lancador(), "lancador")
+        self.pilha.add_named(self._pagina_lancador(), "lancador")
         import papel_ui
         self.papel = papel_ui.PaginaPapel(self)
         self.pilha.add_named(self.papel.raiz, "papel")
@@ -1781,11 +1809,10 @@ class Central(Gtk.Application):
         toque.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         toque.connect("pressed", self._toque_central)
         self.win.add_controller(toque)
-        if RETRATO:
-            self._vigia_tela_cheia()
-            self._previa()
-            self._divisor()
-            GLib.timeout_add(1500, self._cantos_sempre)
+        self._vigia_tela_cheia()
+        self._previa()
+        self._divisor()
+        GLib.timeout_add(1500, self._cantos_sempre)
         acao = Gio.SimpleAction.new("abrir", GLib.VariantType.new("s"))  # gdbus: org.gtk.Actions.Activate
         acao.connect("activate", lambda _a, v: {"inicio": self.inicio, "painel": self.alternar_flutuante,
                                                      "drawer": lambda: self.drawer.alterna()}.get(
@@ -1811,7 +1838,25 @@ class Central(Gtk.Application):
                   "menu": lambda: self.barra_nova.menu_teste(), "barra_div": self._alterna_barra_div, "doca": self._barra_sobe, "inicio": self.inicio,
                   "carrossel": lambda: self.lanc_carrossel.passa(1),
                   "carrossel_toca": lambda: self.lanc_carrossel._tocou(),
-                  "tocando": self.abrir_tocando, "descanso": lambda: self.descanso.abre(), "antiburn": self._demo_antiburn, "antiburn_claro": lambda: self._demo_antiburn(False),
+                  "tocando": self.abrir_tocando, "descanso": lambda: self.descanso.abre(), "medidas_pilha": lambda: print("medidas_pilha:", [(n, self.pilha.get_child_by_name(n).measure(Gtk.Orientation.VERTICAL, 640)[0])
+                                                for n in [p.get_name() for p in self.pilha.get_pages()]],
+                                               [(n, self.lanc_pilha.get_child_by_name(n).measure(Gtk.Orientation.VERTICAL, 600)[0])
+                                                for n in [p.get_name() for p in self.lanc_pilha.get_pages()]], flush=True),
+                  "medidas_cam": lambda: print("medidas_cam: win", self.win.get_width(), self.win.get_height(),
+                                             "raiz", self.pag_apps["cameras"].raiz.get_height(),
+                                             "nav", self.pag_apps["cameras"].nav.compute_bounds(self.win)[1].origin.y,
+                                             self.pag_apps["cameras"].nav.get_height(),
+                                             "med", self.lanc_pag_med.get_height(), getattr(self.lanc_pag_med, "escala", None),
+                                             "conteudo", self.lanc_conteudo.compute_bounds(self.win)[1].origin.y,
+                                             self.lanc_conteudo.get_height(), "espaco", self.lanc_espaco.get_height(),
+                                             "pilha_min", self.pag_apps["cameras"].raiz.measure(Gtk.Orientation.VERTICAL, 560)[:2],
+                                             flush=True),
+                  "medidas": lambda: print("medidas: barra", self.barra.get_width(), self.barra.get_height(),
+                                         "zonas", self.zonas.win.get_width(), self.zonas.win.get_height(),
+                                         "margem", LS.get_margin(self.barra, LS.Edge.BOTTOM) if LS else None,
+                                         "filho", self.barra.get_child().compute_bounds(self.barra)[1].origin.y
+                                         if self.barra.get_child() else None, flush=True),
+                  "acorda": lambda: (self._al_fecha(True), self.descanso.fecha()), "antiburn": self._demo_antiburn, "antiburn_claro": lambda: self._demo_antiburn(False),
                   "estado": lambda: print("estado:", {k: getattr(self, k, "-") for k in (
                       "_barra_auto", "_barra_casa", "_barra_fora", "_barra_dentro", "_barra_div_fixa", "_app_cheio",
                       "dividido")}, "pilha", self.pilha.get_visible_child_name(), "alca",
@@ -2174,12 +2219,15 @@ class Central(Gtk.Application):
         raiz.append(self.card_pilha)
         GLib.idle_add(lambda: (self.servidor_mudou(), False)[1])  # card do Servidor ligado / desligado no app
 
-        g = apps_central.GradeApps(self, self.cat, cols=3, linhas=2,
-                                   largura=720)
+        # escala reduzida (90% / 80%) deixa a tela mais alta: uma linha a mais de apps e a grade no meio do espaco
+        # livre (antes ficava colada na barra, com um buraco enorme em cima)
+        alta = TELA_H > 1360  # 90% (800x1422) e 80% (900x1600)
+        g = apps_central.GradeApps(self, self.cat, cols=4 if TELA_W > 760 else 3, linhas=3 if alta else 2,
+                                   largura=TELA_W)
         self.grade_inicio = g
         self.grades.append(g)
         grade = g.raiz
-        grade.set_valign(Gtk.Align.END)
+        grade.set_valign(Gtk.Align.CENTER if alta else Gtk.Align.END)
         grade.set_vexpand(True)
         grade.set_margin_bottom(26)
         raiz.append(grade)
@@ -2189,9 +2237,66 @@ class Central(Gtk.Application):
         raiz.append(self.ini_espaco)
         return raiz
 
+    def _pagina_inicio_paisagem(self):
+        """Inicio deitado (16:9): coluna da esquerda com relogio, data, player e o card das cameras/servidor;
+        a direita so os apps."""
+        raiz = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        topo = Gtk.Box(spacing=22, margin_top=18, margin_end=30, halign=Gtk.Align.END)
+        self.topo_bt = icone("bluetooth_disabled", "topo-icone")
+        self.topo_wifi = icone("speaker", "topo-icone")
+        topo.append(self.topo_bt)
+        topo.append(self.topo_wifi)
+        raiz.append(topo)
+        corpo = Gtk.Box(spacing=36, margin_start=40, margin_end=40, vexpand=True, homogeneous=True)
+        raiz.append(corpo)
+        self.ini_corpo = corpo
+
+        esq = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, valign=Gtk.Align.START)
+        self.ini_esq = esq
+        self.relogio = Gtk.Label(xalign=0.5)
+        self.relogio.add_css_class("relogio")
+        self.relogio.add_css_class("deitado")
+        self.data = Gtk.Label(xalign=0.5)
+        self.data.add_css_class("data")
+        self.data.add_css_class("retrato")
+        esq.append(self.relogio)
+        esq.append(self.data)
+        self.ini_player = CartaoPlayer(self, "linha")
+        self.ini_player.raiz.set_margin_top(10)
+        self.cartoes.append(self.ini_player)
+        esq.append(self.ini_player.raiz)
+        self.card_cams = frigate_cam.CardCameras(self)
+        import sistema_ui
+        self.card_servidor = sistema_ui.CardServidor(self, self.sistema)
+        self.card_pilha = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT, transition_duration=220)
+        self.card_pilha.add_named(self.card_cams.raiz, "cams")
+        self.card_pilha.add_named(self.card_servidor.raiz, "servidor")
+        self.card_pilha.set_visible_child_name("cams" if self.card_cams.raiz.get_visible() else "servidor")
+        self.card_servidor.pontos(len(self.card_cams.lista()) + 1 if self.card_cams.raiz.get_visible() else 1,
+                                  len(self.card_cams.lista()))
+        esq.append(self.card_pilha)
+        GLib.idle_add(lambda: (self.servidor_mudou(), False)[1])
+        corpo.append(esq)
+
+        dir_ = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+        self.ini_dir = dir_
+        # largura = a da coluna da direita (cresce com a escala 90% / 80%)
+        g = apps_central.GradeApps(self, self.cat, cols=3, linhas=2, largura=max(570, (TELA_W - 80 - 36) // 2))
+        self.grade_inicio = g
+        self.grades.append(g)
+        dir_.append(g.raiz)
+        corpo.append(dir_)
+        self.ini_espaco = Gtk.Box(height_request=86)  # lugar da doca (com folga: nada encosta nela)
+        raiz.append(self.ini_espaco)
+        GLib.idle_add(lambda: (self.aplica_inicio_widgets(), False)[1])
+        return raiz
+
     def _pagina_inicio(self):
         if RETRATO:
             return self._pagina_inicio_retrato()
+        return self._pagina_inicio_paisagem()
+
+    def _pagina_inicio_antiga(self):
         raiz = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         topo = Gtk.Box(spacing=22, margin_top=22, margin_end=34, halign=Gtk.Align.END)
         self.topo_bt = icone("bluetooth_disabled", "topo-icone")
@@ -2380,11 +2485,21 @@ class Central(Gtk.Application):
         clique.connect("released", lambda *_: self.casa_fecha())
         fundo.add_controller(clique)
         sobre.set_child(fundo)
-        larg, alt = (700, 1000) if RETRATO else (1180, 630)
-        self.casa_caixa = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.END if RETRATO else Gtk.Align.CENTER,
-                                  margin_bottom=10, width_request=larg, height_request=alt)
+        if RETRATO:
+            self.casa_caixa = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=10,
+                                      width_request=700, height_request=1000)
+        else:  # deitada: painel estreito no canto, acima da doca (como os outros flutuantes), nao a tela toda
+            self.casa_caixa = Gtk.Box()
         self.casa_caixa.add_css_class("casa-flutuante")
-        sobre.add_overlay(self.casa_caixa)
+        if RETRATO:
+            sobre.add_overlay(self.casa_caixa)
+        else:  # tamanho fixo: a grade do Casa pede a largura toda e o painel crescia ate a tela inteira
+            caixa = _Fixo(620, 560, self.casa_caixa)
+            caixa.set_halign(Gtk.Align.END)
+            caixa.set_valign(Gtk.Align.END)
+            caixa.set_margin_end(12)
+            caixa.set_margin_bottom(92)
+            sobre.add_overlay(caixa)
         self.casa_win.set_child(sobre)
         self.casa_cheia = False
         if self.casa:
@@ -2460,7 +2575,7 @@ class Central(Gtk.Application):
         # piscava por ~3 quadros (crossfade nitido; com a tela dividida, a capa desfocada de sempre)
         if hasattr(self, "prev_win") and not getattr(self, "_trans", None):
             u = self._util()
-            q = [((0, 0, 720, u), (0, 0, 720, u))]
+            q = [(self._cheia(u), self._cheia(u))]
             div = self.dividido or any(self.metades.values())
             self._transicao(q, q, vai, nitida=not div, espera=0.12)
         else:
@@ -2655,8 +2770,8 @@ class Central(Gtk.Application):
         alvos = {i: self._tile_metade(m) for m, i in novo.items() if i}
         so_meia = self.metades[outra] is not None  # a outra metade (outro app) fica como esta: capa so nesta
         y, h = self._geo(metade)
-        meia = (0, y, 720, h)
-        tela = (0, 0, 720, self._util())
+        meia = self._ret(y, h)
+        tela = self._cheia()
         q = meia if so_meia else tela
 
         def muda():
@@ -2952,7 +3067,7 @@ class Central(Gtk.Application):
         if hasattr(self, "card_cams"):
             self.card_cams.atualiza()
             self.servidor_mudou()  # o card do inicio aparece se tiver cameras ou o Servidor ligado
-            linhas = 2  # o card (cameras ou servidor) esta sempre ali
+            linhas = 3 if (RETRATO and TELA_H > 1360) else 2  # o card esta sempre ali; escala reduzida: 4x3
             if self.grade_inicio.linhas != linhas:  # card visivel: a grade perde uma linha (tudo cabe na tela)
                 self.grade_inicio.linhas = linhas
                 self.grade_inicio.monta()
@@ -3035,7 +3150,7 @@ class Central(Gtk.Application):
                 if abs(dx) + abs(dy) > 8:
                     pos["mexeu"] = True
                 if pos["mexeu"] and LS:
-                    dr = max(0, min(720 - 334, pos["ini"][0] - dx))
+                    dr = max(0, min(TELA_W - 334, pos["ini"][0] - dx))
                     db = max(0, min(self._util() - 194, pos["ini"][1] - dy))
                     pos["d"] = (dr, db)
                     LS.set_margin(w, LS.Edge.RIGHT, int(dr))
@@ -3115,7 +3230,8 @@ class Central(Gtk.Application):
                              margin_start=12, margin_top=12)
             vivo.add_css_class("al-vivo")
             ov.add_overlay(vivo)
-            card.append(_Fixo(600, 300, ov))
+            self._al_fixo = _Fixo(600, 300, ov)  # deitada fora do descanso: menor (ver abaixo)
+            card.append(self._al_fixo)
             linha = Gtk.Box(spacing=12, margin_start=18, margin_end=10, margin_top=10, margin_bottom=10)
             self._al_ic = icone(ic)
             self._al_ic.add_css_class("al-ic")
@@ -3161,9 +3277,23 @@ class Central(Gtk.Application):
             self._al_v.usa(self._al_win, mostra)
         d = getattr(self, "descanso", None)
         no_descanso = d is not None and d.visivel()
-        if LS:  # acima da barra; no descanso (sem barra), perto da borda de baixo
-            LS.set_margin(self._al_win, LS.Edge.BOTTOM, 40 if no_descanso else
-                          (self.barra.get_height() if self.barra.get_visible() else 0) + 12)
+        barra_h = (self.barra.get_height() if self.barra.get_visible() else 0) + 12
+        tam_al = (440, 220) if not RETRATO and not no_descanso else (600, 300)  # no descanso: o tamanho de sempre
+        if (self._al_fixo._w, self._al_fixo._h) != tam_al:
+            self._al_fixo._w, self._al_fixo._h = tam_al
+            self._al_fixo.queue_resize()
+        if LS and RETRATO:  # acima da barra; no descanso (sem barra), perto da borda de baixo
+            LS.set_margin(self._al_win, LS.Edge.BOTTOM, 40 if no_descanso else barra_h)
+        elif LS:  # deitada: a direita; no descanso no meio da altura (o relogio vai para a esquerda)
+            LS.set_anchor(self._al_win, LS.Edge.RIGHT, True)
+            alt = tam_al[1] + 72
+            larg = tam_al[0]  # descanso (opcao B): no meio da area a direita do relogio
+            # descanso (opcao B): relogio em pe (~270 px) + cartao, com o mesmo vao nas bordas e entre os dois
+            vao = max(14, int((TELA_W - 270 - larg) / 3))
+            LS.set_margin(self._al_win, LS.Edge.RIGHT, vao if no_descanso else 14)
+            if no_descanso:
+                d.cartao_x = TELA_W - vao - larg  # o relogio centra no espaco livre a esquerda do cartao
+            LS.set_margin(self._al_win, LS.Edge.BOTTOM, max(12, (TELA_H - alt) // 2) if no_descanso else barra_h)
         if no_descanso:  # o relogio sobe e encolhe; o "toque na tela para voltar" some
             d.abre_espaco(True)
         if not aberto:  # ja aberto (evento seguido): fica como esta, so o texto / video mudam e o tempo recomeca
@@ -3272,9 +3402,9 @@ class Central(Gtk.Application):
     def _tile_metade(self, metade):
         """(x, y, w, h) da janela no sway: as duas metades se encostam na linha da barrinha (o vao preto e os
         cantos redondos sao desenhados por cima, na janela da barrinha)."""
-        u = self._util()
+        u = self._eixo()
         yd = int(u * self._div)
-        return (0, 0, 720, yd) if metade == "cima" else (0, yd, 720, u - yd)
+        return self._ret(0, yd) if metade == "cima" else self._ret(yd, u - yd)
 
     def _monta_divisao(self):
         """Arruma o espaco "inicio" numa mensagem so (uma transacao do sway: nada aparece no meio do caminho):
@@ -3297,11 +3427,13 @@ class Central(Gtk.Application):
             cmds += [f"{s} fullscreen disable", f"{s} floating disable", f"{s} move container to workspace montagem"]
         foco = self._sel(self._foco_metade) if getattr(self, "_foco_metade", "-") in (cima, baixo) else sc
         cmds += [f"{sc} move container to workspace inicio", f"{sc} mark --replace _topo",
-                 f"{sb} move container to mark _topo", "workspace inicio", f"{sc} focus", "layout splitv",
-                 f"{sc} resize set height {self._tile_metade('cima')[3]} px", "unmark _topo", f"{foco} focus"]
+                 f"{sb} move container to mark _topo", "workspace inicio", f"{sc} focus",
+                 "layout splitv" if RETRATO else "layout splith",
+                 f"{sc} resize set height {self._tile_metade('cima')[3]} px" if RETRATO else
+                 f"{sc} resize set width {self._tile_metade('cima')[2]} px", "unmark _topo", f"{foco} focus"]
         sway_lote(*cmds)
         self._foco_sel = foco
-        chave = (sc, sb, self._tile_metade("cima")[3], self._util())
+        chave = (sc, sb, self._tile_metade("cima"), self._util())
         if chave != getattr(self, "_cutucado", None):
             self._cutucado = chave
             GLib.timeout_add(220, self._cutuca_apps)
@@ -3331,7 +3463,7 @@ class Central(Gtk.Application):
         """Antes de abrir um app novo numa metade: a janela dele nasce DENTRO dessa metade (o sway abre a janela
         nova ao lado da que tem o foco; "split v" cria um container so para quem esta ali hoje - outro app ou a
         central), entao a outra metade nem pisca. _monta_divisao desfaz esse container depois."""
-        sway_lote(f"{self._sel(dono)} focus", "split v")
+        sway_lote(f"{self._sel(dono)} focus", "split v" if RETRATO else "split h")
 
     def _alvos_divisao(self):
         return {i: self._tile_metade(m) for m, i in self.metades.items() if i}
@@ -3351,13 +3483,13 @@ class Central(Gtk.Application):
         self.dividido, self._div = True, 0.5
         self.metades = {lado: ident, outro: None}
         # na tela dividida a barra se esconde sozinha: as metades ja nascem com a tela toda (1280)
-        auto = RETRATO and LS is not None
-        self._util_fixo = 1280 if auto else None
+        auto = LS is not None
+        self._util_fixo = TELA_H if auto else None
         y_c, h_c = self._geo("cima")
         y_b, h_b = self._geo("baixo")
         alvos = self._alvos_divisao()
         self._util_fixo = None
-        uf = 1280 if auto else u
+        uf = TELA_H if auto else u
         k = u / uf  # os quadros ficam na escala da altura de agora (a capa reescala quando a barra some)
 
         def muda():  # por baixo da capa: a barra se esconde, o app vai para o lado dele e o relogio para o outro
@@ -3371,9 +3503,9 @@ class Central(Gtk.Application):
         # a foto da tela encolhe para a metade do app e a metade do relogio entra pelo outro lado
         ya, ha = (y_c, h_c) if lado == "cima" else (y_b, h_b)
         yo, ho = (y_b, h_b) if lado == "cima" else (y_c, h_c)
-        entra = (0, u, 720, 0) if outro == "baixo" else (0, 0, 720, 0)
-        self._transicao([((0, 0, 720, u), (0, 0, 720, u)), (None, entra)],
-                        [((0, 0, 720, u), (0, ya * k, 720, ha * k)), (None, (0, yo * k, 720, ho * k))],
+        entra = self._ret_borda(True, u) if outro == "baixo" else self._ret_borda(False, u)
+        self._transicao([(self._cheia(u), self._cheia(u)), (None, entra)],
+                        [(self._cheia(u), self._ret_k(ya, ha, k)), (None, self._ret_k(yo, ho, k))],
                         muda, alvos)
 
     def sair_divisao(self, maximizar=None):
@@ -3382,9 +3514,9 @@ class Central(Gtk.Application):
         antes, depois, escolhido = [], [], None
         for m in ("cima", "baixo"):
             y, h = self._geo(m)
-            q = (0, y, 720, h)
+            q = self._ret(y, h)
             if maximizar and self._ident_metade(m) == maximizar:
-                escolhido = (q, (0, 0, 720, u))
+                escolhido = (q, self._cheia(u))
             else:
                 antes.append((q, q))
                 depois.append((q, q))
@@ -3401,7 +3533,7 @@ class Central(Gtk.Application):
                 self.pilha.set_visible_child_name("inicio")
             self._atualiza_bt_dividir()
         # o app maximizado fica com a altura da barra FIXA (ela volta ao sair da tela dividida)
-        self._transicao(antes, depois, muda, {maximizar: (0, 0, 720, self._util_normal())}
+        self._transicao(antes, depois, muda, {maximizar: self._cheia(self._util_normal())}
                         if maximizar in APP_RX else None)
 
     def inverter(self):
@@ -3413,8 +3545,8 @@ class Central(Gtk.Application):
             self._livre = "cima" if self._livre == "baixo" else "baixo"
         self._div = 1 - self._div  # cada app leva o tamanho dele: o de baixo sobe do mesmo tamanho
         ngc, ngb = self._geo("cima"), self._geo("baixo")
-        ac, ab = (0, gc[0], 720, gc[1]), (0, gb[0], 720, gb[1])
-        self._transicao([(ac, ac), (ab, ab)], [(ac, (0, ngb[0], 720, ngb[1])), (ab, (0, ngc[0], 720, ngc[1]))],
+        ac, ab = self._ret(*gc), self._ret(*gb)
+        self._transicao([(ac, ac), (ab, ab)], [(ac, self._ret(*ngb)), (ab, self._ret(*ngc))],
                         self._reposiciona, self._alvos_divisao())
 
     def _ident_metade(self, m):
@@ -3431,6 +3563,8 @@ class Central(Gtk.Application):
     def _min_metade(self, m, vista=None):
         """Altura minima da metade (os apps da caixinha nao encolhem a ponto de cortar / distorcer)."""
         ident = self.metades.get(m)
+        if not RETRATO:  # deitada: largura minima (as metades tem sempre a altura toda)
+            return LARGURA_MIN.get(ident, 420)
         if ident is None and m == self._livre:
             v = vista or self.lanc_pilha.get_visible_child_name()
             ident = getattr(self, "_pag_metade", None) if v == "pagina" else v
@@ -3441,7 +3575,7 @@ class Central(Gtk.Application):
         """Abrindo um app da caixinha numa metade pequena demais: a barrinha anda ate caber."""
         if not self.dividido:
             return False
-        u = self._util()
+        u = self._eixo()
         outra = "baixo" if metade == "cima" else "cima"
         mins = {metade: self._min_metade(metade, vista), outra: self._min_metade(outra)}
         yd = int(u * self._div)
@@ -3537,6 +3671,10 @@ class Central(Gtk.Application):
             p = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16, valign=Gtk.Align.START, margin_top=40,
                         margin_start=12, margin_end=12)
             p.add_css_class("rp-painel")
+            if not RETRATO:  # deitada: painel centrado, da largura da grade (nao a tela toda)
+                p.set_halign(Gtk.Align.CENTER)
+                p.set_size_request(780, -1)
+                p.set_margin_top(70)
             p.add_controller(Gtk.GestureClick())
             cab = Gtk.Box(spacing=10)
             self.esc_tit = Gtk.Label(xalign=0, hexpand=True, wrap=True)
@@ -3554,7 +3692,7 @@ class Central(Gtk.Application):
 
                 def __getattr__(s_, n):
                     return getattr(self, n)
-            self.esc_g = apps_central.GradeApps(Escolha(), self.cat, cols=3, linhas=2, largura=672,
+            self.esc_g = apps_central.GradeApps(Escolha(), self.cat, cols=3 if RETRATO else 4, linhas=2, largura=672 if RETRATO else 750,
                                                 filtro=lambda a: a.redim and not a.pagina and bool(a.cmd or a.id in APP_RX))
             self.grades.append(self.esc_g)
             p.append(self.esc_g.raiz)
@@ -3568,7 +3706,8 @@ class Central(Gtk.Application):
         self._mostra_suave(self.esc_win)
 
     def _outro_escolhido(self, ident):
-        self._esconde_suave(self.esc_win)
+        if hasattr(self, "esc_win"):  # (arrastado direto para a metade: a escolha nem chegou a abrir)
+            self._esconde_suave(self.esc_win)
         pag = self._esc_pag
         rx = APP_RX.get(ident)
         if rx and any(rx_casa(rx, a) for a in app_ids_abertos()):
@@ -3615,13 +3754,13 @@ class Central(Gtk.Application):
         u = self._util()
         self.dividido, self._div = True, 0.5
         self.metades = {lado: novo, outro: atual}
-        auto = RETRATO and LS is not None
-        self._util_fixo = 1280 if auto else None
+        auto = LS is not None
+        self._util_fixo = TELA_H if auto else None
         y_c, h_c = self._geo("cima")
         y_b, h_b = self._geo("baixo")
         alvos = self._alvos_divisao()
         self._util_fixo = None
-        k = u / (1280 if auto else u)
+        k = u / (TELA_H if auto else u)
 
         def muda():
             if auto:
@@ -3634,9 +3773,9 @@ class Central(Gtk.Application):
             self._atualiza_bt_dividir()
         yn, hn = (y_c, h_c) if lado == "cima" else (y_b, h_b)
         ya, ha = (y_b, h_b) if lado == "cima" else (y_c, h_c)
-        entra = (0, 0, 720, 0) if lado == "cima" else (0, u, 720, 0)
-        self._transicao([((0, 0, 720, u), (0, 0, 720, u)), (None, entra)],
-                        [((0, 0, 720, u), (0, ya * k, 720, ha * k)), (None, (0, yn * k, 720, hn * k))],
+        entra = self._ret_borda(False, u) if lado == "cima" else self._ret_borda(True, u)
+        self._transicao([(self._cheia(u), self._cheia(u)), (None, entra)],
+                        [(self._cheia(u), self._ret_k(ya, ha, k)), (None, self._ret_k(yn, hn, k))],
                         muda, alvos, limite=12 if frio else 0.5)
         return True
 
@@ -3670,13 +3809,13 @@ class Central(Gtk.Application):
         u = self._util()
         self.dividido, self._div = True, g.get("div", 0.5)
         self.metades = {"cima": g["cima"], "baixo": g["baixo"]}
-        auto = RETRATO and LS is not None
-        self._util_fixo = 1280 if auto else None
+        auto = LS is not None
+        self._util_fixo = TELA_H if auto else None
         y_c, h_c = self._geo("cima")
         y_b, h_b = self._geo("baixo")
         alvos = self._alvos_divisao()
         self._util_fixo = None
-        k = u / (1280 if auto else u)
+        k = u / (TELA_H if auto else u)
 
         def muda():
             if auto:
@@ -3688,8 +3827,8 @@ class Central(Gtk.Application):
             self._mostra_divisor(True)
             self._atualiza_bt_dividir()
             GLib.idle_add(self._atualiza_barra)
-        self._transicao([(None, (0, 0, 720, 0)), (None, (0, u, 720, 0))],
-                        [(None, (0, y_c * k, 720, h_c * k)), (None, (0, y_b * k, 720, h_b * k))],
+        self._transicao([(None, self._ret_borda(False, u)), (None, self._ret_borda(True, u))],
+                        [(None, self._ret_k(y_c, h_c, k)), (None, self._ret_k(y_b, h_b, k))],
                         muda, alvos)
 
     def separa_grupo(self):
@@ -3711,13 +3850,13 @@ class Central(Gtk.Application):
         u = self._util()
         self.dividido, self._div = True, 0.5
         self.metades = {la: outro, lp: None}
-        auto = RETRATO and LS is not None
-        self._util_fixo = 1280 if auto else None
+        auto = LS is not None
+        self._util_fixo = TELA_H if auto else None
         y_c, h_c = self._geo("cima")
         y_b, h_b = self._geo("baixo")
         alvos = self._alvos_divisao()
         self._util_fixo = None
-        k = u / (1280 if auto else u)
+        k = u / (TELA_H if auto else u)
 
         def muda():
             if pag == "casa" and self.casa_cheia:
@@ -3737,14 +3876,14 @@ class Central(Gtk.Application):
         ya, ha = (y_c, h_c) if la == "cima" else (y_b, h_b)
         yp, hp = (y_b, h_b) if la == "cima" else (y_c, h_c)
         if foto_app:
-            entra = (0, 0, 720, 0) if lp == "cima" else (0, u, 720, 0)
-            self._transicao([((0, 0, 720, u), (0, 0, 720, u)), (None, entra)],
-                            [((0, 0, 720, u), (0, ya * k, 720, ha * k)), (None, (0, yp * k, 720, hp * k))],
+            entra = self._ret_borda(False, u) if lp == "cima" else self._ret_borda(True, u)
+            self._transicao([(self._cheia(u), self._cheia(u)), (None, entra)],
+                            [(self._cheia(u), self._ret_k(ya, ha, k)), (None, self._ret_k(yp, hp, k))],
                             muda, alvos)
             return
-        entra = (0, 0, 720, 0) if la == "cima" else (0, u, 720, 0)
-        self._transicao([(None, entra), ((0, 0, 720, u), (0, 0, 720, u))],
-                        [(None, (0, ya * k, 720, ha * k)), ((0, 0, 720, u), (0, yp * k, 720, hp * k))],
+        entra = self._ret_borda(False, u) if la == "cima" else self._ret_borda(True, u)
+        self._transicao([(None, entra), (self._cheia(u), self._cheia(u))],
+                        [(None, self._ret_k(ya, ha, k)), (self._cheia(u), self._ret_k(yp, hp, k))],
                         muda, alvos)
 
     def bt_dividir_clicado(self):
@@ -3766,15 +3905,29 @@ class Central(Gtk.Application):
         R, VAO = self.RAIO, self.VAO
         self.div_alt = VAO + 2 * R
         self.div_win = self._janela_overlay("divisor", "casa-janela")
-        if LS:
+        if LS:  # em pe: faixa deitada (ancorada no alto, desce pela margem); deitada: faixa em pe (anda pela esquerda)
             LS.set_layer(self.div_win, LS.Layer.TOP)
-            for borda, sim in ((LS.Edge.TOP, True), (LS.Edge.BOTTOM, False), (LS.Edge.LEFT, True),
-                               (LS.Edge.RIGHT, True)):
+            for borda, sim in ((LS.Edge.TOP, True), (LS.Edge.BOTTOM, not RETRATO), (LS.Edge.LEFT, True),
+                               (LS.Edge.RIGHT, RETRATO)):
                 LS.set_anchor(self.div_win, borda, sim)
-        area = Gtk.DrawingArea(content_height=self.div_alt, hexpand=True)
+        area = (Gtk.DrawingArea(content_height=self.div_alt, hexpand=True) if RETRATO else
+                Gtk.DrawingArea(content_width=self.div_alt, vexpand=True))
 
         def desenha(_a, cr, W, H):
             cr.set_source_rgb(0, 0, 0)
+            if not RETRATO:  # deitada: vao em pe, cantos da direita do app da esquerda e da esquerda do outro
+                cr.rectangle(R, 0, VAO, H)
+                cr.fill()
+                for x, y, cx, cy in ((0, 0, 0, R), (0, H - R, 0, H - R), (W - R, 0, W, R), (W - R, H - R, W, H - R)):
+                    mascara_canto(cr, x, y, cx, cy, R)
+                cr.set_source_rgba(1, 1, 1, 0.85)
+                x, y, w, h = R + VAO / 2 - 3, H / 2 - 34, 6, 68
+                cr.new_sub_path()
+                cr.arc(x + 3, y + 3, 3, math.pi, 2 * math.pi)
+                cr.arc(x + 3, y + h - 3, 3, 0, math.pi)
+                cr.close_path()
+                cr.fill()
+                return
             cr.rectangle(0, R, W, VAO)  # o vao entre os apps
             cr.fill()
             for x, y, cx, cy in ((0, 0, R, 0), (W - R, 0, W - R, 0),            # cantos de baixo do app de cima
@@ -3791,10 +3944,12 @@ class Central(Gtk.Application):
         g = Gtk.GestureDrag()
         estado = {}
 
-        def comeca(_g, _x, y):
-            estado.update(y0=y, movido=False)
+        def comeca(_g, x, y):
+            estado.update(y0=y if RETRATO else x, movido=False)
 
-        def mexe(_g, _dx, dy):
+        def mexe(_g, dx, dy):
+            if not RETRATO:
+                dy = dx  # deitada: a barrinha anda na horizontal
             if abs(dy) > 6 and not estado.get("movido"):
                 estado["movido"] = True
                 self._captura()
@@ -3803,7 +3958,7 @@ class Central(Gtk.Application):
                 return
             self._arrastando = True
             yd = self._div_topo + estado["y0"] + dy  # posicao absoluta do dedo = centro da barrinha
-            u = self._util()
+            u = self._eixo()
             em_cima = self._min_metade("cima") + self.VAO // 2
             em_baixo = self._min_metade("baixo") + self.VAO // 2
             yd = max(em_cima, min(u - em_baixo, yd))  # nenhum app espremido alem do minimo dele
@@ -3897,7 +4052,7 @@ class Central(Gtk.Application):
                 Gdk.cairo_set_source_pixbuf(c2, foto, 0, 0)
                 c2.paint()
                 self._foto_sup = sup
-            esc = 720 / foto.get_width() if foto else 1
+            esc = TELA_W / foto.get_width() if foto else 1
             r = self.RAIO
             # os quadros foram calculados para a altura livre do comeco da transicao; se a barra mudou de altura
             # no meio (ex.: a linha da faixa some ao dividir), estica para a altura real - nada de faixa preta
@@ -3983,8 +4138,7 @@ class Central(Gtk.Application):
 
     def _previa_metades(self, antes):
         """Cada metade: a foto do lugar antigo esticada para o lugar novo."""
-        self._quadros = [((0, antes[m][0], 720, antes[m][1]), (0,) + self._geo(m)[:1] + (720, self._geo(m)[1]))
-                         for m in ("cima", "baixo")]
+        self._quadros = [(self._ret(*antes[m]), self._ret(*self._geo(m))) for m in ("cima", "baixo")]
 
     # ---- transicoes. Antes: passos com temporizador fixo (travavam enquanto o sway/GTK trabalhavam, ~3 fps) e
     #      a capa saia num tempo fixo, antes do app terminar de redimensionar (as coisas apareciam fora do lugar
@@ -4190,12 +4344,17 @@ class Central(Gtk.Application):
         self.prev_area.queue_draw()
 
     def _sem_toque(self, janela, x=None, w=None):
-        """Toques atravessam a janela (fora da pilula)."""
+        """Toques atravessam a janela (fora da pilula). Deitada, x/w sao a posicao/tamanho da pilula na vertical."""
         import cairo
         sup = janela.get_surface()
         if not sup:
             return
-        reg = cairo.Region() if x is None else cairo.Region(cairo.RectangleInt(int(x), 0, int(w), self.div_alt))
+        if x is None:
+            reg = cairo.Region()
+        elif RETRATO:
+            reg = cairo.Region(cairo.RectangleInt(int(x), 0, int(w), self.div_alt))
+        else:
+            reg = cairo.Region(cairo.RectangleInt(0, int(x), self.div_alt, int(w)))
         sup.set_input_region(reg)
 
     def _cantos_sempre(self):
@@ -4213,12 +4372,13 @@ class Central(Gtk.Application):
             self.div_win.set_visible(False)
             # as bordas redondas de fora (alto da tela e em cima da barra) ficam sempre: o sistema todo arredondado
             return
-        u = self._util()
+        u = self._eixo()
         self._div_topo = int(u * self._div) - self.div_alt // 2
         if LS:
-            LS.set_margin(self.div_win, LS.Edge.TOP, self._div_topo)
+            LS.set_margin(self.div_win, LS.Edge.TOP if RETRATO else LS.Edge.LEFT, self._div_topo)
         self.div_win.present()
-        self._sem_toque(self.div_win, 720 / 2 - 110, 220)  # so a pilula recebe toque
+        meio = (TELA_W if RETRATO else self._util()) / 2
+        self._sem_toque(self.div_win, meio - 110, 220)  # so a pilula recebe toque
         for w in self.cantos_win:
             w.present()
             self._sem_toque(w)
@@ -4227,8 +4387,8 @@ class Central(Gtk.Application):
     def _menu_divisor(self, area):
         """Tocar na pilula: inverter os apps, maximizar ou fechar cada um. Menu estreito (o mesmo da barra /
         gaveta), logo abaixo da pilula - antes um Gtk.Popover que piscava e abria com o ultimo "Fechar" aceso."""
-        itens = [("swap_vert", "Inverter apps", self.inverter)]
-        if RETRATO and LS:
+        itens = [("swap_vert" if RETRATO else "swap_horiz", "Inverter apps", self.inverter)]
+        if LS:
             if not getattr(self, "_barra_div_fixa", False):
                 itens.append(("keyboard_arrow_up", "Mostrar barra", self._alterna_barra_div, False))
             else:
@@ -4247,8 +4407,13 @@ class Central(Gtk.Application):
             else:
                 fecha.append(("close", f"Fechar {nomes.get(ident, ident)}", self._fecha_pagina_metade, True))
         todos = itens + ([None] + maxi if maxi else []) + ([None] + fecha if fecha else [])
-        y = self._div_topo + self.div_alt
-        appinfo_ui.menu_simples(self, todos, 360, y_abaixo=y + 4, y_acima=self._div_topo - 4)
+        if RETRATO:
+            y = self._div_topo + self.div_alt
+            appinfo_ui.menu_simples(self, todos, 360, y_abaixo=y + 4, y_acima=self._div_topo - 4)
+        else:  # deitada: o menu abre logo abaixo da pilula (no meio da altura), centrado na barrinha
+            meio = self._util() // 2
+            appinfo_ui.menu_simples(self, todos, self._div_topo + self.div_alt // 2, y_abaixo=meio + 44,
+                                    y_acima=meio - 44)
 
     VAO, RAIO = 10, 18  # vao entre os apps e raio das bordas (como no Android)
     FAIXA = 26  # faixa livre na metade da central, do lado da barrinha
@@ -4296,7 +4461,7 @@ class Central(Gtk.Application):
         """Altura livre acima da barra. A barra muda de altura (com ou sem a linha da faixa): usa a altura real
         dela (antes era no minimo 100 px e, com a barra compacta de 66 px, a capa deixava uma faixa preta)."""
         if not self.barra.get_visible() or getattr(self, "_barra_auto", False) or getattr(self, "_util_fixo", None):
-            return getattr(self, "_util_fixo", None) or 1280  # barra escondida / por cima: a tela toda
+            return getattr(self, "_util_fixo", None) or TELA_H  # barra escondida / por cima: a tela toda
         return self._util_normal()
 
     def _util_normal(self):
@@ -4316,20 +4481,41 @@ class Central(Gtk.Application):
             h = alts.get(nome, 0)  # escondida/ainda nao mapeada: a ultima altura de verdade
             if h <= 0:
                 ch = w.get_child()
-                h = ch.measure(Gtk.Orientation.VERTICAL, 720)[0] if ch else 0
+                h = ch.measure(Gtk.Orientation.VERTICAL, TELA_W)[0] if ch else 0
             return h
         h = alt("barra", self.barra, True)
         fw = getattr(self, "faixa_w", None)
         # _prever_faixa: mostrar a barra na tela dividida - a linha da faixa ainda nao apareceu, mas vai aparecer
         h += alt("faixa", fw, fw is not None and (self.barra_l1.get_visible() or getattr(self, "_prever_faixa", False)))
-        return 1280 - (h if h > 0 else 140)
+        return TELA_H - (h if h > 0 else 140)
 
     def _alt_metade(self):
         return self._util() // 2
 
+    def _eixo(self):
+        """Comprimento livre no eixo da divisao: em pe a altura acima da barra; deitada a largura da tela."""
+        return self._util() if RETRATO else TELA_W
+
+    def _ret(self, p, t):
+        """(x, y, w, h) da metade que comeca em p e tem t no eixo da divisao (em pe: y/altura; deitada: x/largura)."""
+        return (0, p, TELA_W, t) if RETRATO else (p, 0, t, self._util())
+
+    def _ret_k(self, p, t, k):
+        """_ret com a altura na escala k (quadros calculados para a tela toda, desenhados na altura de agora)."""
+        return (0, p * k, TELA_W, t * k) if RETRATO else (p, 0, t, self._util())
+
+    def _cheia(self, u=None):
+        return (0, 0, TELA_W, self._util() if u is None else u)
+
+    def _ret_borda(self, fim, u):
+        """Metade de tamanho zero na borda (onde a metade nova entra): fim = embaixo / a direita."""
+        if RETRATO:
+            return (0, u if fim else 0, TELA_W, 0)
+        return (TELA_W if fim else 0, 0, 0, u)
+
     def _geo(self, metade):
-        """(y, altura) de cada metade, pela posicao da barrinha (self._div = fracao da altura util)."""
-        u = self._util()
+        """(posicao, tamanho) de cada metade no eixo da divisao, pela posicao da barrinha (self._div = fracao)."""
+        u = self._eixo()
         yd = int(u * self._div)
         if metade == "cima":
             return 0, yd - self.VAO // 2
@@ -4376,7 +4562,7 @@ class Central(Gtk.Application):
             return
         self.metades[m] = None
         y, h = self._geo(m)
-        meia = (0, y, 720, h)
+        meia = self._ret(y, h)
 
         def muda():
             self._mostra_metade(m, "relogio")  # a metade que ficou livre mostra o relogio
@@ -4417,7 +4603,9 @@ class Central(Gtk.Application):
         self._livre = metade
         if vista in ("pagina", "relogio"):
             self._garante_min(metade, vista)
-        h = self._tile_metade(metade)[3]
+        _x, _y, w_m, h = self._tile_metade(metade)
+        if not RETRATO:  # deitada: o relogio/atalhos da metade seguem a largura dela (a altura e sempre a toda)
+            h = int(min(h, w_m) * 0.62)  # card em pe (relogio em cima do player): cabe nos 720
         self._alvo = metade if vista == "apps" else None
         # a propria janela da central e a metade (tiled no sway): o conteudo ocupa a janela toda
         self.lanc_espaco.set_size_request(-1, 0)
@@ -4425,7 +4613,12 @@ class Central(Gtk.Application):
         self.lanc_conteudo.set_vexpand(True)
         # faixa livre do lado da barrinha (alca + cantos redondos): nada da metade fica embaixo dela
         cam = vista == "pagina" and getattr(self, "_pag_metade", None) == "cameras"
-        if cam:  # Cameras: borda de cima maior nas duas metades (em cima, a de baixo ficava maior que a de cima)
+        if not RETRATO:  # deitada: a faixa livre fica do lado da barrinha (direita da esquerda, esquerda da direita)
+            self.lanc_conteudo.set_margin_top(0)
+            self.lanc_conteudo.set_margin_bottom(0)
+            self.lanc_conteudo.set_margin_end(self.FAIXA if metade == "cima" else 0)
+            self.lanc_conteudo.set_margin_start(self.FAIXA if metade == "baixo" else 0)
+        elif cam:  # Cameras: borda de cima maior nas duas metades (em cima, a de baixo ficava maior que a de cima)
             self.lanc_conteudo.set_margin_top(self.FAIXA)
             self.lanc_conteudo.set_margin_bottom(6 if metade == "cima" else 0)
         else:
@@ -4488,14 +4681,17 @@ class Central(Gtk.Application):
         raiz.append(self.lanc_espaco)
         self.lanc_conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.lanc_conteudo.add_css_class("lanc")
+        # vhomogeneous=False: a metade tem a altura da vista na tela - antes o relogio (mais alto) deixava a janela
+        # maior que a metade e o sway cortava o rodape das Cameras
         self.lanc_pilha = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=150,
+                                    vhomogeneous=False,
                                     vexpand=True)
         # "Relogio" da tela dividida: duas colunas - relogio/data (tocar = escolher outro app) | player com
         # anterior/tocar/proxima e barra de tempo
         # a pagina ocupa a metade inteira (o toque em qualquer espaco vazio abre os apps)
         # a altura REAL da metade (depois do sway redimensionar) manda no tamanho do relogio / capa
-        rel = Medidor(lambda h: self._escala_metade(h + self.FAIXA), orientation=Gtk.Orientation.VERTICAL,
-                      vexpand=True, hexpand=True)  # a borda tambem recebe o toque
+        rel = Medidor(lambda h: self._escala_metade(h + self.FAIXA if RETRATO else int(min(h, rel._w) * 0.62)),
+                      orientation=Gtk.Orientation.VERTICAL, vexpand=True, hexpand=True)  # a borda tambem recebe o toque
         self.rel_topo = Gtk.Box(spacing=8, halign=Gtk.Align.END, margin_top=8, margin_end=14)
         rel.append(self.rel_topo)
         rel_meio = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, vexpand=True)
@@ -4521,6 +4717,9 @@ class Central(Gtk.Application):
         sep = Gtk.Box()
         sep.add_css_class("rel-sep")
         self.rel_card.append(sep)
+        if not RETRATO:  # deitada a metade e alta e estreita: relogio em cima, player / cameras embaixo
+            self.rel_card.set_orientation(Gtk.Orientation.VERTICAL)
+            self.rel_card.add_css_class("em-pe")
         rel_meio.append(self.rel_card)
         # card desligado: so o relogio grande no meio
         esq = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
@@ -4601,7 +4800,8 @@ class Central(Gtk.Application):
         t.add_css_class("data")
         self.lanc_titulo = t
         apps.append(t)
-        self.lanc_g = apps_central.GradeApps(self, self.cat, cols=3, linhas=2, filtro=lambda a: a.redim, largura=720)
+        self.lanc_g = apps_central.GradeApps(self, self.cat, cols=3, linhas=2, filtro=lambda a: a.redim,
+                                             largura=720 if RETRATO else 620)
         self.grades.append(self.lanc_g)
         apps.append(self.lanc_g.raiz)
         self.lanc_pilha.add_named(apps, "apps")
@@ -4849,7 +5049,7 @@ class Central(Gtk.Application):
         tq.connect("pressed", lambda *_: self._barra_auto and GLib.idle_add(
             lambda: (setattr(self, "_barra_dentro", False), self._barra_agenda_some(), False)[2]))
         self.barra.add_controller(tq)
-        if RETRATO:
+        if True:  # barra nova (doca) nas duas orientacoes
             return self._barra_retrato()
         caixa = Gtk.Box(spacing=14, margin_start=16, margin_end=16, margin_top=7, margin_bottom=7)
         caixa.add_css_class("barra")
@@ -4937,6 +5137,44 @@ class Central(Gtk.Application):
         GLib.timeout_add(300, lambda: (self._faixa_sincroniza(), False)[1])
 
     # -------------------------------------------------- orientacao da tela
+    def trocar_escala(self, pct):
+        """Ajustes > Tela > Escala: 100% / 90% / 80% (menor = mais coisa na tela). Reabre a interface."""
+        try:
+            with open("/var/lib/multimidia/tela-escala", "w") as f:
+                f.write(f"{int(pct)}\n")
+        except OSError as e:
+            print("escala:", e, flush=True)
+            return
+        self._aviso("Trocando a escala…", 3, "zoom_out_map")
+        try:
+            subprocess.run(["/usr/local/bin/multimidia-orientacao", "aplicar"], timeout=6)
+        except Exception as e:
+            print("escala:", e, flush=True)
+        subprocess.Popen(["/usr/local/bin/multimidia-sunshine"], start_new_session=True)
+        GLib.timeout_add(600, lambda: os.execv(sys.executable, [sys.executable] + sys.argv))
+
+    def aplica_inicio_widgets(self):
+        """Ajustes > Tela > "So widgets no inicio": some a grade de apps; ficam relogio, player e cameras."""
+        import ajustes_ui
+        so = bool(ajustes_ui.prefs().get("inicio_widgets"))
+        if not hasattr(self, "grade_inicio"):
+            return
+        if RETRATO:
+            self.grade_inicio.raiz.set_visible(not so)
+            return
+        # deitada: sem os apps, o relogio fica sozinho a esquerda (maior) e player + cameras a direita
+        esq, dir_ = self.ini_esq, self.ini_dir
+        for w in (self.ini_player.raiz, self.card_pilha):
+            pai = w.get_parent()
+            alvo = dir_ if so else esq
+            if pai is not alvo:
+                pai.remove(w)
+                alvo.append(w)
+        self.grade_inicio.raiz.set_visible(not so)
+        dir_.set_spacing(18)
+        esq.set_valign(Gtk.Align.CENTER if so else Gtk.Align.START)
+        (self.relogio.add_css_class if so else self.relogio.remove_css_class)("grande")
+
     def trocar_orientacao(self, modo):
         if (modo == "retrato") == RETRATO:
             return
@@ -4962,10 +5200,10 @@ class Central(Gtk.Application):
 
     # -------------------------------------------------- navegacao
     def inicio(self):
-        if RETRATO and (getattr(self, "dividido", False) or any(getattr(self, "metades", {}).values())) \
+        if (getattr(self, "dividido", False) or any(getattr(self, "metades", {}).values())) \
                 and hasattr(self, "prev_win"):
             u = self._util()  # saindo da tela dividida: os apps somem por baixo da capa, sem pulos
-            self._transicao([((0, 0, 720, u), (0, 0, 720, u))], [((0, 0, 720, u), (0, 0, 720, u))],
+            self._transicao([(self._cheia(u), self._cheia(u))], [(self._cheia(u), self._cheia(u))],
                             self._inicio_agora)
             return
         self._inicio_agora()  # saindo de um app: imediato
@@ -5145,7 +5383,7 @@ class Central(Gtk.Application):
         if not dividida:
             def troca():
                 # a barra muda de altura (no inicio e compacta) ANTES de o app aparecer: ele ja surge no tamanho certo
-                self._app_cheio = ident if RETRATO else None
+                self._app_cheio = ident
                 self._ult_app = ident
                 self._atualiza_bt_dividir()
                 self._atualiza_barra()
@@ -5174,13 +5412,13 @@ class Central(Gtk.Application):
             self._poe_na_metade(ident, metade)
             self._mostra_divisor(True)
         y, h = self._geo(metade)
-        meia = (0, y, 720, h)
+        meia = self._ret(y, h)
         # o desfoque fica so na metade onde o app vai abrir; a outra metade continua viva
         quadros = [(meia, meia) + ((f"Abrindo {nome}…",) if not ja_aberto else ())]
         if dois_apps:  # app no lugar de app: a outra metade tambem fica sob a capa (o sway remonta as duas)
             outra = "baixo" if metade == "cima" else "cima"
             yo, ho = self._geo(outra)
-            quadros.append(((0, yo, 720, ho), (0, yo, 720, ho)))
+            quadros.append((self._ret(yo, ho), self._ret(yo, ho)))
         self._transicao(quadros, quadros, muda, {i: self._tile_metade(m) for m, i in self.metades.items() if i},
                         limite=1.2 if ja_aberto else 10, regiao=None if dois_apps else meia)
 
@@ -5406,7 +5644,7 @@ class Central(Gtk.Application):
         if hasattr(self, "barra_nova"):
             self.barra_nova.atualiza()
         self._barra_modo_confere()
-        if not RETRATO or not hasattr(self, "barra_l1") or not OCULTAR_FAIXA:
+        if not hasattr(self, "barra_l1") or not OCULTAR_FAIXA:
             return False
         # some sempre que o player ja aparece na tela: no inicio, com o app que esta tocando em tela cheia e na tela
         # dividida com o Relogio (que tem o player) ou com o app que esta tocando numa das metades
@@ -5450,7 +5688,7 @@ class Central(Gtk.Application):
     def _barra_modo_confere(self):
         """A barra e SEMPRE a doca flutuante (nunca reserva espaco: mudar a zona exclusiva fazia o sway
         redimensionar a central e a tela pulava). Inicio: doca a mostra, presa. Resto: desce e mostra a alca."""
-        if not RETRATO or not LS or not hasattr(self, "barra"):
+        if not LS or not hasattr(self, "barra"):
             return
         if not self._barra_auto:
             self._barra_auto_liga(True)
@@ -5548,7 +5786,7 @@ class Central(Gtk.Application):
 
     def _alca_lembra(self):
         """Um app abriu: o risco da alca reaparece por uns segundos (se a doca estiver escondida)."""
-        if RETRATO and LS and self._barra_auto and self._barra_fora and not getattr(self, "_barra_casa", False):
+        if LS and self._barra_auto and self._barra_fora and not getattr(self, "_barra_casa", False):
             self._alca_mostra(True)
         return False
 
@@ -5579,7 +5817,7 @@ class Central(Gtk.Application):
 
     def _barra_doca_esconde(self):
         """Saindo do inicio por baixo de uma capa (transicao): a doca some na hora, sem deslizar."""
-        if RETRATO and LS and self._barra_auto:
+        if LS and self._barra_auto:
             self._barra_casa = False
             self._barra_desliza(False, instante=True)
 
@@ -5632,7 +5870,7 @@ class Central(Gtk.Application):
     def _barra_auto_liga(self, sim):
         """Na tela dividida os apps usam a tela toda e a barra fica escondida; encostar / tocar na borda de baixo a
         faz subir por cima dos apps, e ela desce sozinha depois de BARRA_SOME s sem uso."""
-        if not RETRATO or not LS or sim == self._barra_auto:
+        if not LS or sim == self._barra_auto:
             return
         self._barra_auto = sim
         self._ws_h = None  # a barra entrou/saiu: a altura livre do sway muda (ver _confere_divisao)
@@ -5737,7 +5975,7 @@ class Central(Gtk.Application):
             self._barra_sup = sup
             self._barra_alt = sup.get_height()
             sup.connect("layout", self._barra_layout)
-        if RETRATO and LS:
+        if LS:
             self._barra_modo_confere()
             if self._barra_deve_fixar() and (self._barra_fora or not self.barra.get_visible()
                                               or self.barra.get_opacity() < 1):

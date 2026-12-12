@@ -67,6 +67,7 @@ mkdir -p /etc/multimidia /etc/caixinha /etc/chromium.d /etc/sudoers.d
 cp -a "$SRC/etc/multimidia/." /etc/multimidia/
 cp -a "$SRC/etc/caixinha/." /etc/caixinha/
 cp -a "$SRC/etc/systemd/system/." /etc/systemd/system/
+rm -f /etc/sudoers.d/som-admin  # virou 00-som-admin (tem que ser lida antes das regras sem senha)
 cp -a "$SRC/etc/sudoers.d/." /etc/sudoers.d/; chmod 440 /etc/sudoers.d/*
 tem chromium && cp -a "$SRC/etc/chromium.d/." /etc/chromium.d/
 cp "$SRC/etc/mpd.conf" /etc/mpd.conf

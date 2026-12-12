@@ -1,2 +1,0 @@
-# som (usuario da caixinha/KDE) pode usar sudo com a PROPRIA senha (definida pelo dono com: passwd som)
-som ALL=(ALL:ALL) ALL

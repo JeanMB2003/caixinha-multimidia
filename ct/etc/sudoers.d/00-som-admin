@@ -1,0 +1,4 @@
+# 00-: lida PRIMEIRO. No sudoers vale a ULTIMA regra que casa; antes (som-admin, lida por ultimo) ela pedia
+# senha ate para os ajudantes liberados sem senha (desinstalar, fuso, OTA).
+# som (usuario da caixinha/KDE) pode usar sudo com a PROPRIA senha (definida pelo dono com: passwd som)
+som ALL=(ALL:ALL) ALL

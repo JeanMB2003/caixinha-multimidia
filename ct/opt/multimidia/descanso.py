@@ -254,7 +254,9 @@ class Descanso:
         import random
         raio = 110 if self.escuro > 0.5 else 26
         if alvo is None:
-            alvo = (random.uniform(-raio, raio) * 0.6, random.uniform(-raio, raio))
+            deitada = self.area.get_width() > self.area.get_height()
+            alvo = ((random.uniform(-raio, raio) * 1.6, random.uniform(-raio, raio) * 0.5) if deitada else
+                    (random.uniform(-raio, raio) * 0.6, random.uniform(-raio, raio)))
         ini, t0 = self.desvio, time.monotonic()
         if getattr(self, "_mov_anim", None):  # um movimento so por vez (dois brigando = relogio pulando)
             GLib.source_remove(self._mov_anim)
@@ -423,6 +425,8 @@ class Descanso:
 
     def _textos(self, cr, w, h):
         """[(layout, x, y, alfa)] do relogio e da data (sem a escala da animacao)."""
+        if w > h:
+            return self._textos_deitado(cr, w, h)
         s = min(w / 720, h / 1280)
         hh, mm = (self._hora or time.strftime("%H:%M")).split(":")
         # digitos: mesma altura de tinta para os dois numeros (como no mockup: 560 px numa tela 720x1280)
@@ -442,6 +446,47 @@ class Descanso:
         out.append((ld, (w - lg.width) / 2, topo + 2 * alt + vao + 46 * s, 0.85))
         return out
 
+    def _textos_deitado(self, cr, w, h):
+        """Tela deitada: hora e minutos lado a lado (um vao no meio), a data embaixo."""
+        s = min(w / 1280, h / 720)
+        hh, mm = (self._hora or time.strftime("%H:%M")).split(":")
+        l1 = self._texto(cr, hh, "Noto Sans ExtraLight", 400 * s, -10 * s)
+        l2 = self._texto(cr, mm, "Noto Sans ExtraLight", 400 * s, -10 * s)
+        i1, i2 = l1.get_pixel_extents()[0], l2.get_pixel_extents()[0]
+        alt = max(i1.height, i2.height)
+        vao = 90 * s
+        larg = i1.width + vao + i2.width
+        bloco = alt + 50 * s + 36 * s
+        topo = (h - bloco) / 2 - 10 * s
+        x0 = (w - larg) / 2
+        out = [(l1, x0 - i1.x, topo - i1.y, 1.0), (l2, x0 + i1.width + vao - i2.x, topo - i2.y, 1.0)]
+        t = time.localtime()
+        data = f"{DIAS[t.tm_wday]}, {t.tm_mday} de {MESES[t.tm_mon - 1]}"
+        ld = self._texto(cr, data, "Noto Sans Light", 30 * s)
+        lg = ld.get_pixel_extents()[1]
+        out.append((ld, (w - lg.width) / 2, topo + alt + 50 * s, 0.85))
+        return out
+
+    def _textos_pilha(self, cr, w, h):
+        """Deitada com o alerta da camera: horas em cima, minutos embaixo e a data, centrados na faixa da
+        esquerda (36% da largura)."""
+        s = min(w / 1280, h / 720)
+        hh, mm = (self._hora or time.strftime("%H:%M")).split(":")
+        l1 = self._texto(cr, hh, "Noto Sans ExtraLight", 250 * s, -8 * s)
+        l2 = self._texto(cr, mm, "Noto Sans ExtraLight", 250 * s, -8 * s)
+        i1, i2 = l1.get_pixel_extents()[0], l2.get_pixel_extents()[0]
+        alt = max(i1.height, i2.height)
+        vao = 34 * s
+        t = time.localtime()
+        ld = self._texto(cr, f"{DIAS[t.tm_wday]}, {t.tm_mday} de {MESES[t.tm_mon - 1]}", "Noto Sans Light", 22 * s)
+        lg = ld.get_pixel_extents()[1]
+        bloco = 2 * alt + vao + 30 * s + lg.height
+        topo = (h - bloco) / 2
+        cx = getattr(self, "cartao_x", w * 0.42) / 2  # meio do espaco livre a esquerda do cartao
+        return [(l1, cx - i1.width / 2 - i1.x, topo - i1.y, 1.0),
+                (l2, cx - i2.width / 2 - i2.x, topo + alt + vao - i2.y, 1.0),
+                (ld, cx - lg.width / 2, topo + 2 * alt + vao + 30 * s, 0.85)]
+
     def _sombra(self, w, h):
         """Sombra suave dos numeros e da data (desfocada uma vez por minuto). No papel claro (fonte escura) vira um
         brilho claro."""
@@ -450,7 +495,7 @@ class Descanso:
         if getattr(self, "_sombra_chave", None) == chave:
             return self._sombra_sup
         from PIL import Image, ImageFilter
-        s = min(w / 720, h / 1280)
+        s = min(w / 720, h / 1280) if h > w else min(w / 1280, h / 720)
         sup = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
         cr = cairo.Context(sup)
         cr.set_source_rgba(1, 1, 1, 1)
@@ -483,7 +528,7 @@ class Descanso:
         if e > 0:  # escuro: o fundo apaga
             cr.set_source_rgba(0, 0, 0, e)
             cr.paint()
-        s = min(w / 720, h / 1280)
+        s = min(w / 720, h / 1280) if h > w else min(w / 1280, h / 720)
         a = max(0.0, min(1.0, (self.p - 0.35) / 0.65))
         if a <= 0:
             return
@@ -492,24 +537,36 @@ class Descanso:
             r, g, b = (r + (0.42 - r) * e, g + (0.42 - g) * e, b + (0.44 - b) * e)
         esc = (0.94 + 0.06 * a) * (1 - 0.22 * e)  # no escuro encolhe um pouco (antes 45%: ficava pequeno demais)
         kc = getattr(self, "cartao_k", 0.0)  # cartao de alerta da camera embaixo: o relogio sobe e encolhe
-        esc *= 1 - 0.32 * kc
         dx, dy = self.desvio
-        dy = dy * (1 - kc) - 190 * kc
+        deitada_k = kc if w > h else 0.0  # deitada com o cartao: o relogio deitado some e o em pe aparece a esquerda
+        if w > h:
+            dx, dy = dx * (1 - kc), dy * (1 - kc)
+            esc *= 1 - 0.10 * kc
+            cy = h * 0.5
+        else:
+            esc *= 1 - 0.32 * kc
+            dy = dy * (1 - kc) - 190 * kc
+            cy = h * 0.42
         cr.save()
-        cr.translate(w / 2 + dx * s, h * 0.42 + dy * s)
+        cr.translate(w / 2 + dx * s, cy + dy * s)
         cr.scale(esc, esc)
-        cr.translate(-w / 2, -h * 0.42)
+        cr.translate(-w / 2, -cy)
         try:
             claro = not tema.noturno() and tema.claro()
             cr.set_source_surface(self._sombra(w, h), 0, 4 * s)
-            cr.paint_with_alpha(a * (0.35 if claro else 0.30))
+            cr.paint_with_alpha(a * (0.35 if claro else 0.30) * (1 - deitada_k))
         except Exception as e:
             print("descanso: sombra", e, flush=True)
         for lay, x, y, al in self._textos(cr, w, h):
-            cr.set_source_rgba(r, g, b, a * al)
+            cr.set_source_rgba(r, g, b, a * al * (1 - deitada_k))
             cr.move_to(x, y)
             PangoCairo.show_layout(cr, lay)
         cr.restore()
+        if deitada_k > 0:  # opcao B: horas em cima dos minutos, na faixa da esquerda (o cartao no meio da direita)
+            for lay, x, y, al in self._textos_pilha(cr, w, h):
+                cr.set_source_rgba(r, g, b, a * al * deitada_k)
+                cr.move_to(x - (1 - deitada_k) * 30 * s, y)
+                PangoCairo.show_layout(cr, lay)
         if getattr(self, "sem_dica", False):  # cartao de alerta da camera na tela: sem o texto do rodape
             return
         lt = self._texto(cr, "toque para acordar" if e > 0.5 else "toque na tela para voltar", "Noto Sans Light",

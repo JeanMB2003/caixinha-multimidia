@@ -37,7 +37,9 @@ def define_linhas(linhas):
 # tamanho da grade escolhido no painel (botao "Grade", destravado). Limites: tudo numa tela so, sem rolagem, e
 # botao grande o bastante para icone + nome + estado nao se sobreporem.
 # Cada orientacao tem duas grades: painel flutuante e tela cheia (chave "retrato-cheia", "paisagem-flutuante"...)
-GRADE_PADRAO = {"retrato": (4, 7), "paisagem": (4, 5)}
+GRADE_PADRAO = {"retrato": (4, 7), "paisagem": (4, 5),
+                # deitada: grade larga - a camera (ex.: 4x3) fica de um lado e os botoes continuam a vista do outro
+                "paisagem-flutuante": (4, 4), "paisagem-cheia": (8, 5)}
 GRADE_MAX = {"retrato-cheia": (5, 8), "retrato-flutuante": (5, 7),
              "paisagem-cheia": (8, 5), "paisagem-flutuante": (8, 4)}
 GRADE_MIN = (2, 2)
@@ -59,7 +61,7 @@ def grade_salva(orient, modo="flutuante"):
             g = json.load(f).get("grade") or {}
     except (OSError, ValueError):
         g = {}
-    c, l = g.get(f"{orient}-{modo}") or g.get(orient) or GRADE_PADRAO[orient]
+    c, l = g.get(f"{orient}-{modo}") or g.get(orient) or GRADE_PADRAO.get(f"{orient}-{modo}") or GRADE_PADRAO[orient]
     mx = grade_max(orient, modo)
     return max(GRADE_MIN[0], min(mx[0], int(c))), max(GRADE_MIN[1], min(mx[1], int(l)))
 
@@ -236,9 +238,15 @@ def tamanhos(slot):
     return cabem or ((1, 1),)
 
 
+CAM_MAX = None  # (larg, alt) maxima da camera na grade atual (Casa flutuante deitado: pequena; None = livre)
+
+
 def tam(slot):
     t = (slot or {}).get("tam") or (1, 1)
-    return int(t[0]), int(t[1])
+    w, h = int(t[0]), int(t[1])
+    if CAM_MAX and e_cam(slot):  # so na tela: o tamanho salvo continua o mesmo para as outras grades
+        w, h = min(w, CAM_MAX[0]), min(h, CAM_MAX[1])
+    return w, h
 
 
 def poe_tam(slot, wh):
@@ -279,6 +287,9 @@ class Deck:
         self.cfg["cols"] = COLS
         p = 0
         for s in botoes:
+            if CAM_MAX and e_cam(s):  # camera encolhida so na tela (Casa flutuante deitado): o tamanho salvo fica
+                p = self.coloca(s, p)
+                continue
             if tam(s) not in tamanhos(s):
                 poe_tam(s, tamanhos(s)[0])
             p = self.coloca(s, p)
@@ -405,7 +416,7 @@ class Deck:
         mudou = False
         for pag in self.paginas:
             for s in pag:
-                if s and tam(s) not in tamanhos(s):
+                if s and tam(s) not in tamanhos(s) and not (CAM_MAX and e_cam(s)):
                     poe_tam(s, tamanhos(s)[0])
                     mudou = True
         p = 0

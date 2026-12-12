@@ -17,6 +17,13 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 import rapida_ui
 import tema
 
+
+def _metades():
+    """Nomes e icones das duas metades: em pe cima / baixo, deitada esquerda / direita."""
+    if tema._tela[0] > tema._tela[1]:
+        return ("Metade da esquerda", "align_horizontal_left"), ("Metade da direita", "align_horizontal_right")
+    return ("Metade de cima", "vertical_align_top"), ("Metade de baixo", "vertical_align_bottom")
+
 M = None  # modulo da central
 
 CSS = """
@@ -410,13 +417,15 @@ def menu_app(c, w, ident, extras=None, compacto=False, junto=True, acima=False, 
         sep()
     if c.pode_dividir(ident) and not app.atalho:
         item("fullscreen", "Tela cheia", lambda: c.abrir(ident))
-        item("vertical_align_top", "Metade de cima", lambda: c.abrir_na_metade(ident, "cima"))
-        item("vertical_align_bottom", "Metade de baixo", lambda: c.abrir_na_metade(ident, "baixo"))
+        (n1, i1), (n2, i2) = _metades()
+        item(i1, n1, lambda: c.abrir_na_metade(ident, "cima"))
+        item(i2, n2, lambda: c.abrir_na_metade(ident, "baixo"))
         sep()
     elif not app.atalho and ident not in M.PAGINAS:  # nao divide: as metades aparecem apagadas
         item("fullscreen", "Tela cheia", lambda: c.abrir(ident))
-        item("vertical_align_top", "Metade de cima", lambda: None, dica="não divide").set_sensitive(False)
-        item("vertical_align_bottom", "Metade de baixo", lambda: None, dica="não divide").set_sensitive(False)
+        (n1, i1), (n2, i2) = _metades()
+        item(i1, n1, lambda: None, dica="não divide").set_sensitive(False)
+        item(i2, n2, lambda: None, dica="não divide").set_sensitive(False)
         sep()
     for ic, txt, cb in (extras or []):  # ex.: gaveta > pasta > "Tirar da pasta"
         item(ic, txt, cb)
@@ -554,7 +563,7 @@ class PaginaInfo:
             l = Gtk.Box(spacing=10)
             l.add_css_class("ai-linha")
             l.append(rotulo("Como abrir", "ai-k", xalign=0, hexpand=True))
-            dd = Gtk.DropDown.new_from_strings(["Tela cheia", "Metade de cima", "Metade de baixo"])
+            dd = Gtk.DropDown.new_from_strings(["Tela cheia", _metades()[0][0], _metades()[1][0]])
             dd.add_css_class("ai-dd")
             modos = ["cheia", "cima", "baixo"]
             dd.set_selected(modos.index((cf.get("como_abrir") or {}).get(ident, "cheia")))

@@ -37,6 +37,29 @@ _PADRAO = {"papel": "azul", "auto": True, "matiz": None, "modo": "colorido", "fo
 _HEX = re.compile(r"#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b")
 
 _provs = []  # (provider, css original)
+# "Tamanho do texto" (Ajustes): o CSS usa font-size em px, que o gtk-xft-dpi nao muda - multiplica aqui
+_FONTE_RE = re.compile(r"font-size:\s*([0-9.]+)px")
+_fonte = 1.0
+
+
+def _fontes(css):
+    if _fonte == 1.0:
+        return css
+    def sub(m):
+        n = float(m.group(1))  # so texto: relogio gigante e icones grandes (> 40 px) ficam como estao
+        return f"font-size: {round(n * _fonte) if n <= 40 else m.group(1)}px"
+    return _FONTE_RE.sub(sub, css)
+
+
+def poe_fonte(f):
+    """Muda o tamanho do texto da interface toda (todos os provedores do tema)."""
+    global _fonte
+    f = float(f)
+    if f == _fonte:
+        return
+    _fonte = f
+    for p, css in _provs:
+        p.load_from_data(remapeia(css).encode())
 _ouvintes = []
 _conf = dict(_PADRAO)
 _fundo = None
@@ -269,6 +292,7 @@ def claro():
 
 
 def remapeia(css):
+    css = _fontes(css)
     if identidade():
         return css
 

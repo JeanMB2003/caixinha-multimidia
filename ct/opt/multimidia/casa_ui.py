@@ -193,8 +193,12 @@ class PaginaCasa:
         tema.provedor(CSS, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
         self.orient = "retrato" if retrato else "paisagem"
         self.modo_grade = "flutuante"  # o painel comeca flutuante; tela cheia tem a grade dela
+        self._cam_max()
         ch.define_grade(*ch.grade_salva(self.orient, self.modo_grade))  # colunas x linhas do botao Grade
         self.deck = ch.Deck()
+        if ch.CAM_MAX:  # camera menor que a salva: os botoes sobem para perto dela (sem buracos), na mesma ordem
+            self.deck.reflui()
+            self.deck.overflow()
         self.pagina = 0
         self.tiles = {}       # entity_id -> [funcoes que redesenham o botao]
         self.capas = {}       # entity_picture -> Gdk.Texture
@@ -550,12 +554,20 @@ class PaginaCasa:
                     f()
         return True
 
+    def _cam_max(self):
+        """Casa flutuante deitado: a camera fica pequena (2 x 2) para os botoes caberem ao lado dela."""
+        novo = (2, 2) if self.orient == "paisagem" and self.modo_grade == "flutuante" else None
+        mudou = novo != ch.CAM_MAX
+        ch.CAM_MAX = novo
+        return mudou
+
     # ---------------------------------------------------------------- paginas
     def _aplica_grade(self, modo):
         """Flutuante e tela cheia tem cada um a sua grade: ao trocar, os botoes se recolocam na mesma ordem."""
         self.modo_grade = modo
         c, l = ch.grade_salva(self.orient, modo)
-        if (c, l) != (ch.COLS, ch.ROWS):
+        mudou_cam = self._cam_max()
+        if (c, l) != (ch.COLS, ch.ROWS) or mudou_cam:
             ch.define_grade(c, l)
             self.deck.reflui()
             self.deck.overflow()
@@ -580,6 +592,11 @@ class PaginaCasa:
         self.bt_grade.set_visible(False)
         c, lmax = ch.grade_salva(self.orient, "cheia")
         larg = 720 - 2 * self._margem
+        if not self.retrato:  # deitada: colunas pela LARGURA real da metade (a barrinha muda), linhas pela altura -
+            # o botao mantem o formato (antes eram as 8 colunas da tela cheia, esticadas)
+            med = getattr(self.app, "lanc_pag_med", None)
+            larg = ((med.get_width() if med is not None else 0) or 640) - 2 * self._margem
+            c, lmax = max(2, min(8, int((larg + 10) // 150))), 8
         cel_h = ((larg - 10 * (c - 1)) / c) / (1.3 if self.retrato else 1.45)
         util = h - 18 - 14 - 56 - 52 - 24 - 10  # margens, titulo, paginas e espacos
         minimo = 2 if self.deck.cfg.get("player") else 1

@@ -9,11 +9,13 @@
 #    Sentido do giro: /var/lib/multimidia/tela-giro com 90 ou 270 (padrao 90).
 #    Frequencia: /var/lib/multimidia/tela-hz (padrao 60).
 #    Resolucao: /var/lib/multimidia/tela-resolucao (ex.: 1280x720@59.943; padrao: a nativa do monitor).
+#  Escala (as duas): /var/lib/multimidia/tela-escala em % (100 = 1280x720 logico; 80 = 1600x900, tudo menor).
 # conf    -> imprime a linha "output ..." (usado pelo multimidia-tela antes do sway subir)
 # aplicar -> manda a linha para o sway em execucao (usado pela interface ao trocar a orientacao)
 TELA=/var/lib/multimidia/tela.conf
 RUN=${XDG_RUNTIME_DIR:-/run/som}
 if grep -q '720x1280' $TELA 2>/dev/null; then RET=1; else RET=0; fi
+PCT=$(cat /var/lib/multimidia/tela-escala 2>/dev/null); case "$PCT" in 70|75|80|85|90|100) ;; *) PCT=100 ;; esac
 set -- ${1:-conf} $(cat $RUN/tela-modo 2>/dev/null)   # $2=hdmi|virtual $3=saida $4=cardN
 ACAO=$1; MODO=$2; SAIDA=$3; CARD=$4
 if [ "$MODO" = hdmi ] && [ -n "$CARD" ]; then
@@ -27,7 +29,7 @@ if [ "$MODO" = hdmi ] && [ -n "$CARD" ]; then
   if [ "$H" -gt "$W" ] 2>/dev/null; then PRET=1; else PRET=0; fi
   [ $RET = $PRET ] && T=normal || T=$GIRO
   MENOR=$W; [ "$H" -lt "$W" ] && MENOR=$H
-  ESC=$(LC_ALL=C awk -v m="$MENOR" 'BEGIN { printf "%.3f", m/720 }')
+  ESC=$(LC_ALL=C awk -v m="$MENOR" -v p="$PCT" 'BEGIN { printf "%.3f", m/720*p/100 }')
   # frequencia fixa (padrao 60 Hz): sem isso o sway pega a maior que a tela anuncia (ex.: 75 Hz) e telas
   # baratas piscam. Outra: /var/lib/multimidia/tela-hz (ex.: 59.94)
   HZ=$(cat /var/lib/multimidia/tela-hz 2>/dev/null); HZ=${HZ:-60}
@@ -37,7 +39,8 @@ if [ "$MODO" = hdmi ] && [ -n "$CARD" ]; then
   CUSTOM=""; [ -n "$RES" ] && ! grep -qx "$WH" /sys/class/drm/$CARD-$SAIDA/modes 2>/dev/null && CUSTOM="--custom "
   LINHA="output $SAIDA mode ${CUSTOM}${WH}@${HZ}Hz transform $T scale $ESC"
 else
-  [ $RET = 1 ] && LINHA="output HEADLESS-1 mode 720x1280@60Hz" || LINHA="output HEADLESS-1 mode 1280x720@60Hz"
+  ESC=$(LC_ALL=C awk -v p="$PCT" 'BEGIN { printf "%.3f", p/100 }')
+  [ $RET = 1 ] && LINHA="output HEADLESS-1 mode 720x1280@60Hz scale $ESC" || LINHA="output HEADLESS-1 mode 1280x720@60Hz scale $ESC"
 fi
 case $ACAO in
   conf)    echo "$LINHA" ;;

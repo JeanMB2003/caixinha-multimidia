@@ -792,6 +792,8 @@ class PaginaCameras:
         self._monta_listas()
         self._monta_historico()
         self._monta_tocar()
+        if tema._tela[0] > tema._tela[1]:
+            GLib.idle_add(lambda: (self.set_modo(self.modo), False)[1])  # deitada: ja nasce em colunas
 
         self.nav = Gtk.Box(homogeneous=True, margin_start=22, margin_end=22, margin_bottom=16)
         self.nav.add_css_class("cam-nav")
@@ -867,11 +869,21 @@ class PaginaCameras:
         div = modo == "dividida"
         self.topo.set_visible(not div)
         self.bt_volta.set_visible(div)
+        self.nav.set_margin_bottom(10 if div else 16)
+        if tema._tela[0] > tema._tela[1]:  # deitada: tela cheia = colunas video | PTZ; a metade e em pe (alta)
+            self.av.set_orientation(Gtk.Orientation.VERTICAL if div else Gtk.Orientation.HORIZONTAL)
+            self.pad.tamanho(170 if div else 250)  # metade: video + PTZ + abas cabem nos 720 de altura
+            # o video estica na largura toda (a altura vem dela): na metade, largura limitada e centralizado
+            # (a foto/video pede a largura natural dele, 1280: so margem limita de verdade)
+            self.quadro_video.set_margin_start(70 if div else 0)
+            self.quadro_video.set_margin_end(70 if div else 0)
+            self.area_video.set_size_request(-1, 230 if div else 400)
+            self.lista.forma(2 if div else 4, 3 if div else 2)
+            return
         # ao vivo: em pe, video em cima e PTZ embaixo; na metade, colunas video | PTZ
         self.av.set_orientation(Gtk.Orientation.HORIZONTAL if div else Gtk.Orientation.VERTICAL)
         self.pad.tamanho(210 if div else 280)
         self.area_video.set_size_request(-1, 236 if div else 380)
-        self.nav.set_margin_bottom(10 if div else 16)
         self.lista.forma(3 if div else 2, 1 if div else 3)
 
     # ------------------------------------------------ ao vivo
@@ -879,6 +891,7 @@ class PaginaCameras:
         self.av = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         esq = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, hexpand=True, valign=Gtk.Align.CENTER)
         quadro = Gtk.AspectFrame(ratio=16 / 9, obey_child=False, hexpand=True)
+        self.quadro_video = quadro
         ov = Gtk.Overlay()
         self.area_video = ov
         ov.set_size_request(-1, 380)  # altura fixa: o layout nao pula quando o video (re)comeca

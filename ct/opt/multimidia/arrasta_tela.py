@@ -25,6 +25,7 @@ CSS = """
 
 MARGEM = 10  # previa: folga das bordas da tela
 NOMES = {"cima": "Metade de cima", "cheia": "Tela cheia", "baixo": "Metade de baixo", "barra": "Fixar na barra"}
+NOMES_DEITADA = {"cima": "Metade da esquerda", "baixo": "Metade da direita"}
 CANCELA_H = 110  # faixa de baixo (logo acima da doca): soltar ali desiste de abrir
 DUR_VOLTA = 0.22  # cancelou: o app desliza de volta ao lugar dele
 
@@ -64,8 +65,10 @@ class ZonasTela:
 
     # ------------------------------------------------------------------ tamanho da tela util (acima da doca)
     def _tela(self):
-        w = self.win.get_width() or 720
-        h = self.win.get_height() or 1280
+        # antes de aparecer a 1a vez a janela ainda nao tem tamanho: o da tela (deitada 1280x720 - antes caia
+        # em 720x1280 e o primeiro arrasto deitado errava o lado e a posicao)
+        w = self.win.get_width() or tema._tela[0]
+        h = self.win.get_height() or tema._tela[1]
         b = getattr(self.c, "barra", None)
         doca = (b.get_height() or 80) if b is not None and b.get_visible() else 0
         return w, h - doca
@@ -73,6 +76,9 @@ class ZonasTela:
     def _ret_da(self, zona):
         W, H = self._tela()
         m = MARGEM
+        if W > H and zona in ("cima", "baixo"):  # deitada: "cima" = metade da esquerda, "baixo" = da direita
+            x = m if zona == "cima" else W / 2 + m / 2
+            return [x, m, W / 2 - 1.5 * m, H - 2 * m]
         if zona == "cima":
             return [m, m, W - 2 * m, H / 2 - 1.5 * m]
         if zona == "baixo":
@@ -164,9 +170,9 @@ class ZonasTela:
             z = "cancela"
         elif not divide:
             z = "cheia"
-        elif y < H * 0.30:
+        elif (x if W > H else y) < (W if W > H else H) * 0.30:  # deitada: bordas da esquerda / direita
             z = "cima"
-        elif y > H * 0.70:
+        elif (x if W > H else y) > (W if W > H else H) * 0.70:
             z = "baixo"
         else:
             z = "cheia"
@@ -187,7 +193,7 @@ class ZonasTela:
             self._alvo = self._ret_da(z)
             if novo:  # a previa nasce pequena em volta do dedo e cresce ate a zona
                 self._ret = [x - 40, y - 40, 80, 80]
-            self.rotulo.set_text(NOMES[z])
+            self.rotulo.set_text(NOMES_DEITADA.get(z, NOMES[z]) if W > H else NOMES[z])
             self._anima()
         return z
 

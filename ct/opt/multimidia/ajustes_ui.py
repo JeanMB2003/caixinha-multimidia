@@ -24,13 +24,29 @@ import tela_hw
 import tema
 
 PREFS = "/var/lib/multimidia/ajustes.json"
+OTA = "/usr/local/sbin/multimidia-ota"
+
+
+def versao():
+    """Versao do programa: 1a linha de /opt/multimidia/VERSAO (muda a cada leva de mudancas)."""
+    try:
+        return open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "VERSAO")).readline().strip() or "?"
+    except OSError:
+        return "?"
+
+
+def _ver_tupla(v):
+    try:
+        return tuple(int(x) for x in v.split("."))
+    except ValueError:
+        return (0,)
 BACKUPS = "/var/lib/multimidia/backups"
 PADRAO = {
     "cor_modo": "vivido", "cor_balanco": 0,  # -3 (frio) .. +3 (quente)
     "not_brilho": True, "not_brilho_pct": 30, "not_quente": True, "not_dnd": False,
     "dnd_agora": False, "dnd_prog": False, "dnd_ini": 23, "dnd_fim": 7, "dnd_dias": [0, 1, 2, 3, 4, 5, 6],
     "dnd_silenciar": True, "dnd_limitar": True, "dnd_limite": 30, "dnd_cam_urgente": False,
-    "vol_max": 100, "tela_desligar": 0, "escala": 1.0,
+    "vol_max": 100, "tela_desligar": 0, "escala": 1.0, "inicio_widgets": False,
     "notif_pessoa": True, "notif_outros": False, "notif_ha": True,
     "notif_carro": True, "notif_moto": True, "notif_pip": True,
     "pin": "", "pin_descanso": False, "pin_conexoes": False, "pin_apps": [],
@@ -258,6 +274,7 @@ class Efeitos:
         dpi = int(96 * 1024 * float(p["escala"]))
         if s.get_property("gtk-xft-dpi") != dpi:
             s.set_property("gtk-xft-dpi", dpi)
+        tema.poe_fonte(p["escala"])  # o CSS e em px: o dpi sozinho nao mudava nada
 
     def para(self):
         for proc in (self.gamma, self.idle):
@@ -603,6 +620,7 @@ class Ajustes:
         self._tela()
         self._resolucao()
         self._hz()
+        self._escala_tela()
         self._modo_tela()
         self._noturno()
         self._desligar()
@@ -614,6 +632,7 @@ class Ajustes:
         self._externa("appinfo", "Informações do app")
         self._seguranca()
         self._sistema()
+        self._ota()
         self._externa("sistema", "Monitor do servidor")
         self._datahora()
         self._backup()
@@ -901,12 +920,37 @@ class Ajustes:
         _w, self.r_hz = linha(self.g_hdmi, "Taxa de atualização", "", "speed", "#0F6E56", lambda: self.vai("hz"))
         self.g_toque = grupo(p)
         _w, self.r_toque = linha(self.g_toque, "Calibrar toque", "", "touch_app", "#993C1D", self._calibra_inicio)
+        p.append(rotulo("Tamanho", "aj-lbl", xalign=0))
+        g_esc = grupo(p)
+        _w, self.r_escala = linha(g_esc, "Escala da tela", "", "zoom_out_map", "#534AB7", lambda: self.vai("escala"))
+        p.append(rotulo("Início", "aj-lbl", xalign=0))
+        g_ini = grupo(p)
+        linha(g_ini, "Só widgets no início", "Relógio, player e câmeras, sem os apps (eles ficam na gaveta)",
+              extra=[chave(prefs()["inicio_widgets"],
+                           lambda v: (poe(inicio_widgets=v), self.c.aplica_inicio_widgets()))])
         p.append(rotulo("Orientação", "aj-lbl", xalign=0))
+        atual = "paisagem" if tema._tela[0] > tema._tela[1] else "retrato"
         grupo_radios(p, [("retrato", "Retrato", "Tela em pé (9:16)"),
-                         ("paisagem", "Paisagem", "Chega numa próxima versão", True, "em breve")], "retrato",
-                     lambda v: None)
+                         ("paisagem", "Paisagem", "Tela deitada (16:9)")], atual,
+                     lambda v: GLib.timeout_add(250, lambda: (self.c.trocar_orientacao(v), False)[1]))
+
+    def _escala_pct(self):
+        try:
+            return int(open("/var/lib/multimidia/tela-escala").read().strip() or 100)
+        except (OSError, ValueError):
+            return 100
+
+    def _escala_tela(self):
+        p = self._pagina("escala", "Escala da tela")
+        p.append(rotulo("Menor = cabe mais coisa na tela (tudo fica menor). A interface reinicia ao trocar.",
+                        "cx-sub", xalign=0, wrap=True, margin_start=6))
+        grupo_radios(p, [(100, "100%", "Padrão"), (90, "90%", ""), (80, "80%", "Parecido com um Chromebook")],
+                     self._escala_pct(),
+                     lambda v: None if v == self._escala_pct() else
+                     GLib.timeout_add(250, lambda: (self.c.trocar_escala(v), False)[1]))
 
     def _mostra_tela(self):
+        resumo(self.r_escala, f"{self._escala_pct()}%")
         hd = tela_hw.hdmi()
         self.lbl_hdmi.set_visible(hd)
         self.g_hdmi.set_visible(hd)
@@ -1547,12 +1591,14 @@ class Ajustes:
         _w, self.r_serv = linha(g, "Monitor do servidor", "", "monitor_heart", "#5F5E5A", lambda: self.vai("sistema"))
         _w, self.r_hora = linha(g, "Data e hora", "", "schedule", "#3949ab", lambda: self.vai("datahora"))
         linha(g, "Backup das configurações", "Exportar · Restaurar", "backup", "#1e88e5", lambda: self.vai("backup"))
+        _w, self.r_ota_menu = linha(g, "Atualizações", "", "system_update", "#13a37a", lambda: self.vai("ota"))
         _w, self.r_disco = linha(g, "Armazenamento", "", "storage", "#BA7517")
         g = grupo(p)
         linha(g, "Reiniciar a interface", "A tela recarrega em 2 segundos (as músicas continuam)", "refresh",
               "#378ADD", lambda: self.c.reinicia_interface())
 
     def _mostra_sistema_menu(self):
+        resumo(self.r_ota_menu, f"Versão {versao()}" + (f" · {self._ota_nova} disponível" if self._ota_nova else ""))
         sis = getattr(self.c, "sistema", None)
         resumo(self.r_serv, sis.resumo() if sis else "")
         resumo(self.r_hora, time.strftime("%H:%M · ") + _fuso_nome())
@@ -1649,6 +1695,107 @@ class Ajustes:
             self.c._aviso(f"Não consegui restaurar: {e}"[:70], 4, "error_outline")
 
     # ---- Sobre
+    # ---- Atualizacoes (OTA): /usr/local/sbin/multimidia-ota via sudo; baixa do GitHub e troca so o programa
+    _ota_nova = None
+    _ota_confirma = None
+
+    def _ota(self):
+        p = self._pagina("ota", "Atualizações")
+        g = grupo(p)
+        _w, self.r_ota_ver = linha(g, "Versão instalada", "", "info", "#185FA5")
+        self.b_ota_busca, self.r_ota_busca = linha(g, "Procurar atualização", "", "refresh", "#378ADD",
+                                                   self._ota_verifica, seta=False)
+        g = grupo(p)
+        self.b_ota_inst, self.r_ota_inst = linha(g, "Instalar", "", "system_update", "#13a37a",
+                                                 self._ota_instala, seta=False)
+        self.g_ota_inst = g
+        self.l_ota_notas = rotulo("", "cx-sub", xalign=0, wrap=True, margin_start=6)
+        p.append(self.l_ota_notas)
+        g = grupo(p)
+        self.b_ota_volta, self.r_ota_volta = linha(g, "Voltar para a versão anterior",
+                                                   "Desfaz a última atualização", "history", "#5F5E5A",
+                                                   self._ota_volta, seta=False)
+        self.g_ota_volta = g
+        p.append(rotulo("Só o programa é trocado: configurações, senhas, apps e o que está salvo ficam como estão. "
+                        "A interface reinicia sozinha no fim.", "cx-sub", xalign=0, wrap=True, margin_start=6))
+
+    def _mostra_ota(self):
+        resumo(self.r_ota_ver, f"Caixinha {versao()}")
+        self._ota_confirma = None
+        self.g_ota_inst.set_visible(bool(self._ota_nova))
+        self.l_ota_notas.set_visible(bool(self._ota_nova))
+        self.g_ota_volta.set_visible(subprocess.run(["sudo", "-n", OTA, "tem-anterior"],
+                                                    capture_output=True).returncode == 0)
+        if self._ota_nova:
+            resumo(self.r_ota_inst, "Toque para instalar")
+        else:
+            resumo(self.r_ota_busca, "")
+
+    def _ota_roda(self, args, fim):
+        """Roda o ajudante numa thread (baixar demora) e chama fim(codigo, saida, erro) na thread da tela."""
+        import threading
+
+        def vai():
+            try:
+                r = subprocess.run(["sudo", "-n", OTA] + args, capture_output=True, text=True, timeout=600)
+                res = (r.returncode, r.stdout, r.stderr.strip())
+            except (OSError, subprocess.TimeoutExpired) as e:
+                res = (99, "", str(e))
+            GLib.idle_add(lambda: (fim(*res), False)[1])
+        threading.Thread(target=vai, daemon=True).start()
+
+    def _ota_verifica(self):
+        resumo(self.r_ota_busca, "Procurando…")
+        self.b_ota_busca.set_sensitive(False)
+
+        def fim(cod, out, err):
+            self.b_ota_busca.set_sensitive(True)
+            if cod != 0:
+                resumo(self.r_ota_busca, f"Não deu: {err or 'erro ' + str(cod)}")
+                return
+            linhas = out.splitlines()
+            nova = linhas[1].split(" ", 1)[1] if len(linhas) > 1 and " " in linhas[1] else ""
+            if nova and _ver_tupla(nova) > _ver_tupla(versao()):
+                self._ota_nova = nova
+                resumo(self.r_ota_busca, f"Versão {nova} disponível")
+                notas = [l for l in linhas[2:] if l.strip()]
+                self.l_ota_notas.set_text("Novidades:\n" + "\n".join("• " + l for l in notas) if notas else "")
+            else:
+                self._ota_nova = None
+                resumo(self.r_ota_busca, f"Tudo em dia ({time.strftime('%H:%M')})")
+            self._mostra_ota()
+            if self._ota_nova:
+                resumo(self.r_ota_busca, f"Versão {self._ota_nova} disponível")
+        self._ota_roda(["verificar"], fim)
+
+    def _ota_instala(self):
+        if not self._ota_nova:
+            return
+        if self._ota_confirma != "instalar":  # segundo toque confirma (nada de instalar por engano)
+            self._ota_confirma = "instalar"
+            resumo(self.r_ota_inst, f"Toque de novo para instalar a {self._ota_nova}")
+            return
+        self._ota_confirma = None
+        resumo(self.r_ota_inst, "Baixando e instalando… a tela reinicia sozinha")
+        self.b_ota_inst.set_sensitive(False)
+
+        def fim(cod, out, err):
+            self.b_ota_inst.set_sensitive(True)
+            resumo(self.r_ota_inst, "Pronto, reiniciando…" if cod == 0 else f"Não instalou: {err or cod}")
+        self._ota_roda(["aplicar"], fim)
+
+    def _ota_volta(self):
+        if self._ota_confirma != "voltar":
+            self._ota_confirma = "voltar"
+            resumo(self.r_ota_volta, "Toque de novo para voltar")
+            return
+        self._ota_confirma = None
+        resumo(self.r_ota_volta, "Voltando… a tela reinicia sozinha")
+
+        def fim(cod, out, err):
+            resumo(self.r_ota_volta, "Pronto, reiniciando…" if cod == 0 else f"Não deu: {err or cod}")
+        self._ota_roda(["voltar"], fim)
+
     def _sobre(self):
         p = self._pagina("sobre", "Sobre")
         g = grupo(p)
@@ -1670,11 +1817,7 @@ class Ajustes:
 
     def _mostra_sobre(self):
         e = getattr(self.c, "estado", None) or {}
-        try:
-            v = datetime.datetime.fromtimestamp(os.path.getmtime("/opt/multimidia/multimidia.py"))
-            ver = v.strftime("%Y.%m.%d")
-        except OSError:
-            ver = "?"
+        ver = versao()
         try:
             mac = open("/sys/class/net/eth0/address").read().strip()
         except OSError:
