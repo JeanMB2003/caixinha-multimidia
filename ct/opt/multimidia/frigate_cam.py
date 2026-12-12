@@ -198,11 +198,12 @@ class PTZ:
     @classmethod
     def _laco(cls):
         import paho.mqtt.client as mqtt
-        e = _le_env(MQTT_ENV)
+        while not (e := _le_env(MQTT_ENV)).get("MQTT_HOST"):  # ainda sem MQTT no app Conexoes
+            time.sleep(30)
         c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="caixinha-central-ptz")
         if e.get("MQTT_USER"):
             c.username_pw_set(e["MQTT_USER"], e.get("MQTT_PASS"))
-        c.connect_async(e.get("MQTT_HOST", "192.168.3.101"), int(e.get("MQTT_PORT", "1883")), keepalive=30)
+        c.connect_async(e["MQTT_HOST"], int(e.get("MQTT_PORT") or "1883"), keepalive=30)
         c.loop_start()
         while True:
             cam, cmd = cls._fila.get()

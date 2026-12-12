@@ -50,8 +50,8 @@ def load_env(path):
 AMB = load_env("/etc/caixinha/ambiente")
 os.environ.update(AMB)
 CFG = load_env("/etc/caixinha/mqtt.env")
-MQTT_HOST = CFG.get("MQTT_HOST", "192.168.3.101")
-MQTT_PORT = int(CFG.get("MQTT_PORT", "1883"))
+MQTT_HOST = CFG.get("MQTT_HOST", "")  # vazio: ainda nao configurado no app Conexoes
+MQTT_PORT = int(CFG.get("MQTT_PORT") or "1883")
 MQTT_USER = CFG.get("MQTT_USER")
 MQTT_PASS = CFG.get("MQTT_PASS")
 
@@ -1255,7 +1255,9 @@ def main():
     srv = ThreadingHTTPServer(("127.0.0.1", API_PORTA), Api)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     in_thread(bt_ligar, bt_ligado_salvo(), False)  # no boot volta como a pessoa deixou
-    if os.environ.get("CAIXINHA_MQTT", "1") != "0":  # CAIXINHA_MQTT=0: testes sem mexer no HA
+    if not MQTT_HOST:
+        print("[mqtt] sem servidor em /etc/caixinha/mqtt.env (configure no app Conexoes): seguindo sem MQTT", flush=True)
+    elif os.environ.get("CAIXINHA_MQTT", "1") != "0":  # CAIXINHA_MQTT=0: testes sem mexer no HA
         client.connect_async(MQTT_HOST, MQTT_PORT, keepalive=30)
         client.loop_start()
     while True:

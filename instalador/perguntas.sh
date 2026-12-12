@@ -134,6 +134,9 @@ lista_portas_usb() {  # porta|nome  (uma por porta fisica; so dispositivos de en
   done | sort -u -t'|' -k1,1
 }
 pergunta_usb() {
+  if [ -n "$(outra_caixinha)" ]; then
+    aviso "a caixinha $(outra_caixinha) ja usa o toque/USB deste host: esta fica sem USB"; USB=nao; USB_PORTAS=; return
+  fi
   pergunta_sim USB "USB" "Vai passar algum aparelho USB para a caixinha?\n(tela touch, teclado, mouse, controle...)" sim
   if [ "$USB" = nao ]; then USB_PORTAS=; return; fi
   local itens=() p nome

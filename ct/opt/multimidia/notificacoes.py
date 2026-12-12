@@ -38,13 +38,14 @@ class Notificacoes:
             import paho.mqtt.client as mqtt
         except ImportError:
             return
-        e = _le_env(MQTT_ENV)
+        while not (e := _le_env(MQTT_ENV)).get("MQTT_HOST"):  # ainda sem MQTT no app Conexoes
+            time.sleep(30)
         cl = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="caixinha-central-notif")
         if e.get("MQTT_USER"):
             cl.username_pw_set(e["MQTT_USER"], e.get("MQTT_PASS"))
         cl.on_connect = lambda c, *_: (c.subscribe("frigate/events"), c.subscribe("caixinha/notificar"))
         cl.on_message = self._msg
-        cl.connect_async(e.get("MQTT_HOST", "192.168.3.101"), int(e.get("MQTT_PORT", "1883")), keepalive=30)
+        cl.connect_async(e["MQTT_HOST"], int(e.get("MQTT_PORT") or "1883"), keepalive=30)
         cl.loop_forever(retry_first_connection=True)
 
     def _calado(self, urgente=False):

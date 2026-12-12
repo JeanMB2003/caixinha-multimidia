@@ -77,7 +77,7 @@ cria_container() {
 # pacote com os arquivos da caixinha (ct/) + o script de dentro, enviado ao container
 _empacota() {
   local pac=/tmp/caixinha-ct-$CT_ID.tar.gz
-  tar czf "$pac" -C "$RAIZ" ct instalador/dentro-do-ct.sh
+  tar czf "$pac" --owner=0 --group=0 -C "$RAIZ" ct instalador/dentro-do-ct.sh
   echo "$pac"
 }
 _variaveis_ct() {  # respostas que o script de dentro precisa
@@ -97,9 +97,10 @@ instala_no_container() {
   pct push "$CT_ID" "$pac" /root/caixinha.tar.gz
   rm -f "$pac"
   # mostra o progresso na tela e guarda no log
-  pct exec "$CT_ID" -- bash -c "mkdir -p /root/caixinha && tar xzf /root/caixinha.tar.gz -C /root/caixinha && \
-    env $(_variaveis_ct) bash /root/caixinha/instalador/dentro-do-ct.sh instalar" 2>&1 | tee -a "$LOG"
-  [ "${PIPESTATUS[0]}" = 0 ] || morre "a instalacao dentro do container falhou (veja $LOG)"
+  if ! pct exec "$CT_ID" -- bash -c "mkdir -p /root/caixinha && tar xzf /root/caixinha.tar.gz --no-same-owner -C /root/caixinha && \
+    env $(_variaveis_ct) bash /root/caixinha/instalador/dentro-do-ct.sh instalar" 2>&1 | tee -a "$LOG"; then
+    morre "a instalacao dentro do container falhou (veja $LOG)"
+  fi
   msg "reiniciando o container"
   pct reboot "$CT_ID" >> "$LOG" 2>&1 || { pct stop "$CT_ID"; pct start "$CT_ID"; }
 }
@@ -110,9 +111,10 @@ atualiza_container() {
   if [ "$SIMULAR" = 1 ]; then echo "   [simular] recopiaria /opt/multimidia, /opt/caixinha-bt e /usr/local/{bin,sbin}"; return 0; fi
   local pac; pac=$(_empacota)
   pct push "$CT_ID" "$pac" /root/caixinha.tar.gz; rm -f "$pac"
-  pct exec "$CT_ID" -- bash -c "rm -rf /root/caixinha && mkdir -p /root/caixinha && tar xzf /root/caixinha.tar.gz -C /root/caixinha && \
-    env $(_variaveis_ct) bash /root/caixinha/instalador/dentro-do-ct.sh atualizar" 2>&1 | tee -a "$LOG"
-  [ "${PIPESTATUS[0]}" = 0 ] || morre "a atualizacao falhou (veja $LOG)"
+  if ! pct exec "$CT_ID" -- bash -c "rm -rf /root/caixinha && mkdir -p /root/caixinha && tar xzf /root/caixinha.tar.gz --no-same-owner -C /root/caixinha && \
+    env $(_variaveis_ct) bash /root/caixinha/instalador/dentro-do-ct.sh atualizar" 2>&1 | tee -a "$LOG"; then
+    morre "a atualizacao falhou (veja $LOG)"
+  fi
   msg "atualizada; a interface reiniciou"
 }
 

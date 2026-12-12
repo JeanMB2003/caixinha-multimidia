@@ -23,6 +23,7 @@ copia_programa() {  # o que o --atualizar tambem troca: programa e scripts (conf
 
 if [ "$MODO" = atualizar ]; then
   copia_programa
+  systemctl restart caixinha-bt || true
   pkill -9 -f '^/usr/bin/python3 /opt/multimidia/multimidia[.]py' || true   # o multimidia-ui religa em ~1 s
   rm -rf /root/caixinha /root/caixinha.tar.gz
   exit 0

@@ -3,8 +3,20 @@
 
 H="$RAIZ/host"
 
+# Ja existe outra caixinha neste host? O toque/USB do host (multimidia-input) atende UMA caixinha:
+# ela continua com eles, e a nova fica so com o que nao conflita (tela virtual, som, Bluetooth).
+outra_caixinha() {
+  local atual=""
+  [ -r /etc/caixinha/caixinha.conf ] && atual=$(sed -n 's/^CAIXINHA_CT=//p' /etc/caixinha/caixinha.conf)
+  # host montado a mao (antes do instalador): a caixinha e a do padrao dos scripts, se existir
+  [ -z "$atual" ] && pct config 106 2>/dev/null | grep -q '^tags:.*multimidia' && atual=106
+  [ -n "$atual" ] && [ "$atual" != "$CT_ID" ] && pct config "$atual" >/dev/null 2>&1 && echo "$atual"
+  return 0
+}
+
 # scripts e regras (tambem usado no --atualizar)
 instala_host_scripts() {
+  OUTRA=$(outra_caixinha)
   titulo "Host: scripts e regras"
   local f
   for f in estacao estacoes-sync estacoes-inject majors-dinamicos tela multimidia-input multimidia-tela-hotplug; do
@@ -17,6 +29,10 @@ instala_host_scripts() {
   for f in estacoes multimidia-input multimidia-input-sync; do
     faz install -m 644 "$H/etc/systemd/system/$f.service" "/etc/systemd/system/$f.service"
   done
+  if [ -n "$OUTRA" ]; then
+    aviso "ja existe a caixinha $OUTRA neste host: o toque/USB do host continuam com ela (a $CT_ID fica sem USB do host)"
+    USB_PORTAS=
+  else
   # a .path vigia o "dono" do grupo desta caixinha
   sed "s#/run/estacoes/tela-nvidia/dono#/run/estacoes/$GRUPO/dono#; s#dono da tela-nvidia#dono da $GRUPO#" \
     "$H/etc/systemd/system/multimidia-input-dono.path" | grava /etc/systemd/system/multimidia-input-dono.path
@@ -25,6 +41,7 @@ instala_host_scripts() {
   fi
   printf '# gravado pelo install.sh da caixinha\nCAIXINHA_CT=%s\nCAIXINHA_GRUPO=%s\n' "$CT_ID" "$GRUPO" \
     | grava /etc/caixinha/caixinha.conf
+  fi
   faz udevadm control --reload
   faz systemctl daemon-reload
 }
@@ -71,10 +88,10 @@ instala_host() {
   # shellcheck disable=SC2086
   faz systemctl enable $servs
   [ "${GPU_TIPO:-}" = nvidia ] && faz systemctl start nvidia-devices
-  faz systemctl restart estacoes
-  faz systemctl start multimidia-input multimidia-input-dono.path
+  # sem restart: nao derruba o que outras estacoes/caixinhas ja estao usando
+  faz systemctl start estacoes multimidia-input multimidia-input-dono.path
   faz /usr/local/bin/estacoes-sync
-  faz /usr/local/bin/multimidia-input sync
+  [ -n "$OUTRA" ] || faz /usr/local/bin/multimidia-input sync
 }
 
 # ---------------------------------------------------------------- desinstalar
