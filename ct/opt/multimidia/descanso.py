@@ -12,6 +12,8 @@ import threading
 import time
 
 import cairo
+
+import borda_mouse
 from gi.repository import GLib, Gtk, Pango, PangoCairo
 
 import tema
@@ -107,6 +109,7 @@ class Descanso:
             LS.set_exclusive_zone(w, -1)  # por cima da barra tambem
             LS.set_keyboard_mode(w, LS.KeyboardMode.NONE)
             LS.set_namespace(w, "descanso")
+            borda_mouse.libera(w)  # o mouse do Lan Mouse consegue voltar para o PC
         self.area = Gtk.DrawingArea(hexpand=True, vexpand=True)
         self.area.set_draw_func(self._desenha)
         w.set_child(self.area)

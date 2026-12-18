@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""
+multimidia-toque-reinicia - 4 dedos (ou mais) segurados por 5 s na tela touch reiniciam a interface.
+
+Roda FORA da interface (servico proprio): funciona mesmo com ela travada. Le o evdev da tela direto (sem
+"grab": a interface continua recebendo os toques normalmente) e conta os dedos pelo protocolo multitouch
+(ABS_MT_SLOT / ABS_MT_TRACKING_ID). So rearma depois que todos os dedos saem da tela.
+
+Reiniciar a interface = matar o python da central: o laco do multimidia-ui sobe ela de novo em 1 s.
+"""
+import os
+import select
+import struct
+import subprocess
+import sys
+import time
+
+DEDOS = int(os.environ.get("TOQUE_DEDOS", "4"))
+SEGURA = float(os.environ.get("TOQUE_SEGURA", "5"))
+EVT = struct.Struct("llHHi")  # struct input_event (64 bits): tv_sec, tv_usec, type, code, value
+EV_ABS = 0x03
+ABS_MT_SLOT, ABS_MT_TRACKING_ID = 0x2F, 0x39
+
+
+def log(*a):
+    print("toque-reinicia:", *a, flush=True)
+
+
+def telas():
+    """eventN de toda tela multitouch (tem ABS_MT_TRACKING_ID e nome de touchscreen)."""
+    achou = []
+    for n in sorted(os.listdir("/sys/class/input")):
+        if not n.startswith("event") or not os.path.exists(f"/dev/input/{n}"):
+            continue
+        try:
+            nome = open(f"/sys/class/input/{n}/device/name").read().strip()
+            abs_ = open(f"/sys/class/input/{n}/device/capabilities/abs").read().split()
+        except OSError:
+            continue
+        bits = 0
+        for i, palavra in enumerate(reversed(abs_)):  # palavras de 64 bits, a mais alta primeiro
+            bits |= int(palavra, 16) << (64 * i)
+        if "touch" in nome.lower() and bits >> ABS_MT_TRACKING_ID & 1:
+            achou.append((f"/dev/input/{n}", nome))
+    return achou
+
+
+def reinicia():
+    log(f"{DEDOS} dedos por {SEGURA:.0f} s: reiniciando a interface")
+    subprocess.run(["pkill", "-f", "^/usr/bin/python3 /opt/multimidia/multimidia.py"])
+
+
+def main():
+    fds = {}     # fd -> caminho
+    estado = {}  # fd -> {"slot": n, "ativos": set()}
+    inicio, armado, ult_busca = None, True, 0.0
+    while True:
+        if not fds or time.monotonic() - ult_busca > 10:  # tela pode trocar de grupo/numero (hotplug)
+            ult_busca = time.monotonic()
+            abertos = set(fds.values())
+            for caminho, nome in telas():
+                if caminho in abertos:
+                    continue
+                try:
+                    fd = os.open(caminho, os.O_RDONLY | os.O_NONBLOCK)
+                except OSError as e:
+                    log("nao abri", caminho, e)
+                    continue
+                fds[fd] = caminho
+                estado[fd] = {"slot": 0, "ativos": set()}
+                log("lendo", caminho, nome)
+            if not fds:
+                time.sleep(5)
+                continue
+        prontos, _, _ = select.select(list(fds), [], [], 0.25)
+        for fd in prontos:
+            try:
+                dados = os.read(fd, EVT.size * 64)
+            except OSError:  # tela saiu (hotplug): esquece e procura de novo
+                log("perdi", fds[fd])
+                os.close(fd)
+                del fds[fd], estado[fd]
+                continue
+            st = estado[fd]
+            for i in range(0, len(dados) - EVT.size + 1, EVT.size):
+                _, _, tipo, cod, val = EVT.unpack_from(dados, i)
+                if tipo != EV_ABS:
+                    continue
+                if cod == ABS_MT_SLOT:
+                    st["slot"] = val
+                elif cod == ABS_MT_TRACKING_ID:
+                    (st["ativos"].discard if val < 0 else st["ativos"].add)(st["slot"])
+        dedos = max((len(s["ativos"]) for s in estado.values()), default=0)
+        agora = time.monotonic()
+        if dedos == 0:
+            armado, inicio = True, None
+        elif dedos >= DEDOS and armado:
+            if inicio is None:
+                inicio = agora
+            elif agora - inicio >= SEGURA:
+                armado, inicio = False, None  # so de novo depois de tirar todos os dedos
+                reinicia()
+        else:
+            inicio = None
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(0)

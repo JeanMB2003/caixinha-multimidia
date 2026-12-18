@@ -78,7 +78,7 @@ Depois, crie as configs de verdade a partir dos `*.exemplo`. Também dá para pr
 
 ```sh
 systemctl enable --now seatd caixinha-pipewire caixinha-pipewire-pulse caixinha-wireplumber \
-  caixinha-som-vigia caixinha-bt mpd multimidia-sessao lan-mouse-caixinha
+  caixinha-som-vigia caixinha-bt mpd multimidia-sessao lan-mouse-caixinha multimidia-toque-reinicia
 ```
 
 A sequência é esta:

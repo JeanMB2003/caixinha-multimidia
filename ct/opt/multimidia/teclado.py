@@ -20,7 +20,10 @@ SIMBOLOS = ["1234567890", "@#$_&-+()/", "*\"':;!?"]
 SIMBOLOS2 = ["~`|•√π÷×¶∆", "£€¥^°={}\\", "%©®™✓[]"]
 ACENTOS = {"a": "áàâãä", "e": "éêèë", "i": "íìîï", "o": "óôõòö", "u": "úùûü", "c": "ç", "n": "ñ",
            "s": "ß", ".": "…", "-": "–—", "?": "¿", "!": "¡", "$": "€£¥"}
-VIRTUAIS = ("wlr_virtual_keyboard", "libvirtualhid", "Touchscreen", "Video_Bus", "Power_Button", "Sleep_Button")
+# (AVRCP: os botoes de midia de uma caixa de som / fone Bluetooth - ex.: "HT-S400 (AVRCP)" - aparecem no sway como
+# teclado e faziam o teclado virtual sumir sozinho enquanto se escrevia)
+VIRTUAIS = ("wlr_virtual_keyboard", "libvirtualhid", "Touchscreen", "Video_Bus", "Power_Button", "Sleep_Button",
+            "AVRCP")
 CSS = """
 .tv-janela { background: transparent; }
 .tv-painel { background: alpha(#0b1430, 0.97); border-radius: 26px 26px 0 0; padding: 8px 6px 10px 6px;
@@ -62,6 +65,8 @@ class Teclado:
         self._job = None
         self._ligadas = set()
         self.toque = 0.0
+        self.manual = False  # aberto a mao (botao / pagina): so fecha a mao ou quando o campo some
+        self.apertadas = 0   # teclas com o dedo em cima: nao esconde a janela no meio de um toque
         self.fisicos = []
         self.shift, self.caps, self._shift_t = False, False, 0
         self.pagina = "letras"
@@ -109,7 +114,7 @@ class Teclado:
         tam = self._prefs()[2]
         if self.win is not None and tam != getattr(self, "_tam", None):
             self._monta()
-        if not self.permitido():
+        if not self.permitido() and not self.manual:
             self.mostra(False)
 
     def _campo(self):
@@ -151,8 +156,8 @@ class Teclado:
                 return False
             self.mostra(True)
             return False
-        if self.externo:
-            return False
+        if self.externo or self.manual:
+            return False  # aberto a mao / para um app de fora: so o botao de esconder (ou o app largar o campo) fecha
         if campo is None:
             self.mostra(False)
         elif self.permitido() and (self.visivel or time.time() - self.toque < 1.2):
@@ -177,6 +182,7 @@ class Teclado:
             self.mostra(False)
         else:
             self.externo = True
+            self.manual = True
             self.mostra(True)
 
     # ---------------------------------------------------------------- janela
@@ -195,6 +201,7 @@ class Teclado:
             LS.set_exclusive_zone(w, -1)  # por cima de tudo, sem empurrar nada (nem a barra)
             LS.set_keyboard_mode(w, LS.KeyboardMode.NONE)  # nunca rouba o foco do campo
             LS.set_namespace(w, "teclado")
+            __import__("borda_mouse").libera(w)  # o mouse do Lan Mouse consegue voltar para o PC
         self.win = w
         self._ligadas.add(id(w))
         self._monta()
@@ -237,6 +244,9 @@ class Teclado:
 
         def aperta(*_):
             g.set_state(Gtk.EventSequenceState.CLAIMED)
+            if not estado.get("dedo"):
+                estado["dedo"] = True
+                self.apertadas += 1
             b.add_css_class("apertada")
             estado["usou"] = False
             if repete:
@@ -246,7 +256,12 @@ class Teclado:
             elif variantes:
                 estado["job"] = GLib.timeout_add(380, lambda: self._variantes(b, variantes, estado))
 
+        def larga():
+            if estado.pop("dedo", False):
+                self.apertadas = max(0, self.apertadas - 1)
+
         def solta(*_):
+            larga()
             b.remove_css_class("apertada")
             if estado.get("job"):
                 GLib.source_remove(estado["job"])
@@ -255,7 +270,7 @@ class Teclado:
                 acao()
         g.connect("pressed", aperta)
         g.connect("released", solta)
-        g.connect("cancel", lambda *_: (b.remove_css_class("apertada"),
+        g.connect("cancel", lambda *_: (larga(), b.remove_css_class("apertada"),
                                         estado.get("job") and GLib.source_remove(estado["job"]),
                                         estado.update(job=None)))
         b.add_controller(g)
@@ -403,6 +418,14 @@ class Teclado:
 
     # ---------------------------------------------------------------- mostrar
     def mostra(self, sim):
+        if not sim and self.apertadas > 0 and self.visivel:
+            if not getattr(self, "_esconde_job", None):
+                def tenta():
+                    self._esconde_job = None
+                    self.mostra(False)
+                    return False
+                self._esconde_job = GLib.timeout_add(250, tenta)
+            return
         if sim == self.visivel:
             return
         self.visivel = sim
@@ -417,6 +440,7 @@ class Teclado:
             self.app._mostra_suave(self.win)
         else:
             self.externo = False
+            self.manual = False
             self._sobe_paineis(False)
             self.app._esconde_suave(self.win)
 

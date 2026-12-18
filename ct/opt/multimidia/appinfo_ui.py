@@ -272,6 +272,12 @@ def _menu_janela(c):
     return win, cx
 
 
+def _larg_tela():
+    """largura real da tela (deitada: 1280 / 1920) - antes 720 fixo, e em 16:9 o menu abria fora do lugar"""
+    mon = Gdk.Display.get_default().get_monitors().get_item(0)
+    return mon.get_geometry().width if mon is not None else 720
+
+
 def menu_simples(c, itens, xc=360, y_abaixo=None, y_acima=None):
     """Menu estreito (como o da gaveta) com itens [(icone, texto, acao, perigo) | None = separador].
     y_abaixo / y_acima: abre logo abaixo de y_abaixo (ou, se nao couber, acima de y_acima); sem eles, logo acima
@@ -280,7 +286,7 @@ def menu_simples(c, itens, xc=360, y_abaixo=None, y_acima=None):
     larg = 280
     cx.set_size_request(larg, -1)
     cx.add_css_class("compacto")
-    cx.set_margin_start(int(max(12, min(720 - larg - 12, xc - larg / 2))))
+    cx.set_margin_start(int(max(12, min(_larg_tela() - larg - 12, xc - larg / 2))))
     for it in itens:
         if it is None:
             s = Gtk.Box()
@@ -354,7 +360,7 @@ def menu_app(c, w, ident, extras=None, compacto=False, junto=True, acima=False, 
     larg = 280 if compacto else 380  # na gaveta: mais estreito
     cx.set_size_request(larg, -1)
     (cx.add_css_class if compacto else cx.remove_css_class)("compacto")
-    cx.set_margin_start(int(max(12, min(720 - larg - 12, xc - larg / 2))))
+    cx.set_margin_start(int(max(12, min(_larg_tela() - larg - 12, xc - larg / 2))))
 
     class _Pop:
         def popdown(self_):

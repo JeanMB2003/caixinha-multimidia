@@ -1,0 +1,11 @@
+[Unit]
+Description=Central multimidia - 4 dedos por 5 s na tela touch reiniciam a interface
+After=multimidia-sessao.service
+
+[Service]
+ExecStart=/usr/local/bin/multimidia-toque-reinicia
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

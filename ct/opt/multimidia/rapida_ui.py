@@ -1154,12 +1154,16 @@ class CentralRapida:
         self.vol = None
         self.win, p = janela_painel(c, "rapida", largura=M.FLUT_W, altura=M.FLUT_H, fechar=self.fecha)
         self.painel = p
-        self.altura = 0
+        self.altura = self.largura = 0
 
-        def mede(*_):  # guarda a altura da central enquanto ela esta na tela (os Ajustes usam a mesma)
-            hh = p.get_height()
+        def mede(*_):  # guarda o tamanho da central enquanto ela esta na tela (os Ajustes usam o mesmo)
+            # largura TOTAL (com o padding e a borda): e o que o set_size_request dos Ajustes pede; o get_width()
+            # e so o miolo e os Ajustes ficavam 38 px mais estreitos
+            hh, ww = p.get_height(), p.get_allocation().width
             if hh > 0:
                 self.altura = hh
+            if ww > 0:
+                self.largura = ww
             return False
         self.win.connect("map", lambda *_: GLib.timeout_add(300, mede))
         self.win.connect("notify::visible", lambda *_: GLib.idle_add(lambda: (c.barra_nova.pilulas(), False)[1]))
@@ -1440,6 +1444,10 @@ class CentralRapida:
             return
         if not troca:
             aj.fecha()
+            # fechou os Ajustes que estavam por cima e reabriu a central antes do fade acabar: o fim do fade (que
+            # devolve o conteudo da central) era cancelado e ela abria so com o fundo, vazia
+            self.painel.remove_css_class("so-fundo")
+            _toque_passa(self.win, False)
         self.c.fechar_flutuante()
         self._tiles()
         b = self.c.brilho_ddc()
@@ -1716,9 +1724,12 @@ class AjustesFlutuante:
         if not alvo:
             self.painel.set_size_request(M.FLUT_W, M.FLUT_H)
             return
+        # a central cresce quando o conteudo pede (texto maior, tela deitada): os Ajustes por cima ficavam mais
+        # estreitos, encostados a direita, com a borda da central aparecendo do lado
+        larg = max(M.FLUT_W, getattr(rp, "largura", 0) or 0)
         # o pedido de tamanho e a altura que sai na tela nao batem 1:1 (cabecalho / rolagem): corrige pela medida
         corr = getattr(self, "_corr", 0)
-        self.painel.set_size_request(M.FLUT_W, alvo + corr)
+        self.painel.set_size_request(larg, alvo + corr)
 
         def confere(n=[0]):
             h = self.painel.get_height()
@@ -1727,7 +1738,7 @@ class AjustesFlutuante:
                 return n[0] < 20
             if h != alvo:
                 self._corr = getattr(self, "_corr", 0) + (alvo - h)
-                self.painel.set_size_request(M.FLUT_W, alvo + self._corr)
+                self.painel.set_size_request(larg, alvo + self._corr)
             return False
         GLib.timeout_add(60, confere)
 
@@ -1766,6 +1777,7 @@ class AjustesFlutuante:
             self._sobre = True
         else:
             self._solta_central()
+            self.painel.remove_css_class("sem-fundo")  # (sobra de um fechamento interrompido no meio do fade)
             rp.fecha()
         self.c.calendario.fecha()
         self.c.fechar_flutuante()
@@ -1937,7 +1949,7 @@ def _toque_passa(win, passa):
     import cairo
     sup = win.get_surface()
     if sup is not None:
-        sup.set_input_region(cairo.Region() if passa else cairo.Region(cairo.RectangleInt(0, 0, 8000, 8000)))
+        sup.set_input_region(cairo.Region() if passa else __import__("borda_mouse").regiao())
 
 
 def _ponto(x, y):

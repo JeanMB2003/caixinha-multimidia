@@ -678,7 +678,7 @@ class Ajustes:
         resumo(self.r_seg, "PIN definido" if p["pin"] else "Sem PIN")
         resumo(self.r_entrada, "Teclado virtual " + ("ligado" if p["teclado_virtual"] else "desligado") +
                " · Português (Brasil)")
-        resumo(self.r_sobre, f"Caixinha · ligada há {self._uptime()}")
+        resumo(self.r_sobre, f"{getattr(self.c, 'nome_caixinha', None) or 'Caixinha'} · ligada há {self._uptime()}")
 
     # ---- Bluetooth: so a conexao (a saida de audio fica em Som)
     def _bluetooth(self):

@@ -59,6 +59,7 @@ import links_ui  # noqa: E402
 import tema  # noqa: E402
 import rapida_ui  # noqa: E402
 import descanso  # noqa: E402
+import borda_mouse  # noqa: E402
 import appinfo_ui  # noqa: E402
 rapida_ui.M = appinfo_ui.M = sys.modules[__name__]
 
@@ -1867,14 +1868,29 @@ class Central(Gtk.Application):
                   "camera_x": lambda: self.pag_apps["cameras"]._volta_relogio(),
                   "sistema_fecha": lambda: self.sistema._fechar(),
                   "sistema_inicio": lambda: self.sistema._alterna_inicio(),
-                  "grupo": self.abre_grupo, "menu_div": lambda: self._menu_divisor(None)}
+                  "grupo": self.abre_grupo, "menu_div": lambda: self._menu_divisor(None),
+                  "aj_cheia": lambda: self.ajustes_flut.expande(),
+                  "aj_estado": lambda: print("AJ-ESTADO rapida", self.rapida.win.get_visible(),
+                      self.rapida.win.get_opacity(), list(self.rapida.painel.get_css_classes()),
+                      "flut", self.ajustes_flut.win.get_visible(), self.ajustes_flut.win.get_opacity(),
+                      list(self.ajustes_flut.painel.get_css_classes()), getattr(self.ajustes_flut, "_sobre", None),
+                      "conteudo_em", type(self.ajustes_conteudo.get_parent()).__name__,
+                      self.ajustes_conteudo.get_parent() is self.ajustes_flut.caixa,
+                      "pilha", self.pilha.get_visible_child_name(),
+                      "larguras rp", self.rapida.painel.get_width(), getattr(self.rapida, "largura", None),
+                      "aj", self.ajustes_flut.painel.get_width(), self.ajustes_flut.painel.get_size_request(),
+                      "conteudo", self.ajustes_conteudo.get_width(), "caixa", self.ajustes_flut.caixa.get_width(),
+                      "alturas", self.rapida.painel.get_height(), self.ajustes_flut.painel.get_height(), flush=True)}
         def roda_teste(_a, v):
             nome, _, arg = v.get_string().partition(":")
             if nome == "escolhe":  # simula o toque no seletor da tela dividida
                 self._outro_escolhido(arg)
             elif nome == "aj":  # "aj:tela" = Ajustes flutuante naquela pagina; "aj:tela:vai" navega dentro
                 pg, _, modo = arg.partition(":")
-                self.ajustes.vai(pg) if modo == "vai" else self.ajustes_flut.abre(pg or "lista")
+                if modo == "vai":
+                    self.ajustes.vai(pg)
+                else:  # "aj:lista:rapida" = como o toque na engrenagem da central de acoes
+                    self.ajustes_flut.abre(pg or "lista", de_rapida=(modo == "rapida"))
             elif nome == "cx":  # Conexoes > detalhe, com o 1o campo em foco (teste do teclado virtual)
                 self.abrir("conexoes")
                 self.conexoes.abre(arg or "ha")
@@ -1938,6 +1954,7 @@ class Central(Gtk.Application):
                     print("pick", w.get_title(), " < ".join(cad), flush=True)
             elif nome == "teclado":
                 self.teclado.toque = time.time()
+                self.teclado.manual = True
                 self.teclado.mostra(True)
             elif nome == "teclado_x":
                 self.teclado.mostra(False)
@@ -2354,6 +2371,7 @@ class Central(Gtk.Application):
             LS.set_exclusive_zone(self.flut, 0)  # fica acima dos apps, sem cobrir a barra
             LS.set_keyboard_mode(self.flut, LS.KeyboardMode.ON_DEMAND)
             LS.set_namespace(self.flut, "painel")
+            borda_mouse.libera(self.flut)
         sobre = Gtk.Overlay()
         fundo = Gtk.Box(hexpand=True, vexpand=True)  # toque fora do painel fecha
         self.liga_fora(fundo, self.fechar_flutuante)
@@ -2475,6 +2493,8 @@ class Central(Gtk.Application):
             LS.set_exclusive_zone(w, 0)
             LS.set_keyboard_mode(w, LS.KeyboardMode.ON_DEMAND)
             LS.set_namespace(w, nome)
+            if nome not in borda_mouse.PROPRIA:
+                borda_mouse.libera(w)  # o mouse do Lan Mouse consegue voltar para o PC
         w.set_visible(False)
         return w
 
@@ -5025,6 +5045,7 @@ class Central(Gtk.Application):
                 LS.set_anchor(self.barra, borda, True)
             LS.auto_exclusive_zone_enable(self.barra)
             LS.set_namespace(self.barra, "barra")
+            borda_mouse.libera(self.barra)  # cobre a faixa do Lan Mouse (camada OVERLAY com app aberto)
         self._barra_auto, self._barra_fora, self._barra_dentro = False, False, False
         # barra que se esconde sozinha: ponteiro em cima segura; saiu ou tocou, conta o tempo de novo
         m = Gtk.EventControllerMotion()
@@ -5838,6 +5859,7 @@ class Central(Gtk.Application):
             LS.set_anchor(w, borda, True)
         LS.set_exclusive_zone(w, 0)
         LS.set_namespace(w, "pegador")
+        borda_mouse.libera(w)  # cobre a faixa do Lan Mouse (camada OVERLAY com app aberto)
         area = Gtk.Box(hexpand=True, vexpand=True)
         area.add_css_class("pegador")
         w.set_child(area)

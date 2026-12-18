@@ -21,6 +21,10 @@ Coisas que custaram tempo para descobrir. Cada item diz o sintoma e o que foi fe
   aqui é o do host.
 - **`systemctl` ou `dbus` no próprio container falham.** A sessão aponta `DBUS_SYSTEM_BUS_ADDRESS` para o
   D-Bus do host, por causa do Bluetooth. Sobrescreva a variável nesses comandos.
+- **O mouse do Lan Mouse não volta para o PC com um painel aberto.** A saída é uma faixa de 1 px na borda, na
+  camada `OVERLAY`; janelas abertas depois, na mesma camada, ficam por cima dela. Toda janela `OVERLAY` que encoste
+  na borda esquerda precisa chamar `borda_mouse.libera(w)`. Teste com um app aberto e na altura da barra.
+- **A interface travou.** Segure 4 dedos na tela por 5 s: o `multimidia-toque-reinicia` reinicia só a interface.
 
 ## Vídeo
 
