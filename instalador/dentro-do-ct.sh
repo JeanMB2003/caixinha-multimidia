@@ -171,7 +171,7 @@ mkdir -p /var/lib/mpd/music /var/lib/mpd/playlists && chown -R som:som /var/lib/
 
 passo "servicos"
 systemctl daemon-reload
-SERV="seatd caixinha-pipewire caixinha-pipewire-pulse caixinha-wireplumber caixinha-som-vigia caixinha-bt mpd multimidia-sessao"
+SERV="seatd caixinha-pipewire caixinha-pipewire-pulse caixinha-wireplumber caixinha-som-vigia caixinha-bt mpd multimidia-sessao multimidia-toque-reinicia"
 tem lanmouse && SERV+=" lan-mouse-caixinha"
 # shellcheck disable=SC2086
 systemctl enable $SERV

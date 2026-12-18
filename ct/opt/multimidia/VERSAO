@@ -1,4 +1,4 @@
-1.2.0
-Integração "Caixinha" para o Home Assistant (HACS): acha a caixinha na rede e configura MQTT, painel Casa e MPD com um código da tela
-Nome da caixinha em Ajustes > Sobre: aparece na central de ações, no Home Assistant, no Bluetooth e no Moonlight
-Cada caixinha tem identidade própria (MQTT e Sunshine); caixinha clonada ganha ID e certificado novos
+1.2.1
+O mouse do Lan Mouse volta para o PC mesmo com a barra, um painel ou o modo descanso abertos
+O teclado na tela não some mais sozinho enquanto você escreve nem trava a barra
+Segurar 4 dedos na tela por 5 segundos reinicia a interface
