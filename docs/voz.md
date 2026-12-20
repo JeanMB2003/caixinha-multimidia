@@ -18,7 +18,7 @@ A caixinha vira um satélite de voz do Home Assistant, usando o
 4. Coloque `kronos.json` e o modelo em `/opt/voz/lva/wakewords/custom/microwakeword/`. O modelo não vem aqui: está em
    [Tater-Wake-Words](https://github.com/TaterTotterson/Tater-Wake-Words).
 5. `systemctl enable --now voz-assistente voz-ponte voz-tela`
-6. Em **Ajustes > Conexões > ia-local**, aponte o Whisper. A segunda checagem de "Kronos" usa ele.
+6. Em **Ajustes > Conexões > ia-local**, aponte o Whisper. A segunda checagem de "Kronos" e de "Hey Quíron" usa ele.
 
 ## Arquivos com segredo (nunca vão para o repositório)
 - `/etc/multimidia/filtro-voz.chave`: chave do cadastro de pessoas.

@@ -11,8 +11,10 @@ A caixinha mostra o resumo de cada versão em **Ajustes > Sistema > Atualizaçõ
   - Cores do tema da caixinha (papel de parede, cor escolhida e modo noturno).
 - **Ponte da voz** (`ponte.py`): pausa a música e abaixa os outros sons durante a conversa, e devolve tudo depois.
 - **Cancelamento de eco** (`eco.py`): dá para chamar e interromper enquanto ele fala.
-- **Segunda checagem da palavra** (`confirma.py`): o Whisper confirma antes de acordar com "Kronos". Outras palavras
-  acordam direto.
+- **Segunda checagem da palavra** (`confirma.py`): o Whisper confirma antes de acordar com "Kronos" ou
+  "Hey Quíron". Outras palavras acordam direto.
+- **"Hey Quíron" como segunda palavra** (`hey_quiron.json`): modelo treinado em casa, com corte de 0,97. O arquivo do
+  modelo não vai no repositório.
 - **Encerrar por voz** (`encerra.py`): "parar", "stop" e "tchau" acabam a conversa sem resposta.
 - **Ajustes > Microfone:** microfone traseiro ou frontal, nível ao vivo, volume, sensibilidade, ganho automático,
   redução de ruído e teste que grava 5 segundos e toca de volta.

@@ -1,6 +1,7 @@
 """Segunda checagem da palavra de ativacao, antes de acordar.
 
 Os ultimos 2,5 s vao para o detector do 107 (rapido); se ele nao reconhecer, o Whisper diz se foi mesmo "Kronos".
+O "Hey Quiron" vai direto para o Whisper; se ele nao entender nada, vale a nota do modelo, que e alta de corte.
 Se os dois estiverem fora do ar, vale so a primeira deteccao. O audio nao e gravado em lugar nenhum.
 """
 import collections, json, logging, os, re, socket, threading, time, unicodedata
@@ -10,6 +11,8 @@ SERVIDOR = os.environ.get("VOZ_CONFIRMA", "192.168.3.107")
 FORMATO = {"rate": 16000, "width": 2, "channels": 1}
 JANELA = int(2.5 * 32000)
 PALAVRA = re.compile(r"\b[ck]r[ao]n(os?|us|oz)\b")
+QUIRON = re.compile(r"\b(h?e[iy]|rei|e ai)[\s,.!]*(k[iey]+[rdtl]|qui+r[ou])|\b(he|re)[iy]?k[iy]+r[ou]")
+NAO_ENTENDEU = re.compile(r"^\W*$|comandos de voz da caixinha|despausar musica")   # sem fala clara, o Whisper repete a frase de dica
 
 
 def _onde(chave, porta):
@@ -24,9 +27,17 @@ def _onde(chave, porta):
     return SERVIDOR, porta
 
 
+def _limpa(texto):
+    return "".join(c for c in unicodedata.normalize("NFD", texto.lower()) if unicodedata.category(c) != "Mn")
+
+
 def e_kronos(texto):
-    t = "".join(c for c in unicodedata.normalize("NFD", texto.lower()) if unicodedata.category(c) != "Mn")
-    return bool(PALAVRA.search(t))
+    return bool(PALAVRA.search(_limpa(texto)))
+
+
+def e_quiron(texto):
+    t = _limpa(texto)
+    return bool(QUIRON.search(t) or NAO_ENTENDEU.search(t))
 
 
 def _pergunta(porta, inicio, dados, pcm, prazo):
@@ -65,22 +76,23 @@ class Confirma:
             return
         self.espera, self.depois, self.veredito = (palavra, deteccao), [], None
         nome = getattr(deteccao, "wake_word_id", "Kronos")
-        if "kronos" not in nome.lower():    # a segunda checagem so conhece "Kronos": as outras palavras acordam direto
+        nome = "quiron" if "quiron" in _limpa(nome) else nome
+        if nome != "quiron" and "kronos" not in nome.lower():    # a segunda checagem so conhece essas duas: as outras acordam direto
             log.info("ativacao sem segunda checagem (%s, nota %.2f)", nome, getattr(deteccao, "score", 0) or 0)
             self.veredito = True
             return
-        threading.Thread(target=self._confere, args=(b"".join(self.som), getattr(deteccao, "score", 0)), daemon=True).start()
+        threading.Thread(target=self._confere, args=(b"".join(self.som), getattr(deteccao, "score", 0), nome == "quiron"), daemon=True).start()
 
-    def _confere(self, pcm, nota):
+    def _confere(self, pcm, nota, quiron=False):
         t, ok, quem = time.time(), None, "ninguem respondeu"
         try:
-            if _pergunta(10400, "detect", {"names": ["kronos"]}, bytes(32000) + pcm + bytes(8000), 1)[0] == "detection":
+            if not quiron and _pergunta(10400, "detect", {"names": ["kronos"]}, bytes(32000) + pcm + bytes(8000), 1)[0] == "detection":
                 ok, quem = True, "detector"
         except (OSError, ValueError) as e:
             log.warning("detector: %s", e)
         if ok is None:
             try:
-                ok = e_kronos(_pergunta(10300, "transcribe", {"language": "pt"}, pcm, 3)[1].get("text", "")); quem = "whisper"
+                ok = (e_quiron if quiron else e_kronos)(_pergunta(10300, "transcribe", {"language": "pt"}, pcm, 3)[1].get("text", "")); quem = "whisper"
             except (OSError, ValueError) as e:
                 log.warning("whisper: %s", e)
         ok = True if ok is None else ok
