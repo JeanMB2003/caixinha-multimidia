@@ -1,5 +1,3 @@
-1.3.0
-Assistente de voz Kronos na telinha: painel que sobe ao chamar, com o texto acompanhando a fala, botão X e as cores do tema
-Ajustes > Microfone e Ajustes > Voz: entrada, sensibilidade, ganho, ruído, palavra de ativação, voz da resposta, pessoas e teste do microfone
-Conexões ganhou o grupo ia-local: Whisper, filtro de voz, palavra de ativação, Ollama, SearXNG e IA local
-O modo descanso não abre mais no meio de uma conversa, e a barra de tarefas não fica por cima dele
+1.4.0
+Telinha (ESP32 com tela de toque) com o visual da caixinha: mesmo papel de parede e mesmas cores, que trocam junto
+Na telinha: conversa com o Kronos ao vivo, painel Casa, foto da câmera quando alguém chega e página de Ajustes

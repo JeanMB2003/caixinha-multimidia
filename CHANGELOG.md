@@ -2,6 +2,23 @@
 
 A caixinha mostra o resumo de cada versão em **Ajustes > Sistema > Atualizações** (arquivo `ct/opt/multimidia/VERSAO`).
 
+## 1.4.0 (20/12/2026)
+
+### Novo
+- **Telinha** (`telinha/`): programa do ESP32-2432S028R, o controle de mesa que fala com a caixinha por MQTT. Ver
+  [telinha/README.md](telinha/README.md).
+  - Papel de parede e cores iguais aos da caixinha, ou escolhidos só para ela.
+  - Início com relógio e música, descanso, painel Casa, busca e volume.
+  - Conversa com o Kronos: ouvindo, pensando e a resposta acompanhando a fala.
+  - Foto da câmera a cada 2 segundos quando o Frigate detecta alguém (dá para desligar).
+  - Ajustes: som, saídas, Bluetooth, voz, papel e cores, e a própria telinha.
+- **Lado da caixinha** (`telinha.py` e `telinha_tema.py`, dentro do serviço `caixinha-bt`): prepara as imagens em 256
+  cores e manda tema, voz, câmera e ajustes em `caixinha/<node>/telinha/`.
+- A faixa publicada no MQTT agora tem posição e duração.
+
+### Corrigido
+- A telinha ligava no primeiro ponto de Wi-Fi que achava, mesmo fraco. Agora procura todos e usa o mais forte.
+
 ## 1.3.0 (20/12/2026)
 
 ### Novo

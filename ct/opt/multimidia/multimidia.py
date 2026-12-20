@@ -3254,6 +3254,7 @@ class Central(Gtk.Application):
     def alerta_camera(self, cam, texto, ic="visibility"):
         """Deteccao do Frigate. Com um app em tela cheia (Ajustes > Notificacoes > Mostrar a camera por cima do app):
         cartao centrado acima da barra com a camera ao vivo e o aviso embaixo. Senao, so o aviso (pilula)."""
+        api_cmd("camera_aviso", {"cam": cam, "texto": texto, "icone": ic})  # telinha (ESP32)
         try:
             import ajustes_ui
             pip = ajustes_ui.prefs().get("notif_pip", True)
@@ -5736,7 +5737,8 @@ class Central(Gtk.Application):
     def _tique_tempo(self):
         """A cada segundo: a barra de tempo dos players anda (a posicao nao tem aviso no MPRIS)."""
         if self.cartoes:
-            self.mpris.posicao(lambda pos, dur, pode: [c.tempo_atual(pos, dur, pode) for c in self.cartoes])
+            self.mpris.posicao(lambda pos, dur, pode: (self._confere_posicao(pos, dur),
+                                                       [c.tempo_atual(pos, dur, pode) for c in self.cartoes]))
         return True
 
     def _ident_tocando(self):
@@ -6248,10 +6250,24 @@ class Central(Gtk.Application):
         t = {"player": atual.get("nome", ""), "estado": atual.get("estado", "Stopped") if atual else "Stopped",
              "titulo": atual.get("titulo", ""), "artista": atual.get("artista", "")}
         if self._mudou("tocando", t):
-            api_cmd("tocando", t)
+            self._manda_tocando(t)
         url = atual.get("capa", "")
         if self._mudou("capa_enviada", url):
             threading.Thread(target=self._envia_capa, args=(url,), daemon=True).start()
+
+    def _manda_tocando(self, t):
+        """Faixa + posicao (a telinha conta o tempo sozinha a partir daqui)."""
+        def vai(pos=0, dur=0, _pode=False):
+            self._pos_enviada = (time.time(), pos, t)
+            api_cmd("tocando", {**t, "pos": pos, "dur": dur})
+        vai() if t["estado"] == "Stopped" else self.mpris.posicao(vai)
+
+    def _confere_posicao(self, pos, dur):
+        """Alguem arrastou a barra da musica: avisa a telinha (so quando o tempo nao bate)."""
+        em, antes, t = getattr(self, "_pos_enviada", (0, 0, None))
+        if t and abs(pos - antes - ((time.time() - em) if t["estado"] == "Playing" else 0)) > 3:
+            self._pos_enviada = (time.time(), pos, t)
+            api_cmd("tocando", {**t, "pos": pos, "dur": dur})
 
     def _envia_capa(self, url):
         import base64

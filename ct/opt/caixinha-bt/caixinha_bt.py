@@ -36,6 +36,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import paho.mqtt.client as mqtt
 
+import telinha
+
 # ---------------------------------------------------------------- configuracao
 def load_env(path):
     env = {}
@@ -754,7 +756,9 @@ def faixa_json():
     with lock:
         t = dict(state["tocando"] or {})
     return {"player": t.get("player", ""), "estado": t.get("estado", "Stopped"),
-            "titulo": t.get("titulo", ""), "artista": t.get("artista", ""), "tem_capa": bool(capa["jpeg"])}
+            "titulo": t.get("titulo", ""), "artista": t.get("artista", ""), "tem_capa": bool(capa["jpeg"]),
+            "pos": round(t.get("pos", 0) + (time.time() - t["em"] if t.get("em") and t.get("estado") == "Playing" else 0)),
+            "dur": round(t.get("dur", 0))}
 
 
 def publish_faixa():
@@ -1116,6 +1120,7 @@ def comando(nome, valor=""):
         v = valor if isinstance(valor, dict) else {}
         with lock:
             state["tocando"] = {k: str(v.get(k) or "")[:300] for k in ("player", "estado", "titulo", "artista")}
+            state["tocando"].update({k: round(float(v.get(k) or 0), 1) for k in ("pos", "dur")}, em=time.time())
         publish_faixa()
         return
     if nome == "capa":  # da central: {"url": artUrl, "jpeg": base64 ("" = sem capa)}
@@ -1131,6 +1136,10 @@ def comando(nome, valor=""):
             capa.update(jpeg=jpeg, url=v.get("url"))
             publish_capa()
             publish_faixa()
+        return
+    if nome == "camera_aviso":  # da central: deteccao do Frigate, para a telinha
+        v = valor if isinstance(valor, dict) else {}
+        telinha_.aviso_camera(str(v.get("cam") or ""), str(v.get("texto") or "")[:60], str(v.get("icone") or ""))
         return
     print(f"[comando] {nome} = {valor}", flush=True)
     if nome == "renomear":
@@ -1230,12 +1239,15 @@ def on_connect(c, _u, _f, rc, _p=None):
     for t in list(TOPICOS) + ["tocar/set", "pin/aceitar", "pin/recusar", "moonlight_pin/set"]:
         c.subscribe(f"{BASE}/{t}")
     _last_disc["v"] = None
+    telinha_.conectou()
     in_thread(refresh_all)
     in_thread(publish_capa)
 
 
 client.on_connect = on_connect
 client.on_message = on_message
+telinha_ = telinha.Telinha(client, BASE)
+telinha_.inicia()
 
 
 # ---------------------------------------------------------------- API local (tela)
