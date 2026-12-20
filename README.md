@@ -73,6 +73,7 @@ Para instalar sem perguntas, passe as respostas em variáveis (lista no topo de 
 | [docs/container.md](docs/container.md) | Criar o container, instalar os pacotes, copiar a interface e os serviços |
 | [docs/funcionalidades.md](docs/funcionalidades.md) | Tudo o que já funciona, tela por tela |
 | [docs/voz.md](docs/voz.md) | Assistente de voz na telinha (opcional) |
+| [telinha/README.md](telinha/README.md) | Controle de mesa com ESP32 e tela de toque (opcional) |
 | [CHANGELOG.md](CHANGELOG.md) | O que mudou em cada versão |
 | [docs/extensao-chrome.md](docs/extensao-chrome.md) | Extensão "Tocar na Caixinha": manda o YouTube do PC para a caixinha |
 | [docs/problemas-conhecidos.md](docs/problemas-conhecidos.md) | Armadilhas encontradas e como foram resolvidas |
