@@ -69,6 +69,11 @@ ou com o mouse do PC pelo Lan Mouse.
   como Chromium.
 - **Sistema:** informações, versão, rede e reiniciar a interface.
 
+## Voz (opcional)
+- Painel do Kronos: sobe ao chamar, mostra o que entendeu e acompanha a resposta palavra por palavra. O **X** cala.
+- Ajustes > **Microfone** e Ajustes > **Voz**: entrada, sensibilidade, palavra de ativação, voz da resposta e pessoas.
+- Como montar: [voz.md](voz.md).
+
 ## Modo descanso
 - Entra depois de um tempo sem toque, mouse ou música. Mexer no mouse do PC pelo Lan Mouse também conta como uso.
 - Relógio grande com **anti-burn-in**, que move o relógio devagar.

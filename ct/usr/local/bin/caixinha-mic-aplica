@@ -1,0 +1,16 @@
+#!/usr/bin/python3
+"""Aplica a entrada e a sensibilidade do microfone escolhidas em Ajustes > Microfone (o host nao guarda o mixer).
+Chamado pela central e toda vez que o som sobe. Sem escolha salva: entrada traseira e +10 dB, como sempre."""
+import json
+import subprocess
+try:
+    d = json.load(open("/var/lib/multimidia/voz.json"))
+except (OSError, ValueError):
+    d = {}
+fonte = {"frontal": "Front Mic"}.get(d.get("fonte"), "Rear Mic")
+try:
+    boost = max(0, min(3, int(d.get("boost", 1))))
+except (TypeError, ValueError):
+    boost = 1
+for c in (["Input Source,0", fonte], [fonte + " Boost", str(boost)], ["Capture,0", "39", "cap"]):
+    subprocess.run(["/bin/amixer", "-c", "3", "-q", "sset", *c], check=True)

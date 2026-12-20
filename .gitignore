@@ -6,6 +6,8 @@ ct/etc/caixinha/mqtt.env
 ct/home/som/.config/lan-mouse/config.toml
 *.pem
 ponte.chave
+*.chave
+ct/etc/multimidia/ha-admin.env
 # estado da caixinha
 ct/var/
 __pycache__/

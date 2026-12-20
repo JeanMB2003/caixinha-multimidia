@@ -241,7 +241,13 @@ class Descanso:
             return True
         self._kc_anim = GLib.timeout_add(16, passo)
 
+    def _kronos(self):
+        """O painel do Kronos esta aberto (ouvindo, pensando ou respondendo)?"""
+        return bool(getattr(self.c, "_kronos_alt", 0))
+
     def _vigia_escuro(self):
+        if self._kronos():
+            self.entrou = time.time()  # conversando no descanso: nao escurece no meio
         self._brilho_noite()
         if self.visivel() and self.escuro < 0.5 and not self._esc_anim and prefs()["escurecer"] \
                 and time.time() - self.entrou >= prefs()["escuro_min"] * 60:
@@ -301,6 +307,7 @@ class Descanso:
             print("descanso: sombra", e, flush=True)
         self.win.set_opacity(0)
         self.win.present()
+        self.c._barra_camada()  # a doca fica atras do descanso
         self._anima(1.0, 0.6)
 
     def fecha(self):
@@ -309,7 +316,7 @@ class Descanso:
         self.saindo = True
         self.ultimo_ocupado = time.time()
         GLib.idle_add(lambda: (self._brilho_noite(), False)[1])  # saindo: brilho de antes
-        self._anima(0.0, 0.45, lambda: (self.win.set_visible(False), setattr(self, "saindo", False)))
+        self._anima(0.0, 0.45, lambda: (self.win.set_visible(False), setattr(self, "saindo", False), self.c._barra_camada()))
 
     def _anima(self, alvo, dur, fim=None):
         if self.anim:
@@ -337,7 +344,7 @@ class Descanso:
             agora = time.time()
             tocando = any(v.get("estado") == "Playing" for v in self.c.mpris.players.values())
             toque = getattr(self.c, "_ultimo_toque", 0)
-            if tocando or self.visivel():
+            if tocando or self.visivel() or self._kronos():  # conversando: os minutos contam do fim da conversa
                 self.ultimo_ocupado = agora
             self.ultimo_ocupado = max(self.ultimo_ocupado, toque)
             p = prefs()

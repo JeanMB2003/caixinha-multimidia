@@ -1,4 +1,5 @@
-1.2.1
-O mouse do Lan Mouse volta para o PC mesmo com a barra, um painel ou o modo descanso abertos
-O teclado na tela não some mais sozinho enquanto você escreve nem trava a barra
-Segurar 4 dedos na tela por 5 segundos reinicia a interface
+1.3.0
+Assistente de voz Kronos na telinha: painel que sobe ao chamar, com o texto acompanhando a fala, botão X e as cores do tema
+Ajustes > Microfone e Ajustes > Voz: entrada, sensibilidade, ganho, ruído, palavra de ativação, voz da resposta, pessoas e teste do microfone
+Conexões ganhou o grupo ia-local: Whisper, filtro de voz, palavra de ativação, Ollama, SearXNG e IA local
+O modo descanso não abre mais no meio de uma conversa, e a barra de tarefas não fica por cima dele

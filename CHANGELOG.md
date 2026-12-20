@@ -1,0 +1,41 @@
+# Mudanças
+
+A caixinha mostra o resumo de cada versão em **Ajustes > Sistema > Atualizações** (arquivo `ct/opt/multimidia/VERSAO`).
+
+## 1.3.0 (20/12/2026)
+
+### Novo
+- **Painel do Kronos** na telinha (`ct/opt/voz/barra.py`): sobe ao chamar e mostra ouvindo, pensando e respondendo.
+  - Texto da resposta rolando junto com a voz, palavra por palavra.
+  - Botão **X** para calar ou cancelar, com toque só no botão: o resto da tela continua livre.
+  - Cores do tema da caixinha (papel de parede, cor escolhida e modo noturno).
+- **Ponte da voz** (`ponte.py`): pausa a música e abaixa os outros sons durante a conversa, e devolve tudo depois.
+- **Cancelamento de eco** (`eco.py`): dá para chamar e interromper enquanto ele fala.
+- **Segunda checagem da palavra** (`confirma.py`): o Whisper confirma antes de acordar com "Kronos". Outras palavras
+  acordam direto.
+- **Encerrar por voz** (`encerra.py`): "parar", "stop" e "tchau" acabam a conversa sem resposta.
+- **Ajustes > Microfone:** microfone traseiro ou frontal, nível ao vivo, volume, sensibilidade, ganho automático,
+  redução de ruído e teste que grava 5 segundos e toca de volta.
+- **Ajustes > Voz:** chamar pelo nome, palavra e exigência, segunda palavra, voz da resposta, quando parar de ouvir,
+  som enquanto pensa e cadastro de pessoas em 30 frases.
+- **Conexões > ia-local:** Whisper, filtro de voz, cadastro, palavra de ativação, Ollama, filtro do Ollama, SearXNG e
+  IA local, com endereço editável e bolinha de estado.
+- `caixinha-mic-aplica`: refaz a entrada e a sensibilidade do microfone toda vez que o som sobe.
+
+### Corrigido
+- O texto corria na frente da voz na segunda resposta de uma conversa: era medido pelo áudio da resposta anterior.
+- O modo descanso abria no meio da conversa. Agora o Kronos aberto conta como uso, e os minutos contam do fim dela.
+- A barra de tarefas piscava por cima do Kronos e ficava por cima do modo descanso depois de uma chamada.
+- O alerta de câmera e os avisos sobem quando o Kronos está aberto, em vez de ficarem escondidos.
+- Nos Ajustes, a linha divisória cortava a opção entre o título e os botões. Agora separa uma opção da outra.
+
+### Observações
+- A voz é **opcional** e não é ligada pelo instalador nem pela atualização automática: veja [docs/voz.md](docs/voz.md).
+
+## 1.2.1 (18/12/2026)
+- O mouse do Lan Mouse volta para o PC mesmo com a barra, um painel ou o modo descanso abertos.
+- O teclado na tela não some mais sozinho enquanto você escreve nem trava a barra.
+- Segurar 4 dedos na tela por 5 segundos reinicia a interface.
+
+## 1.2.0 (12/12/2026)
+- Integração "Caixinha" para o Home Assistant, nome da caixinha e identidade própria de cada uma.

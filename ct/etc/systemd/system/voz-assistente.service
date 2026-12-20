@@ -1,0 +1,19 @@
+[Unit]
+Description=Assistente de voz da caixinha (linux-voice-assistant)
+After=network-online.target caixinha-pipewire-pulse.service caixinha-wireplumber.service
+Wants=network-online.target
+
+[Service]
+User=som
+EnvironmentFile=/etc/caixinha/ambiente
+Environment=VOZ_ECO_REF=caixinha_local.monitor VOZ_GANHO_DB=12
+WorkingDirectory=/opt/voz/lva
+StateDirectory=voz
+ExecStart=/opt/voz/lva/.venv/bin/python -m linux_voice_assistant --name "Caixinha Voz" --audio-input-device caixinha_mic --wake-model kronos --preferences-file /var/lib/voz/preferences.json --enable-sendspin-bridge 0 --listen-during-wake-sound
+Restart=always
+RestartSec=5
+MemoryMax=600M
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

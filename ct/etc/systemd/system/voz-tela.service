@@ -1,0 +1,17 @@
+[Unit]
+Description=Barra da voz na telinha
+After=multimidia-sessao.service voz-ponte.service
+PartOf=multimidia-sessao.service
+
+[Service]
+User=som
+EnvironmentFile=/etc/caixinha/ambiente
+Environment=GDK_BACKEND=wayland GSK_RENDERER=cairo LANG=pt_BR.UTF-8 NO_AT_BRIDGE=1
+Environment=LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libgtk4-layer-shell.so.0
+ExecStart=/bin/sh -c 'for s in /run/som/wayland-*; do [ -S "$s" ] && export WAYLAND_DISPLAY="$s"; done; exec /usr/bin/python3 /opt/voz/barra.py'
+Restart=always
+RestartSec=3
+MemoryMax=250M
+
+[Install]
+WantedBy=multi-user.target multimidia-sessao.service
