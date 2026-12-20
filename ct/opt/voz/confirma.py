@@ -1,7 +1,8 @@
 """Segunda checagem da palavra de ativacao, antes de acordar.
 
 Os ultimos 2,5 s vao para o detector do 107 (rapido); se ele nao reconhecer, o Whisper diz se foi mesmo "Kronos".
-O "Hey Quiron" vai direto para o Whisper; se ele nao entender nada, vale a nota do modelo, que e alta de corte.
+O "Hey Quiron" vai direto para o Whisper; se ele nao entender nada ou nao responder, so vale um sinal forte do modelo.
+No meio da resposta a conferencia tambem vale: sem ela, a propria voz da caixinha soava como a palavra e se interrompia.
 Se os dois estiverem fora do ar, vale so a primeira deteccao. O audio nao e gravado em lugar nenhum.
 """
 import collections, json, logging, os, re, socket, threading, time, unicodedata
@@ -37,7 +38,7 @@ def e_kronos(texto):
 
 def e_quiron(texto):
     t = _limpa(texto)
-    return bool(QUIRON.search(t) or NAO_ENTENDEU.search(t))
+    return True if QUIRON.search(t) else None if NAO_ENTENDEU.search(t) else False     # None: em duvida
 
 
 def _pergunta(porta, inicio, dados, pcm, prazo):
@@ -62,6 +63,7 @@ class Confirma:
         self.som, self.tam = collections.deque(), 0
         self.espera = None      # (palavra, deteccao) em conferencia
         self.depois, self.veredito = [], None
+        self.notas, self.desde, self.dado, self.falando = [], 0.0, 0.0, False
 
     def ouve(self, limpo, a, b):
         """Guarda os ultimos segundos e, durante a conferencia, o que a pessoa continuou falando."""
@@ -70,16 +72,22 @@ class Confirma:
             self.tam -= len(self.som.popleft())
         if self.espera:
             self.depois.append((a, b))
+            if time.monotonic() - self.desde > 8 or (self.veredito is not None and time.monotonic() - self.dado > 1):
+                self.espera, self.depois, self.veredito = None, [], None      # passou da hora: nao acorda atrasado
 
-    def pede(self, palavra, deteccao):
+    def pede(self, palavra, deteccao, falando=False):
+        nota = getattr(deteccao, "score", 0) or 0
         if self.espera:
+            if self.espera[0] is palavra:
+                self.notas.append(nota)
             return
+        self.notas, self.desde, self.falando = [nota], time.monotonic(), falando
         self.espera, self.depois, self.veredito = (palavra, deteccao), [], None
         nome = getattr(deteccao, "wake_word_id", "Kronos")
         nome = "quiron" if "quiron" in _limpa(nome) else nome
         if nome != "quiron" and "kronos" not in nome.lower():    # a segunda checagem so conhece essas duas: as outras acordam direto
             log.info("ativacao sem segunda checagem (%s, nota %.2f)", nome, getattr(deteccao, "score", 0) or 0)
-            self.veredito = True
+            self.veredito, self.dado = True, time.monotonic()
             return
         threading.Thread(target=self._confere, args=(b"".join(self.som), getattr(deteccao, "score", 0), nome == "quiron"), daemon=True).start()
 
@@ -95,9 +103,13 @@ class Confirma:
                 ok = (e_quiron if quiron else e_kronos)(_pergunta(10300, "transcribe", {"language": "pt"}, pcm, 3)[1].get("text", "")); quem = "whisper"
             except (OSError, ValueError) as e:
                 log.warning("whisper: %s", e)
+        if ok is None and (quiron or self.falando):
+            time.sleep(max(0, t + .7 - time.time()))       # espera o resto da palavra passar pelo modelo
+            ok = len(self.notas) >= 3 and max(self.notas) >= (.995 if quiron else .85); quem += ", em duvida"
         ok = True if ok is None else ok
-        log.info("ativacao %s (%s, nota %.2f, %.2f s)", "confirmada" if ok else "descartada", quem, nota or 0, time.time() - t)
-        self.veredito = ok
+        log.info("ativacao %s%s (%s, nota %.2f, maior %.3f em %d, %.2f s)", "confirmada" if ok else "descartada",
+                 " durante a fala" if self.falando else "", quem, nota or 0, max(self.notas), len(self.notas), time.time() - t)
+        self.dado, self.veredito = time.monotonic(), ok
 
     def resolve(self, pipeline):
         """Chamado a cada bloco de audio: acorda se a palavra foi confirmada e entrega o que foi dito no meio-tempo."""
@@ -105,7 +117,11 @@ class Confirma:
             return
         (palavra, deteccao), ok, resto = self.espera, self.veredito, self.depois
         self.espera, self.depois, self.veredito = None, [], None
-        if ok and not pipeline.active:
+        if ok and pipeline.falando:
+            pipeline.interrompe()
+        elif pipeline.active:
+            ok = False
+        if ok:
             pipeline.wakeup(palavra, deteccao)
             for a, b in resto:
                 pipeline.handle_audio(a, b)

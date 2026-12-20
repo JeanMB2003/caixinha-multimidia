@@ -43,9 +43,7 @@ troca("__main__.py", [
      "                                detections, last_active = process_wake_words(state, wake_words, micro_inputs, oww_inputs, last_active, now)\n"
      "                        finally:\n                            state.wake_word_1_threshold = cheio"),
     ("                            satellite.pipeline.wakeup(wake_word, detection)",
-     "                            if falando:\n                                satellite.pipeline.interrompe()\n"
-     "                                satellite.pipeline.wakeup(wake_word, detection)\n"
-     "                            else:\n                                confirma.pede(wake_word, detection)     # caixinha: so acorda depois da segunda checagem\n"
+     "                            confirma.pede(wake_word, detection, falando)     # caixinha: so acorda (ou se interrompe) depois da segunda checagem\n"
      "                        confirma.resolve(satellite.pipeline)"),
 ])
 troca("pipeline/standard.py", [

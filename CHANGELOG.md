@@ -26,6 +26,9 @@ A caixinha mostra o resumo de cada versão em **Ajustes > Sistema > Atualizaçõ
 
 ### Corrigido
 - O texto corria na frente da voz na segunda resposta de uma conversa: era medido pelo áudio da resposta anterior.
+- A resposta se interrompia sozinha e voltava a ouvir: a própria voz da caixinha soava como "Kronos". Agora a
+  interrupção também passa pela segunda checagem.
+- "Hey Quíron" acordava à toa quando o Whisper não ouvia fala ou demorava. Na dúvida, agora exige um sinal forte.
 - O modo descanso abria no meio da conversa. Agora o Kronos aberto conta como uso, e os minutos contam do fim dela.
 - A barra de tarefas piscava por cima do Kronos e ficava por cima do modo descanso depois de uma chamada.
 - O alerta de câmera e os avisos sobem quando o Kronos está aberto, em vez de ficarem escondidos.
