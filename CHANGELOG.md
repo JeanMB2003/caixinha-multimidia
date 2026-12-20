@@ -15,6 +15,8 @@ A caixinha mostra o resumo de cada versão em **Ajustes > Sistema > Atualizaçõ
   "Hey Quíron". Outras palavras acordam direto.
 - **"Hey Quíron" como segunda palavra** (`hey_quiron.json`): modelo treinado em casa, com corte de 0,97. O arquivo do
   modelo não vai no repositório.
+- **Guardar ativações** (opcional, desligado por padrão): com `VOZ_GUARDA_DIAS=3` no `voz-assistente`, os trechos de
+  "Hey Quíron" que acordaram ou foram barrados ficam só na caixinha, em `/var/lib/voz/ativacoes`, para melhorar o modelo.
 - **Encerrar por voz** (`encerra.py`): "parar", "stop" e "tchau" acabam a conversa sem resposta.
 - **Ajustes > Microfone:** microfone traseiro ou frontal, nível ao vivo, volume, sensibilidade, ganho automático,
   redução de ruído e teste que grava 5 segundos e toca de volta.

@@ -3,14 +3,16 @@
 Os ultimos 2,5 s vao para o detector do 107 (rapido); se ele nao reconhecer, o Whisper diz se foi mesmo "Kronos".
 O "Hey Quiron" vai direto para o Whisper; se ele nao entender nada ou nao responder, so vale um sinal forte do modelo.
 No meio da resposta a conferencia tambem vale: sem ela, a propria voz da caixinha soava como a palavra e se interrompia.
-Se os dois estiverem fora do ar, vale so a primeira deteccao. O audio nao e gravado em lugar nenhum.
+Se os dois estiverem fora do ar, vale so a primeira deteccao. O audio nao e gravado, a nao ser que VOZ_GUARDA_DIAS=<dias>
+peca para guardar as ativacoes do "Hey Quiron" (em GUARDA, apagadas sozinhas), para melhorar o modelo depois.
 """
-import collections, json, logging, os, re, socket, threading, time, unicodedata
+import collections, json, logging, os, re, socket, threading, time, unicodedata, wave
 
 log = logging.getLogger("confirma")
 SERVIDOR = os.environ.get("VOZ_CONFIRMA", "192.168.3.107")
 FORMATO = {"rate": 16000, "width": 2, "channels": 1}
 JANELA = int(2.5 * 32000)
+GUARDA, GUARDA_DIAS = "/var/lib/voz/ativacoes", float(os.environ.get("VOZ_GUARDA_DIAS", "0"))
 PALAVRA = re.compile(r"\b[ck]r[ao]n(os?|us|oz)\b")
 QUIRON = re.compile(r"\b(h?e[iy]|rei|e ai)[\s,.!]*(k[iey]+[rdtl]|qui+r[ou])|\b(he|re)[iy]?k[iy]+r[ou]")
 NAO_ENTENDEU = re.compile(r"^\W*$|comandos de voz da caixinha|despausar musica")   # sem fala clara, o Whisper repete a frase de dica
@@ -58,10 +60,28 @@ def _pergunta(porta, inicio, dados, pcm, prazo):
                 return h["type"], d
 
 
+def _guarda(pcm, dados):
+    """Salva o trecho da ativacao com a nota e a decisao, e apaga o que passou do prazo. Nunca atrapalha a conversa."""
+    try:
+        os.makedirs(GUARDA, 0o700, exist_ok=True)
+        velho = time.time() - GUARDA_DIAS * 86400
+        for a in os.scandir(GUARDA):
+            if a.stat().st_mtime < velho:
+                os.unlink(a.path)
+        nome = os.path.join(GUARDA, time.strftime("%Y%m%d-%H%M%S-") + ("acordou" if dados["acordou"] else "barrada"))
+        with wave.open(nome + ".wav", "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(pcm)
+        with open(nome + ".json", "w", encoding="utf8") as f:
+            json.dump(dados, f, ensure_ascii=False)
+    except OSError as e:
+        log.warning("nao guardou a ativacao: %s", e)
+
+
 class Confirma:
     def __init__(self):
         self.som, self.tam = collections.deque(), 0
         self.espera = None      # (palavra, deteccao) em conferencia
+        self.rabo = []          # o que veio logo depois da deteccao, para guardar a palavra inteira
         self.depois, self.veredito = [], None
         self.notas, self.desde, self.dado, self.falando = [], 0.0, 0.0, False
 
@@ -71,7 +91,7 @@ class Confirma:
         while self.tam - len(self.som[0]) >= JANELA:
             self.tam -= len(self.som.popleft())
         if self.espera:
-            self.depois.append((a, b))
+            self.depois.append((a, b)); self.rabo.append(limpo)
             if time.monotonic() - self.desde > 8 or (self.veredito is not None and time.monotonic() - self.dado > 1):
                 self.espera, self.depois, self.veredito = None, [], None      # passou da hora: nao acorda atrasado
 
@@ -81,7 +101,7 @@ class Confirma:
             if self.espera[0] is palavra:
                 self.notas.append(nota)
             return
-        self.notas, self.desde, self.falando = [nota], time.monotonic(), falando
+        self.notas, self.desde, self.falando, self.rabo = [nota], time.monotonic(), falando, []
         self.espera, self.depois, self.veredito = (palavra, deteccao), [], None
         nome = getattr(deteccao, "wake_word_id", "Kronos")
         nome = "quiron" if "quiron" in _limpa(nome) else nome
@@ -92,7 +112,7 @@ class Confirma:
         threading.Thread(target=self._confere, args=(b"".join(self.som), getattr(deteccao, "score", 0), nome == "quiron"), daemon=True).start()
 
     def _confere(self, pcm, nota, quiron=False):
-        t, ok, quem = time.time(), None, "ninguem respondeu"
+        t, ok, quem, texto, rabo = time.time(), None, "ninguem respondeu", None, self.rabo
         try:
             if not quiron and _pergunta(10400, "detect", {"names": ["kronos"]}, bytes(32000) + pcm + bytes(8000), 1)[0] == "detection":
                 ok, quem = True, "detector"
@@ -100,7 +120,8 @@ class Confirma:
             log.warning("detector: %s", e)
         if ok is None:
             try:
-                ok = (e_quiron if quiron else e_kronos)(_pergunta(10300, "transcribe", {"language": "pt"}, pcm, 3)[1].get("text", "")); quem = "whisper"
+                texto = _pergunta(10300, "transcribe", {"language": "pt"}, pcm, 3)[1].get("text", "")
+                ok, quem = (e_quiron if quiron else e_kronos)(texto), "whisper"
             except (OSError, ValueError) as e:
                 log.warning("whisper: %s", e)
         if ok is None and (quiron or self.falando):
@@ -109,7 +130,11 @@ class Confirma:
         ok = True if ok is None else ok
         log.info("ativacao %s%s (%s, nota %.2f, maior %.3f em %d, %.2f s)", "confirmada" if ok else "descartada",
                  " durante a fala" if self.falando else "", quem, nota or 0, max(self.notas), len(self.notas), time.time() - t)
+        notas, falando = list(self.notas), self.falando
         self.dado, self.veredito = time.monotonic(), ok
+        if quiron and GUARDA_DIAS > 0:
+            _guarda(pcm + b"".join(list(rabo)), {"acordou": ok, "whisper": texto, "quem": quem, "notas": [round(float(n), 4) for n in notas],
+                                                 "na_fala": falando, "quando": time.strftime("%Y-%m-%d %H:%M:%S")})
 
     def resolve(self, pipeline):
         """Chamado a cada bloco de audio: acorda se a palavra foi confirmada e entrega o que foi dito no meio-tempo."""
