@@ -1,0 +1,16 @@
+[Unit]
+Description=Ponte da voz (pausa e retoma a musica, estado para a telinha)
+After=voz-assistente.service mpd.service
+
+[Service]
+User=som
+EnvironmentFile=/etc/caixinha/ambiente
+RuntimeDirectory=voz
+RuntimeDirectoryPreserve=yes
+ExecStart=/opt/voz/lva/.venv/bin/python /opt/voz/ponte.py
+Restart=always
+RestartSec=3
+MemoryMax=100M
+
+[Install]
+WantedBy=multi-user.target

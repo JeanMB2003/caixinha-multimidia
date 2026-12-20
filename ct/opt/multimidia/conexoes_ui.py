@@ -6,6 +6,7 @@ dados dela (enderecos, tokens e senhas - visiveis), Testar e Salvar.
 Cada conexao mora no arquivo dela (KEY=valor), que os modulos da central leem ao abrir: salvar grava o arquivo e
 "Aplicar" reinicia a central (o multimidia-ui sobe de novo em 1 s). lan-mouse: config.toml + reinicia o servico.
 """
+import json
 import os
 import re
 import socket
@@ -45,8 +46,33 @@ CONEXOES = [
      [("SUNSHINE_USUARIO", "Usuário", ""), ("SUNSHINE_SENHA", "Senha", "")], "sunshine"),
     ("ponte", "Extensão “Tocar na Caixinha”", "extension", "#D4537E", "/var/lib/multimidia/ponte.chave",
      [("CHAVE", "Chave", "")], "ponte"),
+    # ---- servidor ia-local (CT 107): tudo que o Kronos usa de la
+    ("ia_whisper", "Whisper (entende a fala)", "mic", "#1d9e75", CONEXOES_ENV,
+     [("IA_WHISPER", "Endereço", "tcp://192.168.3.107:10300")], "wyoming"),
+    ("ia_filtro", "Filtro de voz", "shield", "#0F6E56", CONEXOES_ENV,
+     [("IA_FILTRO", "Endereço", "tcp://192.168.3.107:10350")], "wyoming"),
+    ("ia_cadastro", "Cadastro de pessoas", "person", "#7F77DD", CONEXOES_ENV,
+     [("IA_CADASTRO", "Endereço", "http://192.168.3.107:10351")], "cadastro"),
+    ("ia_palavra", "Palavra de ativação", "graphic_eq", "#D85A30", CONEXOES_ENV,
+     [("IA_PALAVRA", "Endereço", "tcp://192.168.3.107:10400")], "wyoming"),
+    ("ia_ollama", "Ollama (pensa a resposta)", "smart_toy", "#534AB7", CONEXOES_ENV,
+     [("IA_OLLAMA", "Endereço", "http://192.168.3.107:11434")], "ollama"),
+    ("ia_ponte", "Filtro do Ollama (usado pelo HA)", "filter_alt", "#185FA5", CONEXOES_ENV,
+     [("IA_PONTE", "Endereço", "http://192.168.3.107:11435")], "ollama"),
+    ("ia_busca", "Busca na web (SearXNG)", "search", "#BA7517", CONEXOES_ENV,
+     [("IA_BUSCA", "Endereço", "http://192.168.3.107:8888")], "searx"),
+    ("ia_app", "Serviço IA local", "dns", "#5F5E5A", CONEXOES_ENV,
+     [("IA_APP", "Endereço", "http://192.168.3.107:9000")], "porta"),
 ]
-DICA = {"lanmouse": "Porta onde a caixinha espera o PC · aplicar reinicia o lan-mouse",
+IA_DIRETO = {"ia_whisper", "ia_cadastro", "ia_palavra"}  # a propria caixinha usa; os outros, so o Home Assistant
+_POR_HA = ("Quem usa este serviço é o Home Assistant. Mudar aqui muda só o que a caixinha testa: "
+           "para trocar de verdade, mude também na integração do Home Assistant.")
+DICA = {"ia_filtro": _POR_HA, "ia_ollama": _POR_HA, "ia_ponte": _POR_HA, "ia_busca": _POR_HA, "ia_app": _POR_HA,
+        "ia_whisper": "A caixinha usa para conferir se foi mesmo “Kronos”. Para transcrever os pedidos, quem usa é o "
+                      "Home Assistant (o endereço de lá muda na integração dele).",
+        "ia_palavra": "A caixinha usa para conferir o nome antes de acordar.",
+        "ia_cadastro": "Usado em Ajustes › Voz › Pessoas.",
+        "lanmouse": "Porta onde a caixinha espera o PC · aplicar reinicia o lan-mouse",
         "ponte": f"Endereço {__import__('local').ip()} · porta 8097",
         "sunshine": "Login do painel do Sunshine (porta 47990)"}
 
@@ -143,7 +169,31 @@ def grava_valores(cid, arquivo, v):
     grava_env(arquivo, v)
 
 
+def ia_endereco(chave):
+    """Endereco salvo de um servico do ia-local (ou o padrao). Lido na hora: mudar em Conexoes ja vale."""
+    pad = next(p for c in CONEXOES for k, _r, p in c[5] if k == chave)
+    return le_env(CONEXOES_ENV).get(chave) or pad
+
+
 # ---------------------------------------------------------------- testes (em thread)
+def _wyoming(url):
+    """Pergunta ao servico Wyoming quem ele e: prova que responde de verdade, nao so que a porta abre."""
+    h, p = _host_porta(url, 0)
+    with socket.create_connection((h, p), timeout=4) as s:
+        s.settimeout(4)
+        s.sendall(b'{"type": "describe"}\n')
+        with s.makefile("rb") as f:
+            while True:
+                d = json.loads(f.readline() or b"null")
+                if d is None:
+                    raise OSError("fechou sem responder")
+                n = f.read(d["data_length"]) if d.get("data_length") else b"{}"
+                if d.get("payload_length"):
+                    f.read(d["payload_length"])
+                if d.get("type") == "info":
+                    return {**(d.get("data") or {}), **json.loads(n)}
+
+
 def _http(url, headers=None, timeout=4):
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
@@ -198,6 +248,24 @@ def testa(teste, v):
         if teste == "sunshine":
             _tcp("127.0.0.1", 47990)
             return True, "Sunshine respondendo"
+        v1 = next(iter(v.values()), "").rstrip("/")
+        if teste == "wyoming":
+            i = _wyoming(v1)
+            nomes = [m.get("name", "") for k in ("asr", "wake") for x in i.get(k) or [] for m in x.get("models") or []]
+            return True, "Respondendo" + (f" · {nomes[0]}" if nomes and nomes[0] else "")
+        if teste == "ollama":
+            with urllib.request.urlopen(v1 + "/api/version", timeout=4) as r:
+                return True, f"Respondendo · versão {json.load(r).get('version', '?')}"
+        if teste == "searx":
+            _http(v1 + "/healthz")
+            return True, "Respondendo"
+        if teste == "porta":
+            _tcp(*_host_porta(v1, 9000))
+            return True, "Respondendo"
+        if teste == "cadastro":
+            chave = open("/etc/multimidia/filtro-voz.chave").read().strip()
+            _http(v1 + "/estado", {"X-Chave": chave})
+            return True, "Conectado (chave aceita)"
         if teste == "ponte":
             _tcp("127.0.0.1", 8097)
             return (True, "Ponte ouvindo na porta 8097") if v["CHAVE"] else (False, "Sem chave")
@@ -258,6 +326,8 @@ class PaginaConexoes:
             return f'PC {v.get("PC_IP")} · porta {v.get("PORTA")}'
         if cid == "sunshine":
             return f'usuário {v.get("SUNSHINE_USUARIO")}'
+        if cid.startswith("ia_"):
+            return re.sub(r"^\w+://", "", next(iter(v.values()), ""))
         if cid == "ponte":
             return "chave " + (v.get("CHAVE") or "—")
         return ""
@@ -270,9 +340,14 @@ class PaginaConexoes:
         g = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         g.add_css_class("cx-grupo")
         for n, (cid, nome, glifo, cor, arq, campos, _t) in enumerate(CONEXOES):
+            if cid == "ia_whisper":  # daqui para baixo, o servidor ia-local num grupo so dele
+                cx.append(g)
+                cx.append(rapida_ui.rotulo("ia-local", "cx-rot", xalign=0, margin_top=6))
+                g = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+                g.add_css_class("cx-grupo")
             b = Gtk.Button()
             b.add_css_class("cx-item")
-            if n == len(CONEXOES) - 1:
+            if n == len(CONEXOES) - 1 or CONEXOES[n + 1][0] == "ia_whisper":
                 b.add_css_class("ultimo")
             h = Gtk.Box(spacing=16)
             h.append(self._icone(glifo, cor))
@@ -414,6 +489,10 @@ class PaginaConexoes:
             self._mostra(False, f"Não consegui salvar: {e}")
             return
         self.subs[cid].set_text(self._resumo(cid, self._valores()))
+        if cid.startswith("ia_"):  # lidos na hora do uso: nada para reiniciar
+            self._mostra(True, "Salvo. A caixinha já usa o endereço novo." if cid in IA_DIRETO else
+                         "Salvo aqui. Falta mudar também no Home Assistant.")
+            return
         self._mostra(True, "Salvo. Toque em “Aplicar agora” para a caixinha usar os dados novos.")
         self.bt_aplica.set_visible(True)
 

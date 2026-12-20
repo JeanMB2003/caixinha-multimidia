@@ -1916,6 +1916,8 @@ class Central(Gtk.Application):
                     d._move_relogio()
                     return n[0] < 15
                 GLib.timeout_add(4000, anda)
+            elif nome == "ajustes_pagina":  # abre os Ajustes flutuantes numa pagina
+                self.ajustes_flut.abre(arg or "voz")
             elif nome == "pip_demo":  # teste: deteccao falsa com o alerta da camera (como se tivesse um app aberto)
                 cam = arg or "garagem"
                 rot, ic = ("Pessoa", "person") if getattr(self, "_demo_alt", False) else ("Carro", "directions_car")
@@ -3205,6 +3207,50 @@ class Central(Gtk.Application):
         self._pip_v.usa(self._pip, mostra)
         self._pip.present()
 
+    # ---- barra do Kronos (/opt/voz/barra.py diz em /run/voz/barra.json quanto da tela ela ocupa)
+    def _liga_kronos(self):
+        self._kronos_alt = 0
+        arq = Gio.File.new_for_path("/run/voz/barra.json")
+        try:
+            self._kronos_mon = arq.monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
+            self._kronos_mon.connect("changed", lambda *_: self._kronos_mudou())
+        except GLib.Error as e:
+            print("kronos:", e, flush=True)
+
+    def _kronos_mudou(self):
+        try:
+            alt = int(json.load(open("/run/voz/barra.json")).get("altura") or 0)
+        except (OSError, ValueError, TypeError):
+            return
+        antes, self._kronos_alt = self._kronos_alt, alt
+        if alt == antes:
+            return
+        if bool(alt) != bool(antes):
+            self._barra_camada()
+        d = getattr(self, "descanso", None)
+        if alt and not antes and d is not None and d.visivel():
+            d.entrou = time.time()  # conta de novo o tempo para escurecer
+            if d.escuro > 0.01 or d._esc_anim:  # tela escura: clareia sem sair do descanso (nem pular o PIN)
+                d._escurece(False)
+                d._move_relogio(alvo=(0.0, 0.0), dur=0.6)
+        if hasattr(self, "_al_win") and self._al_win.get_visible():
+            self._al_margem()
+        if hasattr(self, "toast") and self.toast.get_visible() and alt and LS:
+            LS.set_margin(self.toast, LS.Edge.BOTTOM, alt + 12)
+
+    def _reserva_barra(self):
+        """Altura da barra de tarefas + folga: o alerta nunca ocupa esse espaco, nem com a barra escondida."""
+        h = self.barra.get_height()
+        if h > 0:
+            self._barra_alt = h
+        return (getattr(self, "_barra_alt", 0) or 76) + 12
+
+    def _al_margem(self):
+        if LS:
+            base = getattr(self, "_al_base", 0)
+            k = getattr(self, "_kronos_alt", 0)
+            LS.set_margin(self._al_win, LS.Edge.BOTTOM, max(base, k + 12 if k else 0))
+
     def alerta_camera(self, cam, texto, ic="visibility"):
         """Deteccao do Frigate. Com um app em tela cheia (Ajustes > Notificacoes > Mostrar a camera por cima do app):
         cartao centrado acima da barra com a camera ao vivo e o aviso embaixo. Senao, so o aviso (pilula)."""
@@ -3298,13 +3344,14 @@ class Central(Gtk.Application):
             self._al_v.usa(self._al_win, mostra)
         d = getattr(self, "descanso", None)
         no_descanso = d is not None and d.visivel()
-        barra_h = (self.barra.get_height() if self.barra.get_visible() else 0) + 12
+        barra_h = self._reserva_barra()
         tam_al = (440, 220) if not RETRATO and not no_descanso else (600, 300)  # no descanso: o tamanho de sempre
         if (self._al_fixo._w, self._al_fixo._h) != tam_al:
             self._al_fixo._w, self._al_fixo._h = tam_al
             self._al_fixo.queue_resize()
         if LS and RETRATO:  # acima da barra; no descanso (sem barra), perto da borda de baixo
-            LS.set_margin(self._al_win, LS.Edge.BOTTOM, 40 if no_descanso else barra_h)
+            self._al_base = 40 if no_descanso else barra_h
+            self._al_margem()
         elif LS:  # deitada: a direita; no descanso no meio da altura (o relogio vai para a esquerda)
             LS.set_anchor(self._al_win, LS.Edge.RIGHT, True)
             alt = tam_al[1] + 72
@@ -3314,7 +3361,8 @@ class Central(Gtk.Application):
             LS.set_margin(self._al_win, LS.Edge.RIGHT, vao if no_descanso else 14)
             if no_descanso:
                 d.cartao_x = TELA_W - vao - larg  # o relogio centra no espaco livre a esquerda do cartao
-            LS.set_margin(self._al_win, LS.Edge.BOTTOM, max(12, (TELA_H - alt) // 2) if no_descanso else barra_h)
+            self._al_base = max(12, (TELA_H - alt) // 2) if no_descanso else barra_h
+            self._al_margem()
         if no_descanso:  # o relogio sobe e encolhe; o "toque na tela para voltar" some
             d.abre_espaco(True)
         if not aberto:  # ja aberto (evento seguido): fica como esta, so o texto / video mudam e o tempo recomeca
@@ -4973,6 +5021,7 @@ class Central(Gtk.Application):
         self.api_cmd = api_cmd
         self.ajustes = ajustes_ui.Ajustes(self)
         self.notificacoes = notificacoes.Notificacoes(self)
+        self._liga_kronos()
         return self.ajustes.raiz
 
     def reinicia_interface(self):
@@ -5513,6 +5562,8 @@ class Central(Gtk.Application):
             barra_fora = getattr(self, "_barra_auto", False) and getattr(self, "_barra_fora", False)
             LS.set_margin(self.toast, LS.Edge.BOTTOM, 16 + (0 if barra_fora else max(0, self.barra.get_height())
                   + (self.faixa_w.get_height() if getattr(self, "faixa_w", None) and self.faixa_w.get_visible() else 0)))
+            if getattr(self, "_kronos_alt", 0):  # Kronos aberto: o aviso fica acima dele
+                LS.set_margin(self.toast, LS.Edge.BOTTOM, self._kronos_alt + 12)
         if self.toast.get_visible() and self.toast_txt.get_text() != texto:
             # outro aviso com a pilula na tela: tira a antiga na hora e a nova entra com o tamanho dela
             # (trocar o texto com a janela aberta deixava as duas pilulas uma sobre a outra por um instante)
@@ -5934,7 +5985,7 @@ class Central(Gtk.Application):
         self._faixa_sincroniza()
         if sim:
             LS.set_exclusive_zone(self.barra, 0)
-            LS.set_layer(self.barra, LS.Layer.OVERLAY)
+            self._barra_camada()
             self._barra_div_fixa = False
             self.barra.add_css_class("flutua")  # doca: cantos redondos, solta das bordas
             self._barra_desliza(False, instante=True)
@@ -5945,6 +5996,15 @@ class Central(Gtk.Application):
             GLib.timeout_add(90, lambda: (self.dividido and self._monta_divisao(), False)[1])
         else:
             self._barra_fixa()
+
+    def _barra_camada(self):
+        """Doca por cima dos apps; com o Kronos aberto ela desce uma camada, para nunca disputar a frente com ele
+        (as duas na mesma camada: a barra piscava por cima do painel). Com o descanso na tela tambem: voltar para a
+        camada da frente poria a doca por cima dele."""
+        if LS and self._barra_auto:
+            d = getattr(self, "descanso", None)
+            atras = getattr(self, "_kronos_alt", 0) or (d is not None and d.win.get_visible())
+            LS.set_layer(self.barra, LS.Layer.TOP if atras else LS.Layer.OVERLAY)
 
     def _barra_fixa(self):
         """Barra normal (fora da tela dividida): fixa, visivel, reservando espaco. Cancela qualquer animacao

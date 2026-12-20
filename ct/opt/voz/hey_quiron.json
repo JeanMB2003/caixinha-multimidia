@@ -1,0 +1,6 @@
+{
+  "type": "openWakeWord",
+  "wake_word": "Hey Quíron",
+  "model": "hey_quiron.tflite",
+  "openWakeWord": {"probability_cutoff": 0.97}
+}

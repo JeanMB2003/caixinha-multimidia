@@ -65,6 +65,8 @@ CSS = """
 .aj-grupo > :last-child { border-bottom: none; }
 button.aj-linha { background: none; border: none; box-shadow: none; border-radius: 0; }
 button.aj-linha:hover { background: alpha(white, 0.05); }
+.aj-linha.com-controle { border-bottom: none; padding-bottom: 8px; }
+.aj-controle { padding: 0 18px 14px 18px; border-bottom: 1px solid alpha(white, 0.07); }
 .aj-linha.desligada { opacity: 0.45; }
 .aj-tag { background: #EF9F27; color: #412402; border-radius: 8px; padding: 1px 7px; font-size: 11px;
           font-weight: 600; margin-left: 8px; }
@@ -638,6 +640,12 @@ class Ajustes:
         self._datahora()
         self._backup()
         self._sobre()
+        self.voz = None
+        try:  # Microfone e Voz: se falharem, o resto dos Ajustes abre igual
+            import voz_ui
+            self.voz = voz_ui.Voz(self)
+        except Exception as e:
+            print("ajustes: voz", repr(e), flush=True)
 
     def _lista(self):
         p = self._pagina("lista", "Ajustes")
@@ -647,6 +655,8 @@ class Ajustes:
                                lambda: self.vai("conexoes"))
         g = grupo(p)
         _w, self.r_som = linha(g, "Som", "", "volume_up", "#7F77DD", lambda: self.vai("som"))
+        _w, self.r_mic = linha(g, "Microfone", "", "mic", "#1d9e75", lambda: self.voz and self.vai("microfone"))
+        _w, self.r_voz = linha(g, "Voz", "", "graphic_eq", "#D4537E", lambda: self.voz and self.vai("voz"))
         _w, self.r_dnd = linha(g, "Não perturbe", "", "do_not_disturb_on", "#534AB7", lambda: self.vai("dnd"))
         _w, self.r_notif = linha(g, "Notificações", "Frigate · Home Assistant", "notifications", "#D85A30",
                                  lambda: self.vai("notif"))
@@ -668,6 +678,9 @@ class Ajustes:
         resumo(self.r_bt, "Desligado" if e.get("bt_ligado") is False else (f"Ligado · {con}" if con else "Ligado"))
         saida = next((s["nome"] for s in e.get("saidas", []) if s["id"] == e.get("saida_atual")), None)
         resumo(self.r_som, " · ".join(x for x in (saida, f"máx. {p['vol_max']}%" if p["vol_max"] < 100 else None) if x))
+        if getattr(self, "voz", None):
+            resumo(self.r_mic, self.voz.resumo_mic())
+            resumo(self.r_voz, self.voz.resumo_voz())
         resumo(self.r_dnd, ("Ligado agora" if dnd_ativo() else "Desligado") +
                (f" · {p['dnd_ini']:02d}:00 às {p['dnd_fim']:02d}:00" if p["dnd_prog"] else ""))
         resumo(self.r_tela, "Brilho · " + ("Vívido" if p["cor_modo"] == "vivido" else "Natural") + " · Noturno " +
@@ -1871,10 +1884,17 @@ def _ponto(x, y):
 
 
 def _margem(w, cima=0):
-    w.set_margin_start(18)
-    w.set_margin_end(18)
-    w.set_margin_bottom(12)
+    """Controle (pilulas, barra) embaixo do titulo da opcao: os dois sao um item so. O risco fica depois do controle,
+    separando da proxima opcao, e nao entre o titulo e o controle."""
+    w.add_css_class("aj-controle")
     w.set_margin_top(cima)
+
+    def entrou(*_):
+        ant = w.get_prev_sibling()
+        if ant is not None and ant.has_css_class("aj-linha"):
+            ant.add_css_class("com-controle")
+        return False
+    w.connect("notify::parent", lambda *_: GLib.idle_add(entrou))
     return w
 
 
