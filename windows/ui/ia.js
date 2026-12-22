@@ -60,11 +60,19 @@ function pedeAtalho(titulo1) {
   });
 }
 const trocaAtalho = async (qual, t) => { const a = await pedeAtalho(t); if (a === null) return; try { est = await app.atalho(qual, a); recado(a ? 'Atalho: ' + nomeAtalho(a) : 'Atalho retirado'); desenha(); } catch (e) { falha(e); } };
+// chamar pelo nome: ligar, qual nome, e como está agora
+const NOMES_PC = [['hey_quiron', 'Hey Quíron'], ['kronos', 'Kronos']], SIT_NOME = { ouvindo: 'Esperando você chamar', 'sem servidor': 'O servidor de IA não respondeu. Tentando de novo', 'sem microfone': 'O Windows não liberou o microfone', parado: 'Abrindo o microfone' };
+function peloNome(k) {
+  if (est.config.semCaixinha || !est.config.caixinha) return [item('onda', 'Pelo nome', 'Precisa de uma caixinha: é o servidor dela que reconhece o nome', tag('Parado'))];
+  const sit = el('span', { class: 'sub', 'data-nome': '' }), pinta = async () => { const s = k.nome ? await app.nomeSit().catch(() => '') : ''; sit.textContent = !k.nome ? '' : cxOk() ? SIT_NOME[s] || '' : 'Parado até a caixinha conectar'; }; pinta(); peloNome.pinta = pinta;
+  return [item('onda', 'Pelo nome', k.nome ? 'Diga "' + (NOMES_PC.find(([x]) => x === k.palavra) || NOMES_PC[0])[1] + '"' : 'Desligado: o microfone fica fechado', seletor(k.nome, 'Chamar pelo nome', () => mudaEDesenha({ kronos: { nome: !k.nome } }))),
+    k.nome ? el('div', { class: 'linha recuo' }, sit, el('span', { class: 'cresce' }), escolhe('Nome', NOMES_PC, k.palavra, (v) => mudaEDesenha({ kronos: { palavra: v } }))) : null, k.nome ? nota('Se a caixinha estiver no mesmo cômodo, os dois podem responder.') : null];
+}
 function kronos(m) {
   const k = est.config.kronos, ha1 = est.ha.estado === 'conectado', mic = el('select', { 'aria-label': 'Microfone', onchange: () => muda({ kronos: { mic: mic.value } }) }), saida = el('select', { 'aria-label': 'Saída de som', onchange: () => muda({ kronos: { saida: saida.value } }) });
   navigator.mediaDevices.enumerateDevices().then((l) => { for (const [s, tipo, v] of [[mic, 'audioinput', k.mic], [saida, 'audiooutput', k.saida]]) { s.replaceChildren(el('option', { value: '' }, 'Padrão do Windows'), ...l.filter((x) => x.kind === tipo && !['default', 'communications'].includes(x.deviceId)).map((x) => el('option', { value: x.deviceId }, x.label || 'Sem nome'))); s.value = v; if (s.selectedIndex < 0) s.value = ''; } }).catch(() => {});
   m.append(titulo('Assistente neste PC', 'O mesmo da caixinha, com o microfone e o som do Windows', bt('Voltar à IA local', () => vai('ia'), 'left'), bt('Chamar agora', () => app.vozChama().catch(falha), 'mic', true)), duas([
-    cartao(item('onda', ha1 ? 'Pronto para chamar' : 'Falta o Home Assistant', ha1 ? 'Por botão ou por atalho' : est.ha.detalhe || 'Conecte na página Casa'), nota('O microfone só abre quando você chama e fecha quando você termina a frase. O áudio vai para o Home Assistant da casa.')),
+    cartao(item('onda', ha1 ? 'Pronto para chamar' : 'Falta o Home Assistant', ha1 ? (k.nome ? 'Pelo nome, por botão ou por atalho' : 'Por botão ou por atalho') : est.ha.detalhe || 'Conecte na página Casa'), nota(k.nome ? 'O microfone fica aberto esperando o nome. O som só sai deste PC quando alguém fala, vai para o servidor da sua casa e não é gravado.' : 'O microfone só abre quando você chama e fecha quando você termina a frase. O áudio vai para o Home Assistant da casa.')),
     cartao(el('h2', {}, 'Microfone e som'), item('mic', 'Microfone', 'O que ele escuta', mic), item('vol', 'Saída', 'Por onde ele responde', saida))], [
-    cartao(el('h2', {}, 'Como chamar'), item('win', 'Por atalho', nomeAtalho(k.atalho), bt('Trocar', () => trocaAtalho('kronos', 'Atalho para chamar o assistente'))), item('onda', 'Pelo nome', 'Neste PC ainda não. Na caixinha já funciona', tag('Próxima etapa')))]));
+    cartao(el('h2', {}, 'Como chamar'), item('win', 'Por atalho', nomeAtalho(k.atalho), bt('Trocar', () => trocaAtalho('kronos', 'Atalho para chamar o assistente'))), ...peloNome(k))]));
 }

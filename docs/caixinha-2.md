@@ -39,7 +39,7 @@ Se você usa algum destes itens, fique na 1.4 por enquanto.
 - **Arquivos** com Lixeira e FTP, **Vídeo**, **Música**, **Monitor** (servidor e containers) e **Relógio** completo.
 - **Quíron** (o assistente, antes "Kronos"): faixa embaixo na cor do tema, palavras de ativação, voz e pessoas nos Ajustes.
 - **ia-local** (`ia-local/hub.py`): Whisper, Piper e palavra de ativação numa conexão Wyoming só.
-- **App do Windows** ([windows/README.md](../windows/README.md)) e **extensão 2.0** para Chrome e Edge.
+- **App do Windows** ([windows/README.md](../windows/README.md)) e **extensão 2.1** para Chrome e Edge (o YouTube do PC vira o controle da caixinha).
 - Tudo pode ser acionado por fora (`acoes/`), para o assistente de voz.
 
 ## Montar sobre a 1.4

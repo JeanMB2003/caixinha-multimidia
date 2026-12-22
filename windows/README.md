@@ -14,7 +14,8 @@ teclado do PC passando para a tela dela. Também funciona **sem caixinha**, só 
 - **Caixinha:** ver e controlar a tela ao vivo, som, Bluetooth, rede e Ajustes.
 - **Arquivos:** ver, enviar, baixar, renomear e apagar os arquivos da caixinha, com Lixeira. O FTP liga e desliga por aqui.
 - **Terminal (SSH):** vem desligado. Entra só com uma chave criada neste PC, por um tempo que você escolhe.
-- **Quíron:** falar com o assistente pelo PC, palavra de ativação, voz e pessoas.
+- **Quíron:** falar com o assistente pelo PC, por botão, atalho ou **pelo nome** (desligado de início; o microfone só manda som quando alguém fala, para o servidor de IA da casa). O nome precisa existir no servidor de palavra de ativação (`hey_quiron` ou `kronos`).
+- **Sem caixinha:** nos Ajustes, para câmeras e casa apenas. Teclado e mouse, tela ao vivo e chamar pelo nome param de verdade.
 - **Aparência:** segue o papel de parede e as cores da caixinha, com o fundo animado. Dá para usar as cores do Windows.
 - **Extensão do navegador:** o app já traz a "Tocar na Caixinha" e a mantém atualizada.
 

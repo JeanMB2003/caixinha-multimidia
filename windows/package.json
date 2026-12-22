@@ -1,7 +1,7 @@
 {
   "name": "caixinha-windows",
   "productName": "Caixinha",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Caixinha Plugin Windows: câmeras, casa, teclado e mouse da caixinha no PC",
   "main": "src/main.js",
   "private": true,

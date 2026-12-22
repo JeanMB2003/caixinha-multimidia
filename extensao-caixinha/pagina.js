@@ -24,9 +24,9 @@
   const barra = el("div", "", toca, botao("cx-bt", "fila", "Pôr na fila", "Pôr na fila da caixinha", () => Y.fila()));
   barra.id = "caixinha-botoes";
   // ---- por cima do video
-  const aviso = el("div", "", el("i", "cx-bola", svg("tela", 28)), el("strong", "", "Tocando na caixinha"), el("span", "", "Este vídeo parou aqui e continuou lá, do mesmo ponto"), botao("cx-bt", "toca", "Voltar a tocar aqui", "", () => Y.volta()));
+  const aviso = el("div", "", svg("tela", 18), el("span", "", "Som na caixinha"), botao("cx-volta", "toca", "Tocar aqui", "Voltar a tocar neste PC", () => Y.volta()));
   aviso.id = "caixinha-aviso";
-  // ---- player pequeno
+  // ---- player pequeno: so quando a caixinha toca outra coisa (senao os botoes do proprio YouTube ja mandam nela)
   const pede = (rota, dados) => chrome.runtime.sendMessage({ tipo: "pede", rota, dados }).catch(() => null);
   const capa = el("i", "cx-capa", svg("nota")), nome = el("strong"), quem = el("span"), pp = botao("cx-r forte", "pausa", "", "Tocar ou pausar", () => faz("play"));
   const mini = el("div", "", capa, el("div", "cx-nome", nome, quem), botao("cx-r", "antes", "", "Música anterior", () => faz("previous")), pp, botao("cx-r", "depois", "", "Próxima música", () => faz("next")), botao("cx-r", "fecha", "", "Esconder", () => { some = true; mini.classList.remove("mostra"); }));
@@ -34,7 +34,7 @@
   let some = false, querMini = true, arte = "";
   async function faz(acao) { await pede("/controle", { acao }); setTimeout(le, 350); }
   async function le() {
-    if (document.hidden || some || !querMini || !(Y.la || Y.ativo)) return mini.classList.remove("mostra");
+    if (document.hidden || some || !querMini || Y.la || !Y.ligada) return mini.classList.remove("mostra");
     const d = await pede("/estado");
     if (!d || !d.ok || !d.titulo) return mini.classList.remove("mostra");
     nome.textContent = d.titulo; quem.textContent = (d.artista ? d.artista + " · " : "") + "na caixinha";

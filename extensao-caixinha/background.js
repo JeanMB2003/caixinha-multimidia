@@ -83,6 +83,14 @@ chrome.runtime.onMessage.addListener((msg, _rem, responde) => {
     traz().then(() => responde({ ok: true })).catch((e) => responde({ ok: false, erro: e.message }));
     return true;
   }
+  if (msg.tipo === "som") { // cala ou solta a aba inteira; so solta a que nos calamos
+    const id = _rem.tab && _rem.tab.id;
+    (async () => {
+      const a = await chrome.tabs.get(id), nossa = a.mutedInfo && a.mutedInfo.muted && a.mutedInfo.extensionId === chrome.runtime.id;
+      if (msg.liga ? nossa : !a.mutedInfo.muted) await chrome.tabs.update(id, { muted: !msg.liga });
+    })().catch(() => {}).then(() => responde({ ok: true }));
+    return true;
+  }
   if (msg.tipo === "config") {
     config().then(responde);
     return true;

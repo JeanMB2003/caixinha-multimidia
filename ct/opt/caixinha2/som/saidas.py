@@ -39,7 +39,7 @@ class Som(QObject):
                 with urllib.request.urlopen(API + "/estado", timeout=4) as r:
                     d = json.load(r)
                 con = d.get("conectado") or {}
-                s = [{"id": x["id"], "nome": x["nome"], "sub": "HDMI" if "hdmi" in x["id"].lower() else "Bluetooth" if "bluez" in x["id"] else "Placa-mãe",
+                s = [{"id": x["id"], "nome": x["nome"], "sub": "HDMI" if "hdmi" in x["id"].lower() else "Bluetooth" if "bluez" in x["id"] else "Com fio",
                       "icone": "bluetooth" if "bluez" in x["id"] else "tv" if "hdmi" in x["id"].lower() else "speaker", "on": x["id"] == d.get("saida_atual"), "mac": ""} for x in d.get("saidas", [])]
                 s += [{"id": p["mac"], "nome": p.get("nome") or "Aparelho", "sub": "Bluetooth · conecta ao escolher", "icone": "bluetooth", "on": False, "mac": p["mac"]}
                       for p in d.get("pareados", []) if p["mac"] != con.get("mac")]

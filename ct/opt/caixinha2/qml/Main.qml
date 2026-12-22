@@ -45,7 +45,7 @@ WaylandCompositor {
                 scale: Math.min((virada ? win.height : win.width) / width, (virada ? win.width : win.height) / height)
                 onLongoChanged: Qt.callLater(cabe)
                 onPaisagemChanged: cabe()
-                function cabe() { cortina.cobre(); gaveta = false; central = false; mais = false; bandeja = false; guardados = false; teclado = false; if (dividida) corte = vao / 2
+                function cabe() { cortina.cobre(); gaveta = false; central = false; mais = false; bandeja = false; guardados = false; teclado = false; corteDoPar = 0; if (dividida) corte = vao / 2
                     var s = Object.assign({}, soltas); for (var k in s) { var g = s[k], w = Math.min(g.w, width - 20), h = Math.min(g.h, height - 90); s[k] = Object.assign({}, g, { w: w, h: h, x: Math.max(0, Math.min(width - w, g.x)), y: Math.max(0, Math.min(height - 84 - h, g.y)), max: null }) } soltas = s; versao++ }
                 clip: true
                 // copias do que vem do Python: ler direto de la converte a lista inteira a cada leitura, e isso engasgava a tela
@@ -75,6 +75,7 @@ WaylandCompositor {
                 property int b: 0
                 property bool dividida: false
                 property real corte: vao / 2
+                property real corteDoPar: 0     // onde estava a divisoria quando os dois guardaram juntos
                 property bool mexeCorte: false
                 readonly property int areaH: height   // os apps usam a tela toda; a barra flutua por cima
                 property int seq: 0
@@ -152,7 +153,7 @@ WaylandCompositor {
                     var i = acha(id), folha = onde === "cheia" && !dividida
                     if (i >= 0) { var u = lista.get(i).uid
                         if (onde === "cheia" && soltas[u]) { if (ehSolta(u) && foco === u) return minimiza(u); return solta(u) }
-                        if (onde === "cheia" && par.indexOf(u) >= 0) { var q = par; par = []; a = q[0]; b = q[1]; corte = vao / 2; dividida = true; foco = u; versao++; return }
+                        if (onde === "cheia" && par.indexOf(u) >= 0) { var q = par; par = []; a = q[0]; b = q[1]; corte = corteDoPar || vao / 2; dividida = true; foco = u; versao++; return }
                         if (onde === "cheia" && (a === u || (dividida && b === u))) return minimiza(u)   // tocar no app que ja esta na tela guarda ele
                         return folha ? abertura.abre(id, () => poe(u, onde)) : visivel(id) ? poe(u, onde) : voo.abre(id, lugarDe(onde), () => poe(u, onde)) }
                     if (chegando.indexOf(id) >= 0) { espera[id] = onde; if (folha) abertura.abre(id, null); else voo.abre(id, lugarDe(onde), null); jaChegou(id); return }
@@ -216,7 +217,7 @@ WaylandCompositor {
                 function tocaAparelho(id) { var a = raiz.aparelhos[id]; if (!a) return; if (a.pergunta) confirma.abre(a.nome, "Agora: " + a.estado.toLowerCase() + ". Quer mesmo acionar?", "Acionar", () => wd.toca(id)); else wd.toca(id) }
                 function minimiza(u) {
                     if (ehSolta(u)) { mexeSolta(u, { on: false }); versao++; return }
-                    if (dividida && a && b && aj.v.min_par === "juntos") { par = [a, b]; dividida = false; a = 0; b = 0; versao++; return }      // o par guarda junto
+                    if (dividida && a && b && aj.v.min_par === "juntos") { corteDoPar = encaixe.quer ? corte : encaixe.antes || corte; par = [a, b]; dividida = false; a = 0; b = 0; versao++; return }      // o par guarda junto
                     if (!dividida && a === u) return abertura.volta(identDe(u), () => tiraDaTela(u))
                     tiraDaTela(u) }
                 function tiraDaTela(u) {
@@ -264,8 +265,8 @@ WaylandCompositor {
                     Rectangle { anchors.centerIn: parent; readonly property int l: pm.pressed ? 92 : 68; width: pux.pe ? l : 6; height: pux.pe ? 6 : l; radius: 3; color: "white"; opacity: .88 }
                     MouseArea { id: pm; anchors.centerIn: parent; width: pux.pe ? 220 : 44; height: pux.pe ? 44 : 220; preventStealing: true; property real y0; property bool mexeu: false
                         onPressed: e => { y0 = pux.pe ? e.y : e.x; mexeu = false }
-                        onPositionChanged: e => { var q = mapToItem(raiz, e.x, e.y), y = pux.pe ? q.y : q.x; if (!mexeu && Math.abs((pux.pe ? e.y : e.x) - y0) < 10) return; mexeu = true; raiz.mexeCorte = true; menu.visible = false; encaixe.daPessoa = true; raiz.corte = encaixe.prende(y) }
-                        onReleased: { if (!mexeu) { menu.visible = !menu.visible; return } raiz.mexeCorte = false; var h = raiz.vao; if (Math.abs(raiz.corte - h / 2) < 60) raiz.corte = encaixe.prende(h / 2) } }
+                        onPositionChanged: e => { var q = mapToItem(raiz, e.x, e.y), y = pux.pe ? q.y : q.x; if (!mexeu && Math.abs((pux.pe ? e.y : e.x) - y0) < 10) return; mexeu = true; raiz.mexeCorte = true; menu.visible = false; raiz.corte = encaixe.prende(y) }
+                        onReleased: { if (!mexeu) { menu.visible = !menu.visible; return } raiz.mexeCorte = false; var h = raiz.vao; if (Math.abs(raiz.corte - h / 2) < 60) raiz.corte = encaixe.prende(h / 2); encaixe.escolheu() } }
                 }
                 Cartao { id: menu; visible: false; z: 6; x: raiz.paisagem ? Math.max(12, Math.min(raiz.width - 292, raiz.corte - 140)) : 220; y: raiz.paisagem ? Math.min(420, 720 - height - 90) : Math.min(raiz.corte + 24, 960); width: 280; height: mc.height + 16; radius: 24; color: Qt.alpha(raiz.painel, .98)
                     Column { id: mc; y: 8; width: parent.width

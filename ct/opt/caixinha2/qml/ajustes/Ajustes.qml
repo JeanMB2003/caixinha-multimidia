@@ -23,7 +23,7 @@ Item { id: a
         case "conexoes": return "Home Assistant · Frigate · MQTT"
         case "aparelhos": var n = con.pcs.filter(x => x.on).length; return n ? (n > 1 ? n + " computadores ligados" : con.pcs.find(x => x.on).nome + " ligado") : "Papel, cores e controle"
         case "som": return som.atual || "Saída e volume"
-        case "mic": return hv.mic.fonte === "frontal" ? "Microfone frontal" : "Microfone traseiro"
+        case "mic": return hv.mic.fonte === "frontal" ? "Microfone da frente" : "Microfone principal"
         case "voz": return som.kronos ? "Ouvindo" : "Não escuta agora"
         case "palavra": var w = hv.v.palavra1; return w && w.v !== "no_wake_word" ? w.v.replace(/^.* - /, "").replace(" (OWW)", "") : "Não acorda pelo nome"
         case "pessoas": var ps = (pes.estado.pessoas || []).length; return ps ? ps + (ps > 1 ? " cadastradas" : " cadastrada") : "Separar a voz do fundo · cadastrar"

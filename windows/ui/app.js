@@ -29,7 +29,7 @@ const cabe = (x) => (!x[3] || !est.config.semCaixinha) && (x[0] !== 'sistema' ||
 function menu() {
   const t = (est.cx.dados && est.cx.dados.tocando) || {}, k = JSON.stringify([tela, est.config.temSistema, est.config.semCaixinha, !!est.config.caixinha, est.cx.estado, est.cx.detalhe, est.ha.estado, est.frigate.estado, t.titulo, t.artista, t.estado]); if (menu.k === k) return; menu.k = k;
   const foco = document.activeElement?.closest('#nav button')?.getAttribute('aria-label');
-  $('nav').replaceChildren(el('div', { class: 'marca' }, el('span', {}, 'CAIXINHA')), ...TELAS.filter(cabe).map(([q, n, l]) => el('button', { type: 'button', 'aria-current': q === (MAE[tela] || tela) ? 'page' : null, 'aria-label': l, title: l, onclick: () => vai(q) }, bola(n), el('span', {}, l))), el('div', { class: 'rodape' }, rodape()));
+  $('nav').replaceChildren(el('div', { class: 'marca' }, el('img', { src: 'icone.png', alt: '', draggable: 'false' }), el('span', {}, 'Caixinha')), ...TELAS.filter(cabe).map(([q, n, l]) => el('button', { type: 'button', 'aria-current': q === (MAE[tela] || tela) ? 'page' : null, 'aria-label': l, title: l, onclick: () => vai(q) }, bola(n), el('span', {}, l))), el('div', { class: 'rodape' }, rodape()));
   if (foco) $('nav').querySelector(`[aria-label="${foco}"]`)?.focus();
 }
 function vai(k) { desenha.vez++; if (k === 'cameras' && tela !== 'cameras' && modoCam !== 'vivo') { modoCam = 'vivo'; dia = null; momento = 0; eventoAberto = null; painelTempo = ''; } tela = k; editaIni = false; desenha(); const m = $('main'); m.classList.remove('entra'); void m.offsetWidth; m.classList.add('entra'); }
@@ -60,6 +60,7 @@ app.ouve((n) => {
   if (n.tipo === 'vai' && DEPENDE[n.tela]) vai(n.tela);
   if (n.tipo === 'pipOnde') { est.pipOnde = n.onde; pintaPrevia(); }
   if (n.tipo === 'detecta') detectou(n);
+  if (n.tipo === 'nome' && tela === 'kronos' && peloNome.pinta) peloNome.pinta();
   if (n.tipo === 'casa') { if (n.tudo) Casa.carrega().then(() => { if (casaTela.lista) casaTela.lista(); else if (tela === 'inicio') desenha(); }).catch(() => {}); else Casa.recebe(n.itens); }
   if (n.tipo === 'estado') {
     const a = est, foco = document.activeElement?.matches('input:not([type=range]),select'); est = n.estado; menu(); pintaCx(); pintaPrevia();

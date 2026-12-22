@@ -32,13 +32,13 @@ module.exports = ({ trata, cx, ha, cfg, conta, guarda, ligaHA, avisa, estado, ab
   let vozW = null, sessao = null;
   const diz = (x) => { if (vozW && !vozW.isDestroyed()) vozW.webContents.send('novidade', { tipo: 'voz', ...x }); };
   const paraVoz = () => { const s = sessao; sessao = null; if (s) { s.fim(); ha.ouvintes.delete(s.id); } };
-  async function chama() {
+  async function chama(antes) { // antes: o que a pessoa já falou logo depois do nome
     if (sessao) { paraVoz(); if (vozW && !vozW.isDestroyed()) vozW.hide(); return false; }
     if (ha.estado !== 'conectado') throw new Error('Conecte o Home Assistant primeiro');
     const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, l = Math.min(760, a.width - 40);
     const w = vozW && !vozW.isDestroyed() ? vozW : (vozW = simples({ width: l, height: 236, resizable: false, focusable: true, fullscreenable: false, transparent: true, backgroundColor: '#00000000', roundedCorners: false }, 'voz.html'));
     await w.pronta; if (w.isDestroyed()) return false; w.setBounds({ x: Math.round(a.x + (a.width - l) / 2), y: a.y + a.height - 236 - 12, width: l, height: 236 });
-    const s = (sessao = { id: 0, tubo: null, espera: [], acabou: false, fim() { if (this.acabou) return; this.acabou = true; if (this.tubo !== null) ha.bytes(Buffer.from([this.tubo])); } }); w.showInactive();
+    const s = (sessao = { id: 0, tubo: null, espera: antes ? [...antes] : [], doNome: !!antes, acabou: false, fim() { if (this.acabou) return; this.acabou = true; if (this.tubo !== null) ha.bytes(Buffer.from([this.tubo])); } }); w.showInactive();
     diz({ fase: 'ouvindo', mic: cfg().d.kronos.mic, saida: cfg().d.kronos.saida });
     const erro = (t) => { if (sessao !== s) return; diz({ fase: 'erro', texto: t }); paraVoz(); };
     try {
@@ -56,7 +56,19 @@ module.exports = ({ trata, cx, ha, cfg, conta, guarda, ligaHA, avisa, estado, ab
     return true;
   }
   trata('vozChama', () => chama());
-  trata('vozAudio', (_e, b) => { const s = sessao; if (!s || s.acabou) return false; const x = Buffer.from(b); if (x.length > 65536) return false; if (s.tubo === null) { if (s.espera.length < 100) s.espera.push(x); } else ha.bytes(Buffer.concat([Buffer.from([s.tubo]), x])); return true; });
+  const audio = (x) => { const s = sessao; if (!s || s.acabou || x.length > 65536) return false; if (s.tubo === null) { if (s.espera.length < 200) s.espera.push(x); } else ha.bytes(Buffer.concat([Buffer.from([s.tubo]), x])); return true; };
+  trata('vozAudio', (_e, b) => { if (sessao) sessao.doNome = false; return audio(Buffer.from(b)); });
+  // ---- chamar pelo nome (nome.js). Só vale com a caixinha em uso: é dela que vem o endereço do servidor de IA
+  let nomeW = null;
+  const nome = new (require('./nome').Nome)({
+    async onde() { if (cx.estado !== 'conectada') return ''; const c = ((await cx.servicos()).servicos || []).flatMap((x) => x.campos || []).find((x) => x.k === 'IA_LOCAL'); return c && c.valor ? c.valor.replace(/^\w+:\/\//, '').replace(/[:/].*$/, '') : ''; },
+    abre() { nomeW = simples({ width: 200, height: 100, focusable: false }, 'nome.html'); nomeW.webContents.setBackgroundThrottling(false); }, fecha() { if (nomeW && !nomeW.isDestroyed()) nomeW.destroy(); nomeW = null; },
+    acordou: (d) => chama(d).catch(() => {}), ocupado: () => !!sessao || !!(vozW && !vozW.isDestroyed() && vozW.isVisible()), mudou: () => conta({ tipo: 'nome', sit: nome.sit }), ...(process.env.CAIXINHA_IA_PORTA && !app.isPackaged ? { porta: Number(process.env.CAIXINHA_IA_PORTA) } : {}),
+  });
+  let nomeK = ''; const ajustaNome = () => { const c = cfg().d, quer = !!c.kronos.nome && !c.semCaixinha && !!c.caixinha && ha.estado === 'conectado' && cx.estado === 'conectada', k = JSON.stringify([quer, c.kronos.palavra, c.kronos.mic]); if (k === nomeK) return; const mic = nomeK && JSON.parse(nomeK)[2] !== c.kronos.mic; nomeK = k; if (mic) nome.ajusta(false); nome.ajusta(quer, c.kronos.palavra); };
+  setInterval(ajustaNome, 2000); app.on('before-quit', () => nome.ajusta(false));
+  trata('nomeAudio', (e, b) => { if (!nomeW || nomeW.isDestroyed() || e.sender !== nomeW.webContents) return; if (b === null) { nome.ajusta(false); nome.poe('sem microfone'); setTimeout(() => { if (nome.sit === 'sem microfone') nomeK = ''; }, 30000).unref(); return; } const x = Buffer.from(b); if (x.length > 65536) return; nome.audio(x); if (sessao && sessao.doNome) audio(x); });
+  trata('nomeSit', () => nome.sit);
   trata('vozFecha', () => { paraVoz(); if (vozW && !vozW.isDestroyed()) vozW.hide(); });
 
   require('./miniaturas')({ trata, cx }); require('./ssh')({ trata, cx });
@@ -113,7 +125,7 @@ module.exports = ({ trata, cx, ha, cfg, conta, guarda, ligaHA, avisa, estado, ab
   const marcaExt = async () => { const r = await procuraExt(); cfg().muda({ ext: { vista: Date.now() } }); avisa(); return r; };
   trata('extProcura', marcaExt);
   // ao abrir e uma vez por dia; só para quem já usa a extensão
-  const cuidaExt = () => { const f = async () => { if (!cfg().d.ext.auto || !versao(PARA())) return; await preparaExt().catch(() => {}); if (Date.now() - cfg().d.ext.vista > 86400000) await marcaExt().catch(() => {}); }; setTimeout(f, 20000); setInterval(f, 3600000); };
+  const cuidaExt = () => { const f = async () => { if (cfg().d.semCaixinha || !cfg().d.ext.auto || !versao(PARA())) return; await preparaExt().catch(() => {}); if (Date.now() - cfg().d.ext.vista > 86400000) await marcaExt().catch(() => {}); }; setTimeout(f, 20000); setInterval(f, 3600000); };
 
   // ---- ajustes: cópia das configurações, app Casa, atualização e atalhos
   const dono = (e) => BrowserWindow.fromWebContents(e.sender), GUARDA = ['regras', 'pip', 'quieto', 'atraso', 'bandeja', 'camera', 'haRegras', 'fixados', 'controle', 'tema', 'nomes', 'links', 'deck', 'flut', 'kronos', 'semCaixinha', 'inicio', 'inicioCasa', 'flutInicio', 'cxBlocos', 'avisaQueda', 'ext', 'frigate', 'ha'];

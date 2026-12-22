@@ -4,8 +4,9 @@ import QtQuick.Shapes
 Item {
     id: p
     property var jan: null           // a janela dele: decide pelo tamanho para onde vai, nao pelo do meio da animacao
+    readonly property bool dividindo: !!jan && raiz.dividida && (raiz.a === jan.uid || raiz.b === jan.uid)   // dividindo e sempre o card, mesmo com muito espaco
     property bool metade: height < 900
-    Binding { target: p; property: "metade"; when: !p.jan || p.jan.naTela; value: (p.jan ? p.jan.meta : p.height) < 900; restoreMode: Binding.RestoreNone }
+    Binding { target: p; property: "metade"; when: !p.jan || p.jan.naTela; value: p.dividindo || (p.jan ? p.jan.meta : p.height) < 900; restoreMode: Binding.RestoreNone }
     property bool card: cx.relogio.card
     Loader { anchors.fill: parent; active: !p.metade; source: "relogio/App.qml" }
     component Botoes: Row { spacing: 8

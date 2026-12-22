@@ -160,7 +160,7 @@ async function mudou(x) {
   const novo = {}; for (const k of ['regras', 'pip', 'quieto', 'atraso', 'bandeja', 'camera', 'haRegras', 'fixados', 'deck', 'flut', 'kronos', 'inicio', 'inicioCasa', 'flutInicio', 'cxBlocos', 'controle', 'tema', 'nomes', 'links', 'avisaQueda', 'ext']) if (k in x) novo[k] = x[k];
   if ('iniciar' in x && app.isPackaged) app.setLoginItemSettings({ openAtLogin: !!x.iniciar, args: ['--bandeja'] });
   if ('frigate' in x) { try { novo.frigate = limpaEndereco(x.frigate); } catch { throw new Error('Endereço inválido'); } }
-  if ('semCaixinha' in x) { novo.semCaixinha = !!x.semCaixinha; if (novo.semCaixinha) cx.desliga(); }
+  if ('semCaixinha' in x) { novo.semCaixinha = !!x.semCaixinha; if (novo.semCaixinha) { cx.desliga(); if (telaCx && !telaCx.isDestroyed()) telaCx.close(); } }
   if ('frigate' in novo && novo.frigate !== cfg.d.frigate) novo.daCaixinha = { ...cfg.d.daCaixinha, frigate: 'nao' };
   cfg.muda(novo);
   if (novo.pip) { if ('largura' in novo.pip) tamanhoPips(); if ('tela' in novo.pip || 'x' in novo.pip) levaPips(); if ('segundos' in novo.pip) for (const p of pips.values()) if (p.alerta) { conta(p); mandaPip(p); } }

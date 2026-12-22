@@ -106,6 +106,7 @@ BASE = f"caixinha/{NODE}"
 DISC = "homeassistant"
 NADA = "—"
 LOCAL_SINK = "caixinha_local"
+NOME_BONITO = {LOCAL_SINK: "Caixas de som"}  # vale ja, sem reiniciar o som
 SCAN_SECONDS = 15
 REFRESH_SECONDS = 5
 VISIVEL_SEGUNDOS = 180
@@ -186,7 +187,7 @@ def list_sinks():
             for s in json.loads(out):
                 if s["name"].startswith("sink-sunshine"):  # saidas virtuais do Sunshine: nao sao escolhas
                     continue
-                sinks[s["name"]] = s.get("description") or s["name"]
+                sinks[s["name"]] = NOME_BONITO.get(s["name"]) or s.get("description") or s["name"]
         except ValueError:
             pass
     return sinks

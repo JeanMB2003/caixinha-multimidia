@@ -39,8 +39,8 @@ E = {"volume": "number.caixinha_voz_mic_volume", "agc": "number.caixinha_voz_mic
      "sens1": "number.caixinha_voz_wake_word_1_sensitivity", "fim": "select.caixinha_voz_deteccao_de_fim_de_fala",
      "pensa": "switch.caixinha_voz_thinking_sound", "tocador": "media_player.caixinha_voz_media_player"}
 NADA = "no_wake_word"
-ENTRADAS = [("traseiro", "Microfone traseiro", "Entrada rosa da placa-mãe"),
-            ("frontal", "Microfone frontal", "Entrada da frente do gabinete")]
+ENTRADAS = [("traseiro", "Microfone principal", "Atrás do computador, entrada rosa"),
+            ("frontal", "Microfone da frente", "Na frente do gabinete")]
 FRASES = [
     "Kronos, acende a luz da garagem, por favor.", "Que horas são agora e que dia é hoje?",
     "Aumenta um pouco o volume da música da sala.", "Kronos, como vai ficar o tempo amanhã de manhã?",

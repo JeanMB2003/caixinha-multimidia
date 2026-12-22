@@ -10,10 +10,10 @@
 .cx-bt.forte:hover { background: #8ad6ff; }
 #caixinha-botoes.pequena .cx-bt { height: 34px; padding: 0 10px; }
 #caixinha-botoes.pequena .cx-bt span { display: none; }
-#caixinha-aviso { position: absolute; inset: 0; z-index: 58; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: #2a3140; text-align: center; padding: 16px; }
-#caixinha-aviso strong { font-size: 20px; font-weight: 600; }
-#caixinha-aviso > span { font-size: 14px; color: #ffffffc4; margin-bottom: 8px; }
-.cx-bola { width: 60px; height: 60px; border-radius: 30px; background: #7c6fe0; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; }
+#caixinha-aviso { position: absolute; top: 14px; left: 14px; z-index: 58; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 5px 0 13px; border-radius: 20px; background: #131c31e6; border: 1px solid #2b3a5c; font-size: 13.5px; font-weight: 600; pointer-events: none; }
+#caixinha-aviso .cx-volta { pointer-events: auto; display: inline-flex; align-items: center; gap: 5px; height: 30px; margin-left: 4px; padding: 0 12px 0 8px; border: 0; border-radius: 15px; background: #6CCBFF; color: #0A2A4D; font-size: 13px; font-weight: 600; cursor: pointer; }
+#caixinha-aviso .cx-volta:hover { background: #8ad6ff; }
+#caixinha-aviso .cx-volta svg { width: 16px; height: 16px; }
 #caixinha-mini { position: fixed; right: 20px; bottom: 20px; z-index: 2147483000; width: 360px; max-width: calc(100vw - 40px); display: none; align-items: center; gap: 8px; padding: 9px; border-radius: 18px; background: #131c31; border: 1px solid #2b3a5c; box-shadow: 0 10px 30px #0009; }
 #caixinha-mini.mostra { display: flex; }
 .cx-capa { flex: none; width: 42px; height: 42px; border-radius: 10px; background: #8c2f39 center / cover; display: flex; align-items: center; justify-content: center; }

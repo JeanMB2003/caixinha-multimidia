@@ -3,7 +3,7 @@ const PADRAO = { frigate: '', regras: [], pip: { segundos: 20, segue: true, x: n
   ha: '', haRegras: [], fixados: [], caixinha: null, daCaixinha: {}, semCaixinha: false, segredos: {},
   controle: { ligada: false, lado: 'direita', espera: 0, jogos: true, som: true, colar: true, velocidade: 0.8, teclado: [3, 120], mouse: [3, 121], borda: [3, 122] },
   tema: { qual: 'auto', fundo: 'desfocado', matiz: 222, destaque: null, mix: null, vivo: true, vel: 1 }, papelCx: null, nomes: { curto: true, repetido: true, meus: {} }, links: [], temSistema: false,
-  kronos: { atalho: '', mic: '', saida: '' },
+  kronos: { atalho: '', mic: '', saida: '', nome: false, palavra: 'hey_quiron' },
   avisaQueda: true, ext: { auto: true, vista: 0 },
   inicio: null, inicioCasa: null, flutInicio: null, cxBlocos: null, nomesCx: false, nomesFalta: {},
   deck: [[]], flut: { atalho: '', abre: 'resumido', fixo: false, x: null, y: null, sx: null, sy: null, largura: 640, altura: 760, larguraR: 420, alturaR: 740 } };

@@ -33,7 +33,6 @@ function gravaAtalho(qual) {
 function controleTela(m) {
   const c = est.config.controle, k = est.ctl, ok = est.cx.estado === 'conectada', ch = (n, a, b, x) => item(n, a, b, seletor(c[x], a, () => poeCtl({ [x]: !c[x] })));
   const at = (q, n, a, b) => el('div', { class: 'linha quebra' }, bola(n), dois(a, b), el('span', { 'data-atalho': q }, teclas(c[q])), bt('Trocar', () => gravaAtalho(q)));
-  const texto = el('input', { type: 'text', class: 'cresce', placeholder: 'Texto para escrever na caixinha', 'aria-label': 'Texto para escrever na caixinha' }), manda = async () => { if (!texto.value) return; try { await app.ctlEscreve(texto.value); texto.value = ''; } catch (e) { falha(e); } }; texto.onkeydown = (e) => { if (e.key === 'Enter') manda(); };
   const velho = el('div', { hidden: true });
   const usando = { pc: 'Agora: no PC', teclado: 'Agora: o teclado está na caixinha', tudo: 'Agora: o mouse e o teclado estão na caixinha' }[k.modo];
   m.append(titulo('Teclado e mouse', 'Use os deste PC na caixinha', bt('Voltar à Caixinha', () => vai('caixinha'), 'left')), velho,
@@ -44,7 +43,7 @@ function controleTela(m) {
         ch('full', 'Não passar em jogos', 'Quando houver algo em tela cheia', 'jogos')] : null)),
     el('div', { class: 'larga' }, cartao(el('h2', {}, 'Na caixinha'), el('span', { class: 'sub' }, 'Velocidade do mouse'), el('div', { class: 'linha quebra junta' }, [[0.5, 'Lenta'], [0.8, 'Normal'], [1.2, 'Rápida']].map(([v, l]) => pilula(l, c.velocidade === v, () => poeCtl({ velocidade: v })))),
       ch('vol', 'Avisar com um som', 'Quando passar e quando voltar', 'som'), ch('copia', 'Copiar e colar entre os dois', 'Copie texto em um e cole no outro', 'colar')),
-    cartao(el('h2', {}, 'Escrever um texto lá'), el('div', { class: 'linha' }, texto, bt('Escrever', manda))),
+    enviaTexto(),
     cartao(el('h2', {}, 'Ficou preso?'), el('span', { class: 'sub' }, 'Se a conexão cair, o app fechar ou o PC for bloqueado, tudo volta sozinho.'), bt('Trazer tudo para o PC', () => app.ctlVai('pc').then(() => recado('Tudo no PC')).catch(falha))))));
   app.lanMouse().then((l) => { if (!l || !velho.isConnected) return; velho.hidden = false; velho.replaceChildren(cartao(item('mouse', 'Lan Mouse aberto neste PC', 'Os dois juntos disputam o mouse. Importar traz o lado escolhido e fecha o antigo.', bt('Importar', async () => { try { await app.lanMouseImporta(); recado('Pronto. O app cuida do mouse agora.'); est = await app.estado(); desenha(); } catch (e) { falha(e); } }, null, true)))); }).catch(() => {});
 }

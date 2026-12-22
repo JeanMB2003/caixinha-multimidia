@@ -76,7 +76,7 @@ const reiniciaCx = async () => { if (await pergunta('Reiniciar a tela da caixinh
 const manutencao = () => el('div', { class: 'linha quebra' }, bt('Procurar versão', (e) => procuraVersao(e.currentTarget), 'restart'), bt('Fazer cópia', (e) => fazCopia(e.currentTarget), 'baixa'), bt('Reiniciar a tela', reiniciaCx, 'energia'));
 // blocos da página Caixinha: a pessoa escolhe a ordem, o lado e o que fica escondido
 let editaCx = false;
-const blocosCx = (apps) => ({ tela: ['Tela ao vivo', telaViva], musica: ['Música e som', () => cartao(musica(), volume(), el('span', { class: 'sub' }, 'Saída do som'), el('div', { class: 'linha quebra junta', 'data-cx': 'saidas' }, saidas()))], apps: ['Abrir na caixinha', () => cartao(el('h2', {}, 'Abrir na caixinha'), apps)], texto: ['Enviar texto', enviaTexto],
+const blocosCx = (apps) => ({ tela: ['Tela ao vivo', telaViva], musica: ['Música e som', () => cartao(musica(), volume(), el('span', { class: 'sub' }, 'Saída do som'), el('div', { class: 'linha quebra junta', 'data-cx': 'saidas' }, saidas()))], apps: ['Abrir na caixinha', () => cartao(el('h2', {}, 'Abrir na caixinha'), apps)],
   segunda: ['Teclado e mouse', segunda], bt: ['Bluetooth', () => el('section', { class: 'cartao', 'data-cx': 'bt' }, bluetooth())], ajustes: ['Tela e modos', telaCartao], ssh: ['Terminal (SSH)', terminalCx], manut: ['Manutenção', () => grupo('cx:manut', 'Manutenção', 'Versão, cópia e reinício', manutencao)],
   sair: ['Desconectar', () => cartao(item('link', 'Desconectar este PC', est.config.daCaixinha.ha === true ? 'A caixinha esquece este computador e o Home Assistant sai daqui' : 'A caixinha esquece este computador', bt('Desconectar', () => app.cxSair().catch(falha))))] });
 function caixinhaTela(m) {
@@ -84,7 +84,7 @@ function caixinhaTela(m) {
   const ok = est.cx.estado === 'conectada';
   m.append(titulo((est.cx.dados && est.cx.dados.nome) || c.nome, editaCx ? 'Arraste ou use as setas para deixar do seu jeito' : c.host + ' · ' + (ok ? 'tudo certo' : est.cx.detalhe || 'conectando'), editaCx && est.config.cxBlocos ? bt('Voltar ao padrão', () => mudaEDesenha({ cxBlocos: null }), 'restart') : null, est.cx.dados ? bt(editaCx ? 'Pronto' : 'Organizar', () => { editaCx = !editaCx; desenha(); }, editaCx ? 'check' : 'edita', editaCx) : null));
   if (!est.cx.dados) return; if (est.config.cxBlocos && !localStorage.getItem('cxSsh') && ![...est.config.cxBlocos.a, ...est.config.cxBlocos.b].includes('ssh')) est.config.cxBlocos.b.push('ssh'); // bloco novo aparece para quem já tinha arrumado a página
-  const apps = el('div', { class: 'appsg' }), l = blocosCx(apps), g = est.config.cxBlocos, cols = (g ? [g.a, g.b] : [['tela', 'musica', 'apps', 'texto'], ['segunda', 'bt', 'ajustes', 'ssh', 'manut', 'sair']]).map((x) => x.filter((k) => l[k]));
+  const apps = el('div', { class: 'appsg' }), l = blocosCx(apps), g = est.config.cxBlocos, cols = (g ? [g.a, g.b] : [['tela', 'musica', 'apps'], ['segunda', 'bt', 'ajustes', 'ssh', 'manut', 'sair']]).map((x) => x.filter((k) => l[k]));
   m.append(...blocos(l, cols, editaCx, (a, b) => { localStorage.setItem('cxSsh', '1'); return mudaEDesenha({ cxBlocos: { a, b } }); }));
   app.cxApps().then((l) => apps.replaceChildren(...l.map((a) => el('button', { type: 'button', class: 'appcx', title: 'Abrir ' + a.nome + ' na caixinha', onclick: () => cmd('abrir', a.id) }, appIcone(a), el('span', {}, a.nome))))).catch(() => apps.replaceChildren(nota('Sem resposta da caixinha.')));
   caixinhaTela.k = chaveCx(); pintaCx();

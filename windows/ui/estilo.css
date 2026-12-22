@@ -13,7 +13,7 @@ h1{margin:0;font-size:26px;font-weight:600;line-height:1.25}h2{margin:0;font-siz
 .barra{flex:none;height:44px;-webkit-app-region:drag}
 nav{flex:0 0 212px;padding:0 12px 16px;display:flex;flex-direction:column;gap:4px;overflow-y:auto;scrollbar-width:none}
 #nav{background:var(--lateral);border-right:1px solid var(--ln)}
-.marca{flex:none;height:56px;padding:0 10px;display:flex;align-items:center;font:700 17px/1 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:.09em;-webkit-app-region:drag}.marca span{background:linear-gradient(90deg,var(--tx) 45%,var(--ac) 85%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.marca{flex:none;height:56px;padding:0 10px;display:flex;align-items:center;gap:9px;font:650 20px/1 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.01em;-webkit-app-region:drag}.marca img{width:32px;height:32px}.marca span{background:linear-gradient(90deg,var(--tx) 45%,var(--ac) 85%);-webkit-background-clip:text;background-clip:text;color:transparent}
 nav>button{flex:none;height:46px;padding:0 10px;border-radius:14px;background:transparent;font-weight:600;display:flex;align-items:center;gap:12px;text-align:left;transition:background-color .15s}
 nav>button:hover{background:var(--s2)}nav>button[aria-current]{background:var(--sel);box-shadow:inset 0 0 0 1px var(--ln)}
 nav>button .bola{width:32px;height:32px;border-radius:16px;box-shadow:0 2px 6px #0004}
