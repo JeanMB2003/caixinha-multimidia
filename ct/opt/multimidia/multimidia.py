@@ -63,15 +63,10 @@ import borda_mouse  # noqa: E402
 import appinfo_ui  # noqa: E402
 rapida_ui.M = appinfo_ui.M = sys.modules[__name__]
 
-def _conexao(k, padrao):  # app Conexoes (/etc/multimidia/conexoes.env)
-    try:
-        for _l in open("/etc/multimidia/conexoes.env", encoding="utf8"):
-            _k, _, _v = _l.strip().partition("=")
-            if _k == k and _v.strip():
-                return _v.strip()
-    except OSError:
-        pass
-    return padrao
+from nucleo.conexoes import conexao as _conexao  # noqa: E402
+from nucleo.ponte import ponte_chave, ponte_inicia  # noqa: E402,F401
+from nucleo.tocadores import Mpris  # noqa: E402
+from nucleo.ytmusic import YTM, ytm, ytm_ir_para, ytm_itens, ytm_tocar  # noqa: E402,F401
 
 
 API = _conexao("MA_URL", "http://127.0.0.1:8095").rstrip("/")
@@ -142,246 +137,6 @@ RELOGIO_CONF = "/var/lib/multimidia/relogio.json"  # card do player no Relogio d
 ALTURA_MIN = {"ytmusic": 470, "radio": 330, None: 420, "apps": 420, "relogio": 500, "links": 440,
               "cameras": 520, "casa": 480, "sistema": 480}
 LARGURA_MIN = {"ytmusic": 480, "chromium": 480, "cameras": 520, "casa": 520}  # deitada (o resto: 420)  # None = relogio + player (capa, tempo e botoes inteiros)  # retrato: apps em "cheia" | "cima" | "baixo"
-
-# YT Music: plugin "API Server" (127.0.0.1:26538), o mesmo que a telinha usa
-YTM = _conexao("YTM_URL", "http://127.0.0.1:26538").rstrip("/")
-_ytm_tok = {"v": None}
-
-
-def ytm(metodo, caminho, dados=None):
-    import urllib.error
-    for tentativa in (1, 2):
-        if not _ytm_tok["v"]:
-            req = urllib.request.Request(f"{YTM}/auth/caixinha-bt", method="POST")
-            with urllib.request.urlopen(req, timeout=8) as r:
-                _ytm_tok["v"] = json.loads(r.read())["accessToken"]
-        req = urllib.request.Request(YTM + caminho, method=metodo,
-                                     data=json.dumps(dados).encode() if dados is not None else None,
-                                     headers={"Authorization": f"Bearer {_ytm_tok['v']}", "Content-Type": "application/json"})
-        try:
-            with urllib.request.urlopen(req, timeout=20) as r:
-                corpo = r.read()
-                return json.loads(corpo) if corpo else None
-        except urllib.error.HTTPError as e:
-            if e.code == 401 and tentativa == 1:
-                _ytm_tok["v"] = None
-                continue
-            raise
-
-
-def ytm_itens(resposta, limite=10):
-    """Resposta do YouTube Music -> [{"id", "t", "a"}], musicas antes dos videos (igual a telinha)."""
-    itens, vistos = [], set()
-
-    def texto(col):
-        return "".join(x.get("text", "") for x in col.get("musicResponsiveListItemFlexColumnRenderer", {})
-                       .get("text", {}).get("runs", []))
-
-    def anda(o):
-        if isinstance(o, dict):
-            r = o.get("musicResponsiveListItemRenderer")
-            if r:
-                cols = r.get("flexColumns", [])
-                vid = (r.get("playlistItemData") or {}).get("videoId")
-                for run in (cols[0].get("musicResponsiveListItemFlexColumnRenderer", {}).get("text", {})
-                            .get("runs", []) if cols else []):
-                    vid = vid or run.get("navigationEndpoint", {}).get("watchEndpoint", {}).get("videoId")
-                if vid and vid not in vistos and cols:
-                    vistos.add(vid)
-                    sub = texto(cols[1]) if len(cols) > 1 else ""
-                    musica = sub.startswith(("Música", "Song"))
-                    for pre in ("Música • ", "Song • ", "Vídeo • ", "Video • "):
-                        sub = sub[len(pre):] if sub.startswith(pre) else sub
-                    itens.append({"id": vid, "t": texto(cols[0])[:90], "a": sub[:90], "m": musica})
-            for v in o.values():
-                anda(v)
-        elif isinstance(o, list):
-            for v in o:
-                anda(v)
-    anda(resposta)
-    itens.sort(key=lambda x: not x["m"])
-    return itens[:limite]
-
-
-def _fila():
-    """[(videoId, tocando)] da fila do YT Music."""
-    out = []
-    for it in (ytm("GET", "/api/v1/queue") or {}).get("items") or []:
-        r = it.get("playlistPanelVideoRenderer") or ((it.get("playlistPanelVideoWrapperRenderer") or {})
-                                                     .get("primaryRenderer") or {}).get("playlistPanelVideoRenderer") or {}
-        out.append((r.get("videoId"), bool(r.get("selected"))))
-    return out
-
-
-def ytm_tocar(video_id, ja=True):
-    """ja=True: toca agora (entra logo depois da atual e vai direto para esse item da fila); False: fim da fila.
-    (Antes: inseria e mandava "proxima" depois de 0,6 s - se a fila demorava, tocava outra musica.)"""
-    if not ja:
-        ytm("POST", "/api/v1/queue", {"videoId": video_id, "insertPosition": "INSERT_AT_END"})
-        return
-    antes = _fila()
-    atual = next((i for i, (_v, sel) in enumerate(antes) if sel), None)
-    ytm("POST", "/api/v1/queue", {"videoId": video_id, "insertPosition": "INSERT_AFTER_CURRENT_VIDEO"})
-    alvo, fim = None, time.time() + 4
-    while time.time() < fim:
-        f = _fila()
-        # a fila cresceu e o item logo depois da atual e o pedido (so tamanho maior: a fila pode ter repetidas)
-        if atual is not None and len(f) > len(antes) and len(f) > atual + 1 and f[atual + 1][0] == video_id:
-            alvo = atual + 1
-            break
-        time.sleep(0.15)
-    if alvo is not None:
-        ytm("PATCH", "/api/v1/queue", {"index": alvo})
-    else:  # fila sem item "tocando" (ex.: vazia): o jeito antigo
-        ytm("POST", "/api/v1/next")
-    time.sleep(0.3)
-    ytm("POST", "/api/v1/play")
-def ytm_ir_para(seg, video_id=None, prazo=8.0):
-    """Pula para seg segundos. Com video_id: espera o YT Music estar tocando esse video (o pedido feito antes do
-    video novo carregar era perdido e ele comecava do zero)."""
-    if not seg or seg <= 2:
-        return
-    fim = time.time() + prazo
-    while video_id and time.time() < fim:
-        s = ytm("GET", "/api/v1/song") or {}
-        # acabou de comecar (se ja era a mesma musica, a copia antiga - no meio - nao conta)
-        if s.get("videoId") == video_id and not s.get("isPaused") and (s.get("songDuration") or 0) > 0 \
-                and (s.get("elapsedSeconds") or 0) <= 4:
-            break
-        time.sleep(0.3)
-    time.sleep(0.3)
-    ytm("POST", "/api/v1/seek-to", {"seconds": int(seg)})
-
-
-# ---------------------------------------------------------------- ponte da extensao "Tocar na Caixinha"
-# A extensao do navegador (PC) manda o video do YouTube / YT Music que esta tocando para ca: POST
-# http://<caixinha>:8097/tocar {"chave", "video", "t"}. A chave (aleatoria, em PONTE_CHAVE) e colada uma vez nas
-# opcoes da extensao; sem ela nada toca (a porta fica aberta so na rede da casa).
-PONTE_PORTA = 8097
-PONTE_CHAVE = "/var/lib/multimidia/ponte.chave"
-
-
-def ponte_chave():
-    try:
-        return open(PONTE_CHAVE).read().strip()
-    except OSError:
-        import secrets
-        c = secrets.token_hex(8)
-        try:
-            with open(PONTE_CHAVE, "w") as f:
-                f.write(c + "\n")
-            os.chmod(PONTE_CHAVE, 0o600)
-        except OSError as e:
-            print("ponte:", e, flush=True)
-        return c
-
-
-def ponte_inicia(central):
-    import re
-    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    chave = ponte_chave()
-
-    class H(BaseHTTPRequestHandler):
-        def _resp(self, code, d):
-            corpo = json.dumps(d).encode()
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
-            self.send_header("Content-Length", str(len(corpo)))
-            self.end_headers()
-            self.wfile.write(corpo)
-
-        def do_OPTIONS(self):
-            self._resp(204, {})
-
-        def _papel_tok(self):
-            from urllib.parse import parse_qs, urlparse
-            t = (parse_qs(urlparse(self.path).query).get("t") or [""])[0]
-            pp = getattr(central, "papel", None)
-            return pp is not None and pp.token_ok(t)
-
-        def do_GET(self):
-            if self.path.startswith("/papel"):  # pagina de envio da foto (Papel de parede > Sua foto)
-                if not self._papel_tok():
-                    corpo = ("<h3 style='font-family:sans-serif'>Link vencido ou incompleto.</h3><p style='font-family:"
-                             "sans-serif'>Na caixinha, toque em <b>Sua foto</b> e abra o endereço completo que aparece "
-                             "lá (termina com <b>?t=</b> e um código), ou leia o QR code.</p>")
-                else:
-                    import papel_ui
-                    corpo = papel_ui.PAGINA_ENVIO
-                corpo = corpo.encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(corpo)))
-                self.end_headers()
-                self.wfile.write(corpo)
-                return
-            self._resp(200, {"ok": True, "nome": getattr(central, "nome_caixinha", None) or "Caixinha"}
-                       if self.path.startswith("/status") else {"ok": False})
-
-        def do_POST(self):
-            if self.path.startswith("/papel"):
-                if not self._papel_tok():
-                    return self._resp(403, {"ok": False, "erro": "Link vencido: toque em Sua foto na caixinha de novo"})
-                n = int(self.headers.get("Content-Length") or 0)
-                if n <= 0 or n > 40 * 1024 * 1024:
-                    return self._resp(413, {"ok": False, "erro": "Foto grande demais (máx. 40 MB)"})
-                dados = self.rfile.read(n)
-                try:
-                    central.papel.recebeu(dados, self.headers.get("Content-Type") or "image/jpeg")
-                except Exception as e:
-                    return self._resp(400, {"ok": False, "erro": str(e)})
-                return self._resp(200, {"ok": True})
-            try:
-                n = min(int(self.headers.get("Content-Length") or 0), 4096)
-                d = json.loads(self.rfile.read(n) or b"{}")
-            except ValueError:
-                return self._resp(400, {"ok": False, "erro": "json"})
-            if d.get("chave") != chave:
-                return self._resp(403, {"ok": False, "erro": "chave errada"})
-            if self.path.startswith("/tocar"):
-                vid = str(d.get("video") or "")
-                if not re.fullmatch(r"[A-Za-z0-9_-]{11}", vid):
-                    return self._resp(400, {"ok": False, "erro": "video"})
-                try:
-                    t = float(d.get("t") or 0)
-                except ValueError:
-                    t = 0
-                try:
-                    atual = ytm("GET", "/api/v1/song") or {}
-                    if atual.get("videoId") == vid:  # ja esta tocando essa: so vai para o ponto (fila intacta)
-                        ytm("POST", "/api/v1/seek-to", {"seconds": int(t)})
-                        if atual.get("isPaused"):
-                            ytm("POST", "/api/v1/play")
-                    else:
-                        ytm_tocar(vid, True)
-                        ytm_ir_para(t, vid)
-                except Exception as e:
-                    return self._resp(502, {"ok": False, "erro": f"YT Music da caixinha: {e}"})
-                GLib.idle_add(central._aviso, f"Do PC: {d.get('titulo') or 'YouTube'}"[:80], 3, "cast")
-                return self._resp(200, {"ok": True})
-            if self.path.startswith("/controle"):  # play/pause/next/previous a partir do PC
-                acao = {"play": "/api/v1/toggle-play", "next": "/api/v1/next", "previous": "/api/v1/previous"}.get(
-                    d.get("acao"))
-                if not acao:
-                    return self._resp(400, {"ok": False})
-                try:
-                    ytm("POST", acao)
-                except Exception as e:
-                    return self._resp(502, {"ok": False, "erro": str(e)})
-                return self._resp(200, {"ok": True})
-            self._resp(404, {"ok": False})
-
-        def log_message(self, *a):
-            pass
-    try:
-        srv = ThreadingHTTPServer(("0.0.0.0", PONTE_PORTA), H)
-    except OSError as e:
-        print("ponte: porta", PONTE_PORTA, e, flush=True)
-        return
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-
 
 ICONE_APP = {  # icone do proprio app, se instalado (fica dentro do circulo)
     "ytmusic": ["/usr/share/icons/hicolor/512x512/apps/youtube-music.png",
@@ -728,194 +483,6 @@ def limpa(container):
 
 
 # ---------------------------------------------------------------- MPRIS (reprodutores)
-class Mpris:
-    def __init__(self, ao_mudar):
-        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-        self.ao_mudar = ao_mudar
-        self.escolhido = None
-        self.players = {}  # nome dbus -> dict
-        self.bus.signal_subscribe("org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged",
-                                  "/org/freedesktop/DBus", None, Gio.DBusSignalFlags.NONE,
-                                  lambda *a: GLib.timeout_add(400, self.atualiza), None)
-        self.bus.signal_subscribe(None, "org.freedesktop.DBus.Properties", "PropertiesChanged",
-                                  "/org/mpris/MediaPlayer2", None, Gio.DBusSignalFlags.NONE,
-                                  lambda *a: GLib.idle_add(self.atualiza), None)
-        GLib.timeout_add_seconds(3, lambda: (self.atualiza(), True)[1])
-        self.atualiza()
-
-    def _nomes(self):
-        try:
-            r = self.bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
-                                   "ListNames", None, None, Gio.DBusCallFlags.NONE, 1000, None)
-            return [n for n in r.unpack()[0] if n.startswith("org.mpris.MediaPlayer2.")]
-        except GLib.Error:
-            return []
-
-    def _prop(self, nome, iface, prop):
-        try:
-            r = self.bus.call_sync(nome, "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "Get",
-                                   GLib.Variant("(ss)", (iface, prop)), None, Gio.DBusCallFlags.NONE, 800, None)
-            return r.unpack()[0]
-        except GLib.Error:
-            return None
-
-    @staticmethod
-    def _nome_amigavel(dbus_nome, ident):
-        if "media_player" in dbus_nome.lower() or "media player" in str(ident).lower():
-            # celular por Bluetooth (mpris-proxy / AVRCP): "S23 de Jean Media Player" -> "S23 de Jean"
-            nome = str(ident).replace("_", " ")
-            return nome.replace("Media Player", "").strip() or "Celular"
-        n = (dbus_nome + " " + str(ident)).lower()
-        for chave, nome in (("shortwave", "Rádio"), ("youtube", "YT Music"), ("chromium", "YT Music"),
-                            ("mpd", "Music Assistant")):
-            if chave in n:
-                return nome
-        return ident
-
-    # -- MPD (Music Assistant / HA): nao tem MPRIS, e lido direto pelo socket
-    @staticmethod
-    def _mpd(*cmds):
-        import socket
-        try:
-            with socket.create_connection((_conexao("MPD_HOST", "127.0.0.1"), int(_conexao("MPD_PORT", "6600"))), timeout=1) as s:
-                f = s.makefile("rw", encoding="utf8", newline="\n")
-                f.readline()
-                out = {}
-                for c in cmds:
-                    f.write(c + "\n"); f.flush()
-                    while True:
-                        l = f.readline()
-                        if not l or l.startswith("OK") or l.startswith("ACK"):
-                            break
-                        k, _, v = l.rstrip("\n").partition(": ")
-                        out.setdefault(k, v)
-                return out
-        except OSError:
-            return None
-
-    def _ler_mpd(self):
-        d = self._mpd("status", "currentsong")
-        if d is None:
-            return None
-        if "/announcement/" in (d.get("file") or ""):
-            # anuncio do Music Assistant (resposta do assistente de voz): toca por cima, nao e reprodutor
-            # (senao a regra "um reprodutor por vez" pausava o YT Music a cada resposta)
-            return None
-        estado = {"play": "Playing", "pause": "Paused"}.get(d.get("state"), "Stopped")
-        titulo = d.get("Title") or d.get("Name") or (os.path.basename(d["file"]) if d.get("file") else "")
-        if estado == "Stopped" and not titulo:
-            return None  # MPD parado e vazio: nao aparece como reprodutor
-        return {"nome": "Music Assistant", "estado": estado, "titulo": titulo,
-                "artista": d.get("Artist") or d.get("Album") or "", "capa": "",
-                "duracao": float(d.get("duration") or d.get("Time") or 0), "trackid": "", "pode_seek": True}
-
-    def atualiza(self):
-        novos = {}
-        for n in self._nomes():
-            md = self._prop(n, "org.mpris.MediaPlayer2.Player", "Metadata") or {}
-            ident = self._prop(n, "org.mpris.MediaPlayer2", "Identity") or n.rsplit(".", 1)[-1]
-            artista = md.get("xesam:artist") or []
-            novos[n] = {
-                "nome": self._nome_amigavel(n, ident),
-                "estado": self._prop(n, "org.mpris.MediaPlayer2.Player", "PlaybackStatus") or "Stopped",
-                "titulo": md.get("xesam:title") or "",
-                "artista": ", ".join(artista) if isinstance(artista, list) else str(artista),
-                "capa": md.get("mpris:artUrl") or "",
-                "duracao": (md.get("mpris:length") or 0) / 1e6,  # s (radio ao vivo: 0)
-                "trackid": md.get("mpris:trackid") or "",
-                "pode_seek": bool(self._prop(n, "org.mpris.MediaPlayer2.Player", "CanSeek")),
-            }
-        mpd = self._ler_mpd()
-        if mpd:
-            novos["mpd"] = mpd
-
-        # um reprodutor por vez: quem acabou de comecar a tocar pausa os outros
-        comecou = [k for k, v in novos.items()
-                   if v["estado"] == "Playing" and self.players.get(k, {}).get("estado") != "Playing"]
-        if comecou and self.players:  # na 1a leitura (central recem-aberta) nao pausa ninguem
-            novo = comecou[-1]
-            self.escolhido = novo
-            for k, v in novos.items():
-                if k != novo and v["estado"] == "Playing":
-                    self._comando(k, "Pause")
-                    v["estado"] = "Paused"
-
-        if novos != self.players:
-            self.players = novos
-            if self.escolhido not in novos:
-                tocando = [k for k, v in novos.items() if v["estado"] == "Playing"]
-                self.escolhido = tocando[0] if tocando else (next(iter(novos)) if novos else None)
-            self.ao_mudar()
-        return False
-
-    def atual(self):
-        tocando = [k for k, v in self.players.items() if v["estado"] == "Playing"]
-        if self.escolhido in self.players and (self.players[self.escolhido]["estado"] == "Playing" or not tocando):
-            return self.escolhido
-        return tocando[0] if tocando else self.escolhido
-
-    def _comando(self, n, metodo):
-        if n == "mpd":
-            st = (self.players.get("mpd") or {}).get("estado")
-            cmd = {"Pause": "pause 1", "Play": "play", "Next": "next", "Previous": "previous",
-                   "PlayPause": "pause 1" if st == "Playing" else "play"}.get(metodo)
-            if cmd:
-                self._mpd(cmd)
-            return
-        self.bus.call(n, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", metodo,
-                      None, None, Gio.DBusCallFlags.NONE, 2000, None, None, None)
-
-    def chama(self, metodo):
-        n = self.atual()
-        if n:
-            self._comando(n, metodo)
-            GLib.timeout_add(500, self.atualiza)
-
-    # -- tempo de reproducao (barra de progresso do player): a posicao nao tem aviso, e lida a cada segundo
-    def posicao(self, cb):
-        """cb(posicao_s, duracao_s, pode_buscar) do reprodutor atual (assincrono, nao trava a tela)."""
-        n = self.atual()
-        p = self.players.get(n or "", {})
-        if not n or not p:
-            cb(0, 0, False)
-            return
-        if n == "mpd":
-            d = self._mpd("status") or {}
-            cb(float(d.get("elapsed") or 0), float(d.get("duration") or p.get("duracao") or 0), True)
-            return
-
-        def pronto(bus, res):
-            try:
-                pos = bus.call_finish(res).unpack()[0] / 1e6
-            except GLib.Error:
-                pos = 0
-            cb(pos, p.get("duracao", 0), p.get("pode_seek", False))
-        self.bus.call(n, "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "Get",
-                      GLib.Variant("(ss)", ("org.mpris.MediaPlayer2.Player", "Position")), None,
-                      Gio.DBusCallFlags.NONE, 800, None, pronto)
-
-    def busca_tempo(self, seg):
-        """Vai para seg segundos da faixa atual."""
-        n = self.atual()
-        p = self.players.get(n or "", {})
-        if not n or not p:
-            return
-        if n == "mpd":
-            self._mpd(f"seekcur {max(0, seg):.1f}")
-            return
-        if p.get("trackid"):
-            self.bus.call(n, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "SetPosition",
-                          GLib.Variant("(ox)", (p["trackid"], int(max(0, seg) * 1e6))), None,
-                          Gio.DBusCallFlags.NONE, 2000, None, None, None)
-            return
-
-        def com_pos(pos, _d, _p):  # sem trackid: Seek e relativo a posicao atual
-            self.bus.call(n, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "Seek",
-                          GLib.Variant("(x)", (int((seg - pos) * 1e6),)), None,
-                          Gio.DBusCallFlags.NONE, 2000, None, None, None)
-        self.posicao(com_pos)
-
-
 # ---------------------------------------------------------------- painel de audio (pagina e flutuante)
 def linha_aparelho(nome, sub, botoes, compacto=False):
     l = Gtk.Box(spacing=8)
@@ -1820,6 +1387,10 @@ class Central(Gtk.Application):
                                                      "drawer": lambda: self.drawer.alterna()}.get(
             v.get_string(), lambda: self.abrir(v.get_string()))())
         self.add_action(acao)
+        link = Gio.SimpleAction.new("link", GLib.VariantType.new("s"))  # app do PC: abre o site aqui
+        link.connect("activate", lambda _a, v: self.abre_link(v.get_string())
+                     if v.get_string().lower().startswith(("http://", "https://")) else None)
+        self.add_action(link)
         tela = Gio.SimpleAction.new("tela", GLib.VariantType.new("s"))  # "paisagem" | "retrato" (scripts/HA)
         tela.connect("activate", lambda _a, v: self.trocar_orientacao(v.get_string()) if v.get_string() in MODOS else None)
         self.add_action(tela)
@@ -1894,7 +1465,7 @@ class Central(Gtk.Application):
             elif nome == "cx":  # Conexoes > detalhe, com o 1o campo em foco (teste do teclado virtual)
                 self.abrir("conexoes")
                 self.conexoes.abre(arg or "ha")
-                GLib.timeout_add(400, lambda: (list(self.conexoes.entradas.values())[0].grab_focus(), False)[1])
+                GLib.timeout_add(400, lambda: ([e.grab_focus() for e in list(self.conexoes.entradas.values())[:1]], False)[1])
             elif nome == "aj_volta":
                 self.ajustes.volta()
             elif nome == "limite_demo":  # teste: a pergunta do limite de apps (sem fechar nada de verdade)
@@ -1986,8 +1557,14 @@ class Central(Gtk.Application):
                 tema.muda(fonte_auto=val == "1")
             elif k == "foto":
                 self.papel.abre_foto()
+            elif k == "apaga":
+                tema.apaga_papel(val)
+                self.papel._monta_grade()
         acao_tema.connect("activate", tema_cmd)
         self.add_action(acao_tema)
+        pc = Gio.SimpleAction.new("pc", GLib.VariantType.new("s"))  # app do PC: "chave=valor"
+        pc.connect("activate", lambda _a, v: self._pc(*v.get_string().partition("=")[::2]))
+        self.add_action(pc)
         aviso = Gio.SimpleAction.new("aviso", GLib.VariantType.new("s"))  # mensagens de scripts
         aviso.connect("activate", lambda _a, v: self._aviso(v.get_string(), 6))
         self.add_action(aviso)
@@ -2003,7 +1580,6 @@ class Central(Gtk.Application):
         threading.Thread(target=self._ouve_midia, daemon=True).start()
         threading.Thread(target=self._vigia_ocioso, daemon=True).start()
         threading.Thread(target=self._vigia_atividade, daemon=True).start()
-        threading.Thread(target=self._vigia_lan_mouse, daemon=True).start()
         self._usb_antes = self._usb_lista()
         GLib.timeout_add_seconds(3, self._vigia_usb)
         ponte_inicia(self)  # extensao "Tocar na Caixinha" (YouTube / YT Music do PC)
@@ -2076,27 +1652,6 @@ class Central(Gtk.Application):
         self._usb_antes = agora
         return True
 
-    def _vigia_lan_mouse(self):
-        """Log do Lan Mouse: o PC parou de responder -> aviso; voltou -> aviso (so depois de ter caido)."""
-        caiu = False
-        while True:
-            try:
-                p = subprocess.Popen(["journalctl", "-u", "lan-mouse-caixinha", "-f", "-n", "0", "-o", "cat"],
-                                     stdout=subprocess.PIPE, text=True)
-                for linha in p.stdout:
-                    if "did not respond, closing connection" in linha or "connection closed" in linha:
-                        if not caiu:
-                            caiu = True
-                            print("lan mouse: desconectado", flush=True)
-                            GLib.idle_add(lambda: (self._aviso("Lan Mouse desconectado do PC", 6, "mouse"), False)[1])
-                    elif caiu and ("acknowledged the connection" in linha or "entered this device" in linha):
-                        caiu = False
-                        print("lan mouse: conectado", flush=True)
-                        GLib.idle_add(lambda: (self._aviso("Lan Mouse conectado", 3, "mouse"), False)[1])
-            except Exception as e:
-                print("vigia lan mouse:", e, flush=True)
-            time.sleep(5)
-
     def _vigia_atividade(self):
         """Qualquer mexida no sway (toque, mouse do Lan Mouse / Sunshine, teclado) conta como "em uso" para o modo
         descanso. O Lan Mouse mexe pelo proprio sway (nao cria /dev/input): so o aviso de ocioso do sway ve ele.
@@ -2158,6 +1713,8 @@ class Central(Gtk.Application):
                                 if tipo == 1 and (0x110 <= cod <= 0x117 or cod == 0x14a):
                                     self._botao_em = time.time()
                                     self._botao_apertado = val != 0
+                                    if val == 1:
+                                        self._apertou_em = time.time()  # aviso aberto: tocar fora fecha
                     except OSError:  # dispositivo sumiu (Moonlight desconectou)
                         for d, f in list(fds.items()):
                             if f == fd:
@@ -2817,14 +2374,29 @@ class Central(Gtk.Application):
         self._pag_metade = ident
         self._mostra_metade(metade, "pagina")
 
-    def abre_link(self, u):
-        """Abre o site no Chromium e traz o Chromium para a tela."""
-        cmd = (self.cat.apps.get("chromium").cmd if self.cat.apps.get("chromium") else None) or ["chromium"]
+    def abre_link(self, u, app=None):
+        """Abre o site no navegador padrao (pergunta qual, se faltar escolher) e traz ele para a tela."""
+        import navegador
+        app = app or navegador.atual(self.cat)
+        if app is None:
+            if navegador.lista(self.cat):
+                navegador.pergunta(self, lambda a: self.abre_link(u, a))
+            else:
+                self._aviso("Nenhum navegador instalado", 3, "public")
+            return
         env = {k: v for k, v in os.environ.items() if k != "LD_PRELOAD"}
-        aberto = any(rx_casa(APP_RX.get("chromium", "(?i)chromium"), a) for a in app_ids_abertos())
-        log = open("/var/log/multimidia/app-chromium.log", "ab")
-        subprocess.Popen([cmd[0], u], stdout=log, stderr=log, start_new_session=True, env=env)
-        GLib.timeout_add(300 if aberto else 1800, lambda: (self.abrir("chromium", mostrar=True), False)[1])
+        rx = APP_RX.get(app.id) or app.rx
+        with open(f"/var/log/multimidia/app-{app.id}.log", "ab") as log:
+            subprocess.Popen(navegador.comando(app, u), stdout=log, stderr=log, start_new_session=True, env=env)
+
+        def traz(faltam=60):  # so depois que a janela existe: antes disso, abrir() lancaria outra copia dele
+            if any(rx_casa(rx, a) for a in app_ids_abertos()):
+                self.abrir(app.id, mostrar=True)
+            elif faltam:
+                GLib.timeout_add(300, lambda: (traz(faltam - 1), False)[1])
+            else:
+                self._aviso(f"{app.nome} não abriu", 3, "public")
+        GLib.timeout_add(300, lambda: (traz(), False)[1])
 
     def abrir_na_metade(self, ident, metade):
         """Menu do app na barra: abre o app numa metade da tela dividida (cima / baixo)."""
@@ -3108,6 +2680,29 @@ class Central(Gtk.Application):
             self._brilho_ddc.consulta(lambda _v: None)  # ja le uma vez: o 1o painel aberto mostra o brilho na hora
         return self._brilho_ddc
 
+    def _pc(self, k, v):
+        """Ajustes vindos do app do Windows (caixinha-bt/pc_mais.py ja conferiu os valores)."""
+        import ajustes_ui
+        if k == "brilho":
+            self.brilho_ddc().define(int(v))
+        elif k == "ajuste":
+            ajustes_ui.poe(**json.loads(v))
+        elif k == "descanso":
+            (self.descanso.abre if v == "1" else self.descanso.fecha)()
+        elif k == "camera":
+            if v:
+                self.cam_tela_cheia(v)
+            elif hasattr(self, "_cam_cheia"):
+                self._cam_cheia_fecha()
+        elif k == "texto":
+            self._aviso("Texto do PC copiado", 3, "content_paste")
+        elif k == "links":
+            self.pag_apps["links"]._le()
+            self.pag_apps["links"].desenha()
+        elif k == "reiniciar":
+            self._aviso("Reiniciando a interface…", 2, "restart_alt")
+            GLib.timeout_add(500, lambda: os._exit(0))
+
     def cam_tela_cheia(self, cam):
         """Video da camera na tela toda (por cima da barra); tocar fecha. Usa o mesmo video do app/card."""
         if not hasattr(self, "_cam_cheia"):
@@ -3275,6 +2870,43 @@ class Central(Gtk.Application):
             self._aviso(texto, 6, ic, lambda: self.abrir_camera(cam))
         return False
 
+    # tocar / clicar fora do aviso fecha ele, sem roubar o toque de quem esta embaixo. O toque e o mouse daqui chegam
+    # pelo /dev/input (_vigia_ocioso); o mouse do app do PC, pelo arquivo que o conector marca a cada clique
+    CLIQUE_PC = "/run/som/clique-pc"
+
+    def aviso_aberto(self):
+        return any(w is not None and w.get_visible() and not getattr(w, "_saindo", False)
+                   for w in (getattr(self, "_al_win", None), getattr(self, "toast", None)))
+
+    def _vigia_fora(self, w, fecha):
+        w._abriu_em = time.time()
+        if getattr(w, "_vigia_job", None):
+            return
+
+        def olha():
+            if not w.get_visible() or getattr(w, "_saindo", False):
+                w._vigia_job = None
+                return False
+            try:
+                pc = os.stat(self.CLIQUE_PC).st_mtime
+            except OSError:
+                pc = 0
+            t, agora = max(getattr(self, "_apertou_em", 0), pc), time.time()
+            # o proprio aviso conta o toque um instante depois do /dev/input: espera para saber se foi nele
+            if t > w._abriu_em + 0.2 and agora - t > 0.15 and abs(t - getattr(w, "_dentro_em", 0)) > 0.6:
+                w._vigia_job = None
+                fecha()
+                return False
+            return True
+        w._vigia_job = GLib.timeout_add(100, olha)
+
+    @staticmethod
+    def _marca_dentro(w, filho):
+        g = Gtk.GestureClick(button=0)
+        g.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        g.connect("pressed", lambda *_: setattr(w, "_dentro_em", time.time()))
+        filho.add_controller(g)
+
     def cartao_camera(self, cam, texto, ic="visibility", segundos=30):
         """Cartao de alerta: video ao vivo em cima, icone + texto + X embaixo; tocar abre a camera; some sozinho."""
         if not hasattr(self, "_al_win"):
@@ -3324,6 +2956,7 @@ class Central(Gtk.Application):
                     self.abrir_camera(cam_)
             g.connect("released", tocou)
             card.add_controller(g)
+            self._marca_dentro(w, card)
             w.set_child(card)
             self._al_win, self._al_pic, self._al_foto, self._al_v = w, pic, foto, None
         aberto = self._al_win.get_visible() and not getattr(self._al_win, "_saindo", False)
@@ -3369,6 +3002,7 @@ class Central(Gtk.Application):
         if not aberto:  # ja aberto (evento seguido): fica como esta, so o texto / video mudam e o tempo recomeca
             self._al_win.present()  # por cima de tudo (inclusive do descanso)
             self._mostra_suave(self._al_win)
+        self._vigia_fora(self._al_win, self._al_fecha)
         self._al_n = n = getattr(self, "_al_n", 0) + 1
         GLib.timeout_add_seconds(segundos, lambda: (self._al_n == n and self._al_fecha(), False)[1])
 
@@ -5559,6 +5193,7 @@ class Central(Gtk.Application):
                     cb()
             g.connect("released", tocou)
             cx.add_controller(g)
+            self._marca_dentro(w, cx)
         if LS:
             barra_fora = getattr(self, "_barra_auto", False) and getattr(self, "_barra_fora", False)
             LS.set_margin(self.toast, LS.Edge.BOTTOM, 16 + (0 if barra_fora else max(0, self.barra.get_height())
@@ -5586,6 +5221,12 @@ class Central(Gtk.Application):
             self._esconde_suave(self.toast)
             return False
         self._toast_job = GLib.timeout_add(int(segundos * 1000), some)
+
+        def fora():
+            if self._toast_job:
+                GLib.source_remove(self._toast_job)
+            some()
+        self._vigia_fora(self.toast, fora)
 
     # -------------------------------------------------- volume
     def _vol_passo(self, d):
@@ -5675,11 +5316,16 @@ class Central(Gtk.Application):
                         getattr(self, f).fecha()
                     except Exception:  # noqa: BLE001 - ja fechado
                         pass
-                self.pin_icone.set_text("home" if p.get("tipo") == "ha" else "bluetooth_searching")
+                self.pin_icone.set_text({"ha": "home", "pc": "computer"}.get(p.get("tipo"), "bluetooth_searching"))
                 self.pin_botoes.set_visible(p.get("tipo") == "confirmar")
                 if p.get("tipo") == "ha":  # integracao Caixinha do Home Assistant pedindo para parear
                     self.pin_txt.set_text("O Home Assistant quer configurar esta caixinha.\n"
                                           "Digite este código lá (vale 3 minutos):")
+                    self.pin_cod.set_text(p["codigo"])
+                elif p.get("tipo") == "pc":
+                    self.pin_txt.set_text(f"O computador “{p['aparelho']}” quer controlar esta caixinha\n"
+                                          "e usar o Home Assistant e o Frigate dela.\n"
+                                          "Digite este código nele (vale 3 minutos):")
                     self.pin_cod.set_text(p["codigo"])
                 elif p.get("codigo"):
                     self.pin_txt.set_text(f"Parear com “{p['aparelho']}”?\nConfira se o código é o mesmo no aparelho.")

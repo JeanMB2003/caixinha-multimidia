@@ -9,7 +9,7 @@ peca para guardar as ativacoes do "Hey Quiron" (em GUARDA, apagadas sozinhas), p
 import collections, json, logging, os, re, socket, threading, time, unicodedata, wave
 
 log = logging.getLogger("confirma")
-SERVIDOR = os.environ.get("VOZ_CONFIRMA", "192.168.3.107")
+SERVIDOR = os.environ.get("VOZ_CONFIRMA", "127.0.0.1")
 FORMATO = {"rate": 16000, "width": 2, "channels": 1}
 JANELA = int(2.5 * 32000)
 GUARDA, GUARDA_DIAS = "/var/lib/voz/ativacoes", float(os.environ.get("VOZ_GUARDA_DIAS", "0"))
@@ -18,13 +18,20 @@ QUIRON = re.compile(r"\b(h?e[iy]|rei|e ai)[\s,.!]*(k[iey]+[rdtl]|qui+r[ou])|\b(h
 NAO_ENTENDEU = re.compile(r"^\W*$|comandos de voz da caixinha|despausar musica")   # sem fala clara, o Whisper repete a frase de dica
 
 
+HUB = 10700     # ia-local: um endereco so para ouvir, falar e palavra
+
+
 def _onde(chave, porta):
-    """(servidor, porta) salvos em Ajustes > Conexoes > ia-local, ou o padrao."""
+    """(servidor, porta) de Ajustes > Conexoes > IA Local. Uma linha com a propria chave no arquivo vale mais."""
     try:
         with open("/etc/multimidia/conexoes.env", encoding="utf8") as f:
-            m = re.search(rf"^{chave}=\w+://([^/:\s]+):(\d+)", f.read(), re.M)
+            t = f.read()
+        m = re.search(rf"^{chave}=\w+://([^/:\s]+):(\d+)", t, re.M)
         if m:
             return m.group(1), int(m.group(2))
+        m = re.search(r"^IA_LOCAL=(?:\w+://)?([^/:\s]+)", t, re.M)
+        if m:
+            return m.group(1), HUB
     except OSError:
         pass
     return SERVIDOR, porta
@@ -45,6 +52,8 @@ def e_quiron(texto):
 
 def _pergunta(porta, inicio, dados, pcm, prazo):
     onde = _onde({10400: "IA_PALAVRA", 10300: "IA_WHISPER"}.get(porta, "?"), porta)
+    if onde[1] == HUB and inicio == "transcribe":     # sem o filtro de voz: aqui so interessa a palavra
+        dados = {**dados, "name": "direto"}
     with socket.create_connection(onde, 1) as s:
         s.settimeout(prazo); f = s.makefile("rb")
         for tipo, d, p in ((inicio, dados, b""), ("audio-start", FORMATO, b""), ("audio-chunk", FORMATO, pcm), ("audio-stop", {}, b"")):

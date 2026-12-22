@@ -1,7 +1,7 @@
 // Tocar na Caixinha - interruptor.
 // ATIVADO: todo video aberto no YouTube / YouTube Music vai direto para a caixinha e NADA toca no PC (o player daqui
 // fica mudo e pausado; se tentar tocar, e pausado na hora). DESATIVADO: a extensao nao faz nada.
-// Botao flutuante dentro do player mostra o estado e liga/desliga.
+// Os botoes, o aviso no player e o player pequeno ficam em pagina.js.
 (() => {
   const MUSIC = location.hostname === "music.youtube.com";
   let ativo = false;
@@ -36,6 +36,7 @@
       v._caixinha = true;
       v.addEventListener("play", () => ativo && segura(v), true);
       v.addEventListener("playing", () => ativo && segura(v), true);
+      v.addEventListener("ratechange", () => velocidade(v));
       v.addEventListener("volumechange", () => ativo && !v.muted && (v.muted = true), true);
     }
     if (ativo) segura(v);
@@ -65,47 +66,55 @@
   async function manda(id) {
     const v = document.querySelector("video");
     enviado = id;
-    const r = await chrome.runtime.sendMessage({ tipo: "tocar", video: id, t: v ? v.currentTime : 0, titulo: titulo() });
+    const r = await chrome.runtime.sendMessage({ tipo: "tocar", video: id, t: v ? v.currentTime : 0, titulo: titulo(), vel: v ? v.playbackRate : 1 });
     if (!r || !r.ok) {
       enviado = null; // tenta de novo no proximo ciclo
       toast((r && r.erro) || "Não consegui falar com a caixinha.", true);
       return;
     }
-    toast("Tocando na caixinha ▶");
+    aqui = id;
+    ultVel = v ? v.playbackRate : 1;
+    if (v) segura1(v);
+    avisa();
   }
-
-  // ---------------------------------------------------------------- botao flutuante dentro do player
-  const botao = document.createElement("button");
-  botao.id = "caixinha-botao";
-  botao.innerHTML =
-    '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M17 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-5 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm0 16a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg><span class="rot"></span><i class="led"></i>';
-  ["click", "mousedown", "mouseup", "dblclick"].forEach((ev) =>
-    botao.addEventListener(ev, (e) => {
-      e.stopPropagation(); // nao deixa o player pausar/tocar com o clique
-      if (ev === "click") chrome.runtime.sendMessage({ tipo: "alternar" });
-    })
-  );
-
-  function player() {
-    return MUSIC
-      ? document.querySelector("#player.ytmusic-player, ytmusic-player #player, ytmusic-player")
-      : document.querySelector("#movie_player");
+  // mudou a velocidade aqui com o video la: muda la tambem
+  let tVel = null, ultVel = 1;
+  function velocidade(v) {
+    clearTimeout(tVel);
+    tVel = setTimeout(async () => {
+      if (!window.caixinhaYT.la || v !== document.querySelector("video") || v.playbackRate === ultVel) return;
+      ultVel = v.playbackRate;
+      const r = await chrome.runtime.sendMessage({ tipo: "pede", rota: "/controle", dados: { acao: "velocidade", valor: ultVel } });
+      toast(r && r.ok ? `Caixinha em ${String(ultVel).replace(".", ",")}x` : (r && r.erro) || "Não consegui falar com a caixinha.", !(r && r.ok));
+    }, 250);
   }
-
-  function pinta() {
-    botao.classList.toggle("ativo", ativo);
-    botao.querySelector(".rot").textContent = ativo ? "Na caixinha" : "Caixinha";
-    botao.title = ativo
-      ? "Ativado: tudo vai para a caixinha e o PC fica calado. Clique para desativar (Alt+Shift+C)"
-      : "Desativado. Clique para mandar tudo para a caixinha (Alt+Shift+C)";
+  // tocar so este: o video daqui para no ponto em que esta. Dar play aqui de novo desfaz
+  let aqui = null;
+  function segura1(v) {
+    v.pause();
+    if (v._umavez) return;
+    v._umavez = true;
+    v.addEventListener("play", () => { if (!ativo && aqui) { aqui = null; avisa(); } });
   }
+  async function fila() {
+    const id = idAtual();
+    const r = await chrome.runtime.sendMessage({ tipo: "pede", rota: "/fila", dados: { video: id, titulo: titulo() } });
+    toast(r && r.ok ? "Entrou na fila da caixinha" : (r && r.erro) || "Não consegui falar com a caixinha.", !(r && r.ok));
+  }
+  // pagina.js le daqui
+  const ouvintes = [];
+  function avisa() { ouvintes.forEach((f) => f()); }
+  window.caixinhaYT = {
+    MUSIC, manda, fila, toast, idAtual,
+    get ativo() { return ativo; },
+    get la() { const id = idAtual(); return !!id && (aqui === id || (ativo && enviado === id)); },
+    volta() { aqui = null; if (ativo) chrome.storage.sync.set({ ativo: false }); const v = document.querySelector("video"); if (v) { v.muted = false; v.play().catch(() => {}); } avisa(); },
+    ouve(f) { ouvintes.push(f); },
+  };
 
   // ---------------------------------------------------------------- ciclo (YouTube troca de pagina sem recarregar)
   function ciclo() {
-    const p = player();
-    if (p && botao.parentElement !== p) p.appendChild(botao);
     const id = idAtual();
-    botao.style.display = p && id ? "" : "none";
     document.querySelectorAll("video").forEach(calaVideo);
     if (ativo && id && id !== enviado) manda(id);
   }
@@ -113,7 +122,7 @@
   function aplica(novo) {
     const era = ativo;
     ativo = !!novo;
-    pinta();
+    avisa();
     if (ativo && !era) {
       enviado = null; // ao ligar, manda o que estiver aberto agora
       ciclo();
@@ -136,5 +145,4 @@
     });
   }).observe(document.documentElement, { childList: true, subtree: true });
   setInterval(ciclo, 700);
-  pinta();
 })();

@@ -29,6 +29,9 @@ sua licença, publicada no respectivo repositório.
 | **Music Assistant** | Música da casa pelo Home Assistant | https://music-assistant.io |
 | **YouTube Music Desktop App**, de th-ch e pear-devs | O app de música e o plugin API Server usado pela busca e pela extensão | https://github.com/pear-devs/pear-desktop |
 | **Shortwave**, de Felix Häcker | O app de rádio (radio-browser.info) | https://gitlab.gnome.org/World/Shortwave |
+| **Qt 6 e PySide6**, da The Qt Company | A interface da 2.0 | https://www.qt.io |
+| **Electron** | O app do Windows | https://www.electronjs.org |
+| **LVGL** e **TFT_eSPI** | A tela da telinha ESP32 | https://lvgl.io · https://github.com/Bodmer/TFT_eSPI |
 | **Eclipse Paho MQTT** | Python ↔ broker MQTT | https://eclipse.dev/paho |
 | **Mosquitto**, da Eclipse | O broker MQTT, pelo app do Home Assistant | https://mosquitto.org |
 | **GStreamer** e **FFmpeg/libav** | O vídeo das câmeras | https://gstreamer.freedesktop.org · https://ffmpeg.org |

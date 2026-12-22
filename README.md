@@ -1,5 +1,9 @@
 # Caixinha multimídia
 
+> **Você está na 2.0 beta.** A interface é nova, mas o instalador ainda monta a 1.4 e várias coisas dela ainda faltam:
+> Moonlight, Lan Mouse, atualização automática, bloqueio de apps com PIN e outras.
+> **[Veja tudo o que falta, o que é novo e como montar](docs/caixinha-2.md).** A versão estável fica na ramificação `main`.
+
 Central de som e "multimídia de carro" para a casa, feita para uma **telinha touch em pé (720×1280)**.
 Ela roda dentro de um **container LXC no Proxmox** e desenha **direto numa saída de vídeo real do host**
 (o HDMI de uma placa de vídeo). Também dá para usá-la pelo **Moonlight**, no celular ou no PC, graças ao Sunshine.
@@ -68,6 +72,8 @@ Para instalar sem perguntas, passe as respostas em variáveis (lista no topo de 
 
 | Guia | Para quê |
 |---|---|
+| [docs/caixinha-2.md](docs/caixinha-2.md) | **2.0 beta:** o que falta em relação à 1.4, o que é novo e como montar |
+| [windows/README.md](windows/README.md) | Caixinha Plugin Windows: câmeras, casa, teclado e mouse no PC |
 | [docs/arquitetura.md](docs/arquitetura.md) | Como a tela, o toque, o som e o Bluetooth chegam ao container |
 | [docs/host-proxmox.md](docs/host-proxmox.md) | **O que fazer no host:** driver, regras udev, scripts, config do LXC |
 | [docs/container.md](docs/container.md) | Criar o container, instalar os pacotes, copiar a interface e os serviços |
@@ -83,9 +89,11 @@ Para instalar sem perguntas, passe as respostas em variáveis (lista no topo de 
 
 ```
 install.sh          instalador (perguntas em menus; --simular, --atualizar, --desinstalar)
+ia-local/           Whisper, Piper e palavra de ativação numa conexão Wyoming só (opcional)
 instalador/         partes do instalador: perguntas, host, container, dentro-do-ct
 ct/                 arquivos de DENTRO do container, no mesmo caminho em que ficam lá
   opt/multimidia/       a interface (multimidia.py e módulos *_ui.py)
+  opt/caixinha2/        a interface 2.0 (Qt 6), separada por assunto
   opt/caixinha-bt/      ponte Bluetooth/MQTT com o Home Assistant
   etc/multimidia/       sway.conf, sunshine.conf e configs (*.exemplo = preencha com os seus dados)
   etc/caixinha/         ambiente da sessão e MQTT
@@ -97,6 +105,7 @@ host/               arquivos do HOST Proxmox, no mesmo caminho em que ficam lá
   usr/local/bin, sbin/  estacoes-*, multimidia-input, tela, lxc-tela (instalador de LXC com vídeo)
   var/lib/vz/snippets/  tela-hook.sh (hookscript do Proxmox)
   lxc-106.conf.exemplo  config do container
+windows/            Caixinha Plugin Windows (Electron)
 extensao-caixinha/  extensão do Chrome/Edge "Tocar na Caixinha"
 ```
 

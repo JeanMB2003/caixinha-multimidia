@@ -42,5 +42,9 @@ As fontes embutidas do LVGL só têm ASCII. Por isso `src/fontes/` é gerado a p
 - **Câmera**: JPEG 320x180 decodificado direto para a tela, sem guardar a imagem.
 - **Wi-Fi**: procura todos os pontos e liga no mais forte.
 - Tópicos novos em `caixinha/<node>/telinha/`: `tema`, `bloco`, `voz`, `voz/lidas`, `ajustes`, `camera`, `camera/aviso`, `set`.
+- **Ao ligar**: sete barras de música viram a caixinha, enquanto o Wi-Fi conecta. Um anel revela o início (`src/abertura.cpp`).
+- **Papel que se mexe**: as cores andam pelo papel, uma faixa por vez (`src/papel.cpp`). Segue a opção da caixinha.
+- **Agora** (`src/agora.cpp`): tempo, despertador e última câmera embaixo do relógio; um toque abre a página, com três dias.
+  Os dados vêm de `telinha_agora.py`, em `telinha/agora`.
 - `pio run -e telinha-teste`: versão com print da tela e toque simulado por MQTT, só para testes.
 - Medido: 95 KB livres, mínimo de 83 KB depois de 10 trocas de tema seguidas.

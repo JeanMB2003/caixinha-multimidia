@@ -250,7 +250,7 @@ class Descanso:
             self.entrou = time.time()  # conversando no descanso: nao escurece no meio
         self._brilho_noite()
         if self.visivel() and self.escuro < 0.5 and not self._esc_anim and prefs()["escurecer"] \
-                and time.time() - self.entrou >= prefs()["escuro_min"] * 60:
+                and not self.c.aviso_aberto() and time.time() - self.entrou >= prefs()["escuro_min"] * 60:
             print("descanso: escurecendo", flush=True)
             self._escurece(True)
         return True
@@ -350,7 +350,8 @@ class Descanso:
             p = prefs()
             cam = self.c.pilha.get_visible_child_name() == "cameras" or (
                 getattr(self.c, "_cam_cheia", None) is not None and self.c._cam_cheia.get_visible())
-            if p["ativo"] and not cam and not self.win.get_visible() and \
+            # aviso na tela: espera ele sair. Nao recomeca a conta: se o tempo ja passou, entra logo depois
+            if p["ativo"] and not cam and not self.c.aviso_aberto() and not self.win.get_visible() and \
                     agora - self.ultimo_ocupado >= p["minutos"] * 60:
                 print("descanso: abrindo sozinho", flush=True)
                 self.abre()

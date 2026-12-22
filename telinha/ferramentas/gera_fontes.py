@@ -29,9 +29,10 @@ ICONES_TELA = {
     "ATUALIZAR": 0xE5D5, "MIC": 0xE029, "PARAR": 0xE047, "CAIXA": 0xE32D, "MPD": 0xE030, "FALA": 0xE91F,
     "PAPEL": 0xE1BC, "VISIVEL": 0xE8F4, "CELULAR": 0xE32C, "BUSCAR": 0xE8B6, "CAMERA": 0xE04B, "WIFI": 0xE63E,
     "MAIS": 0xE145, "MENOS": 0xE15B, "BRILHO": 0xE3AB, "TEMPO": 0xE425, "MEMORIA": 0xE322, "DESLIGAR": 0xE8AC,
-    "CERTO": 0xE5CA,
+    "CERTO": 0xE5CA, "SOL": 0xE430, "PARCIAL": 0xE42D, "NUVEM": 0xE2BD, "CHUVA": 0xE3EA, "RAIO": 0xE3E7, "LUA": 0xE3A8,
+    "ALARME": 0xE855, "GOTA": 0xE798,
 }
-GRANDES = ("TOCAR", "PAUSAR", "PROXIMA", "ANTERIOR")  # tambem em 28 px
+GRANDES = ("TOCAR", "PAUSAR", "PROXIMA", "ANTERIOR", "SOL", "PARCIAL", "NUVEM", "CHUVA", "RAIO", "LUA")  # tambem em 28 px
 
 # Icones Material Design (os mesmos do app Casa): dominio/classe do HA -> icone. Ficam numa fonte so com eles.
 ICONES = [

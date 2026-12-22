@@ -11,7 +11,7 @@ pkg=$(dpkg -S "$arq" 2>/dev/null | head -n1 | cut -d: -f1)
 [ -n "$pkg" ] || { echo "sem pacote" >&2; exit 3; }
 case "$pkg" in
   sway*|python3*|libgtk*|gtk*|pipewire*|wireplumber*|bluez*|mpd|sunshine|youtube-music|shortwave|gnome-software*|\
-  dbus*|systemd*|xwayland|chromium*|nvidia*|vim*|gcr*|xdg-desktop-portal*|flatpak*)
+  dbus*|systemd*|xwayland|chromium*|nvidia*|konsole*|kde*|libk*|kwin*|plasma*|vim*|gcr*|xdg-desktop-portal*|flatpak*)
     echo "o pacote $pkg faz parte da caixinha" >&2; exit 4 ;;
 esac
 prio=$(dpkg-query -W -f '${Priority}' "$pkg" 2>/dev/null || true)

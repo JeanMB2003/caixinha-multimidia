@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>Tocar na Caixinha</title><link rel="stylesheet" href="popup.css"></head>
+<body class="painel">
+<div class="pilha" id="tocando">
+  <div class="linha"><span class="bola" data-i="tela"></span><div class="cresce corta"><strong id="cab">Caixinha</strong><span class="sub" id="cab2">Procurando…</span></div><button class="r" id="opcoes" data-i="ajuste" aria-label="Opções" title="Opções"></button></div>
+  <div class="pilha" id="player" hidden>
+    <div class="linha"><span class="capa" id="capa" data-i="nota"></span><div class="cresce"><div class="corta"><strong class="titulo" id="titulo"></strong><span class="sub" id="artista"></span></div><span class="tag" id="saida"></span></div></div>
+    <div class="linha"><span class="t" id="pos"></span><input type="range" id="tempo" min="0" aria-label="Tempo da música"><span class="t" id="dur"></span></div>
+    <div class="linha centro"><button class="r" id="antes" data-i="antes" aria-label="Música anterior"></button><button class="r forte" id="pp" data-i="toca" aria-label="Tocar ou pausar"></button><button class="r" id="depois" data-i="depois" aria-label="Próxima música"></button></div>
+    <div class="linha" id="lvol"><span data-i="som"></span><input type="range" id="vol" min="0" max="100" aria-label="Volume da caixinha"><span class="t" id="volt"></span></div>
+  </div>
+  <div class="linha"><button class="bt" id="traz">Trazer para este PC</button><button class="bt" id="buscar"><span data-i="lupa"></span>Buscar música</button></div>
+  <div class="risca"></div>
+  <div class="linha"><div class="cresce"><strong>Tudo do YouTube na caixinha</strong><div class="sub">O PC fica calado. Alt+Shift+C</div></div><button class="chave" id="ativo" role="switch" aria-label="Tudo do YouTube na caixinha"><i></i></button></div>
+  <button class="bt" id="pagina">Abrir esta página na caixinha</button>
+</div>
+<div class="pilha" id="busca" hidden>
+  <div class="linha"><button class="r" id="volta" data-i="volta" aria-label="Voltar"></button><input type="text" id="q" class="cresce" placeholder="Buscar música" aria-label="Buscar música"></div>
+  <div class="achados" id="achados"></div>
+</div>
+<div id="erro" class="erro" role="status"></div>
+<script src="popup.js"></script>
+</body>
+</html>

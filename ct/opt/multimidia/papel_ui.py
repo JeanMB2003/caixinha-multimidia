@@ -131,13 +131,14 @@ class PaginaPapel:
         c1 = Gtk.Box(spacing=18)
         c1.add_css_class("pp-cartao")
         cx.append(c1)
-        prev = Gtk.Overlay(width_request=212, height_request=376, valign=Gtk.Align.START)
+        self.alt_mini = 112
+        prev = self.prev = Gtk.Overlay(width_request=212, height_request=376, valign=Gtk.Align.START)
         prev.set_overflow(Gtk.Overflow.HIDDEN)
         prev.add_css_class("pp-previa")
         self.prev_fundo = Gtk.DrawingArea(width_request=212, height_request=376)
         self.prev_fundo.set_draw_func(self._desenha_previa)
         prev.set_child(self.prev_fundo)
-        pv = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_start=12, margin_end=12, margin_top=40)
+        pv = self.prev_caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_start=12, margin_end=12, margin_top=40)
         self.prev_hora = rotulo(time.strftime("%H:%M"), "pp-previa-hora")
         pv.append(self.prev_hora)
         card1 = Gtk.Box(height_request=42, margin_top=4)
@@ -150,6 +151,7 @@ class PaginaPapel:
         card2.add_css_class("pp-previa-card")
         pv.append(card2)
         bolas = Gtk.Box(spacing=18, halign=Gtk.Align.CENTER, margin_top=18)
+        self.prev_bolas = bolas
         for _ in range(3):
             o = Gtk.Box()
             o.add_css_class("pp-previa-bola")
@@ -248,6 +250,15 @@ class PaginaPapel:
     # -- dentro dos Ajustes (o cabecalho deles faz o voltar)
     def nav_embutido(self, sim):
         self.topo.set_visible(not sim)
+        # no painel flutuante a previa e as miniaturas encolhem: cabem na largura dele sem cortar
+        w, h = (188, 333) if sim else (212, 376)
+        self.prev.set_size_request(w, h)
+        self.prev_fundo.set_size_request(w, h)
+        self.prev_caixa.set_margin_top(18 if sim else 40)
+        self.prev_caixa.set_spacing(8 if sim else 10)
+        self.prev_bolas.set_margin_top(4 if sim else 18)
+        self.alt_mini = 98 if sim else 112
+        self._monta_grade()
 
     # ------------------------------------------------ desenho
     def _desenha_previa(self, _a, cr, w, h, *_):
@@ -266,6 +277,7 @@ class PaginaPapel:
                 if not pb or self._prev_arq != arq:
                     from gi.repository import GdkPixbuf
                     self._prev_pb, self._prev_arq = GdkPixbuf.Pixbuf.new_from_file(arq), arq
+                cr.scale(w / 212, h / 376)
                 Gdk.cairo_set_source_pixbuf(cr, self._prev_pb, 0, 0)
                 cr.paint()
                 return
@@ -348,7 +360,7 @@ class PaginaPapel:
         for k, (pid, nome, _p) in enumerate(itens):
             b = Gtk.Button(hexpand=True)
             b.add_css_class("pp-papel")
-            ov = Gtk.Overlay(height_request=112)
+            ov = Gtk.Overlay(height_request=self.alt_mini)
             ov.set_overflow(Gtk.Overflow.HIDDEN)
             ov.add_css_class("pp-mini")
             if pid == "azul":
@@ -377,7 +389,7 @@ class PaginaPapel:
             self.grade.attach(b, k % 4, k // 4, 1, 1)
             self._bts_papel[pid] = (b, ck)
         k = len(itens)
-        b = Gtk.Button(hexpand=True, height_request=112)
+        b = Gtk.Button(hexpand=True, height_request=self.alt_mini)
         b.add_css_class("pp-foto")
         v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.CENTER)
         v.append(icone("add_photo_alternate"))
@@ -433,7 +445,7 @@ class PaginaPapel:
         try:
             import socket
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            s.connect(("192.168.3.1", 9))
+            s.connect(("10.255.255.255", 9))
             ip = s.getsockname()[0]
             s.close()
         except OSError:
@@ -602,43 +614,3 @@ class PaginaPapel:
             self.recebeu(open(f, "rb").read(), {"png": "image/png", "webp": "image/webp"}.get(ext, "image/jpeg"))
         except Exception as e:
             self.c._aviso(f"Não deu para usar a foto: {e}", 3, "error")
-
-
-PAGINA_ENVIO = """<!doctype html><html lang="pt-br"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Papel de parede da Caixinha</title>
-<style>
-body{margin:0;font-family:system-ui,sans-serif;background:#0b1d5c;color:#fff;display:flex;justify-content:center}
-main{max-width:520px;width:100%;padding:28px 20px}
-h1{font-weight:500;font-size:24px;margin:0 0 6px}
-p{opacity:.75;margin:0 0 20px}
-label.btn,button{display:block;width:100%;box-sizing:border-box;text-align:center;border:0;border-radius:999px;
-padding:15px;font-size:17px;font-weight:600;margin:12px 0;cursor:pointer}
-label.btn{background:rgba(255,255,255,.14);color:#fff}
-button{background:#6ccbff;color:#0a2a4d}
-button:disabled{opacity:.4}
-#prev{width:100%;aspect-ratio:9/16;max-height:60vh;object-fit:cover;border-radius:18px;background:rgba(255,255,255,.06);
-display:block;margin-top:10px}
-#msg{text-align:center;min-height:24px;margin-top:8px}
-input{display:none}
-</style></head><body><main>
-<h1>Papel de parede da Caixinha</h1>
-<p>Escolha uma foto: ela é ajustada para a tela e aparece na caixinha na hora.</p>
-<label class="btn" for="f">Escolher foto</label>
-<input id="f" type="file" accept="image/*">
-<img id="prev" alt="">
-<button id="env" disabled>Usar na caixinha</button>
-<div id="msg"></div>
-</main><script>
-const f=document.getElementById('f'),prev=document.getElementById('prev'),env=document.getElementById('env'),
-msg=document.getElementById('msg');let blob=null;
-f.onchange=()=>{const a=f.files[0];if(!a)return;const img=new Image();img.onload=()=>{
-const m=2560,k=Math.min(1,m/Math.max(img.width,img.height));const c=document.createElement('canvas');
-c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
-c.toBlob(b=>{blob=b;prev.src=URL.createObjectURL(b);env.disabled=false;msg.textContent='';},'image/jpeg',0.9);};
-img.onerror=()=>{msg.textContent='Não consegui abrir essa imagem.';};img.src=URL.createObjectURL(a);};
-env.onclick=async()=>{if(!blob)return;env.disabled=true;msg.textContent='Enviando…';
-try{const r=await fetch(location.href,{method:'POST',headers:{'Content-Type':'image/jpeg'},body:blob});
-const j=await r.json();msg.textContent=j.ok?'Pronto! Já está na caixinha.':(j.erro||'Não deu certo');}
-catch(e){msg.textContent='Erro ao enviar: '+e;}env.disabled=false;};
-</script></body></html>"""

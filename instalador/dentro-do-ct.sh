@@ -44,7 +44,7 @@ PACOTES="sway swaybg swayidle grim wtype wf-recorder xwayland seatd libinput-bin
  python3 python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-4.0 gir1.2-adw-1
  libgtk4-layer-shell0 gir1.2-gtk4layershell-1.0 libgtk-4-media-gstreamer
  gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
- python3-paho-mqtt python3-pil python3-requests python3-websocket python3-dbus python3-pywayland
+ python3-paho-mqtt python3-pil python3-requests python3-websocket python3-dbus python3-pywayland python3-pyftpdlib python3-openssl wl-clipboard
  pipewire pipewire-pulse wireplumber alsa-utils bluez mpd mpc
  fonts-noto-core fonts-material-design-icons-iconfont curl ca-certificates sudo shortwave"
 tem chromium && PACOTES+=" chromium flatpak gnome-software gnome-software-plugin-flatpak"
@@ -71,6 +71,9 @@ rm -f /etc/sudoers.d/som-admin  # virou 00-som-admin (tem que ser lida antes das
 cp -a "$SRC/etc/sudoers.d/." /etc/sudoers.d/; chmod 440 /etc/sudoers.d/*
 tem chromium && cp -a "$SRC/etc/chromium.d/." /etc/chromium.d/
 cp "$SRC/etc/mpd.conf" /etc/mpd.conf
+if [ -d /etc/ssh/sshd_config.d ]; then  # terminal pelo app do Windows: so por chave
+  cp "$SRC/etc/ssh/sshd_config.d/caixinha.conf" /etc/ssh/sshd_config.d/ && usermod -s /bin/bash som; mkdir -p /run/sshd; sshd -t && systemctl try-restart ssh || rm -f /etc/ssh/sshd_config.d/caixinha.conf
+fi
 mkdir -p /home/som/.config
 cp -a "$SRC/home/som/.config/pipewire" "$SRC/home/som/.config/wireplumber" /home/som/.config/
 

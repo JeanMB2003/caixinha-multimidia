@@ -1,15 +1,19 @@
 const $ = (id) => document.getElementById(id);
 
-chrome.storage.sync.get(["ip", "chave", "pausarAqui"]).then((c) => {
-  $("ip").value = c.ip || "192.168.3.104";
+chrome.storage.sync.get(["ip", "chave", "mini"]).then(async (s) => {
+  let c = s;
+  if (!s.chave) try { c = Object.assign({}, s, await (await fetch(chrome.runtime.getURL("config.json"))).json()); } catch (e) { /* sem o app */ }
+  $("ip").value = c.ip || "";
   $("chave").value = c.chave || "";
-  $("pausar").checked = c.pausarAqui !== false;
+  $("mini").setAttribute("aria-checked", String(c.mini !== false));
 });
 
+$("mini").onclick = () => { const v = $("mini").getAttribute("aria-checked") !== "true"; $("mini").setAttribute("aria-checked", String(v)); chrome.storage.sync.set({ mini: v }); };
+
 $("salvar").addEventListener("click", async () => {
-  const ip = $("ip").value.trim() || "192.168.3.104";
+  const ip = $("ip").value.trim() || "";
   const chave = $("chave").value.trim();
-  await chrome.storage.sync.set({ ip, chave, pausarAqui: $("pausar").checked });
+  await chrome.storage.sync.set({ ip, chave });
   const st = $("st");
   st.className = "";
   st.textContent = "Testando…";

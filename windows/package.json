@@ -1,0 +1,16 @@
+{
+  "name": "caixinha-windows",
+  "productName": "Caixinha",
+  "version": "1.0.0",
+  "description": "Caixinha Plugin Windows: câmeras, casa, teclado e mouse da caixinha no PC",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "teste": "node --test testes/"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "ws": "^8.23.4"
+  }
+}

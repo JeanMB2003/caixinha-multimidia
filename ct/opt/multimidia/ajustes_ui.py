@@ -51,6 +51,7 @@ PADRAO = {
     "notif_carro": True, "notif_moto": True, "notif_pip": True,
     "pin": "", "pin_descanso": False, "pin_conexoes": False, "pin_apps": [],
     "teclado_virtual": True, "teclado_com_fisico": False, "teclado_tam": 1.25,
+    "navegador": "", "navegadores_vistos": [],  # Apps > Apps padrao (navegador.py)
 }
 FUSOS = [("America/Sao_Paulo", "Brasília (São Paulo, Rio, Curitiba)"), ("America/Manaus", "Manaus (Amazonas)"),
          ("America/Cuiaba", "Cuiabá (Mato Grosso)"), ("America/Recife", "Recife / Nordeste"),
@@ -85,6 +86,33 @@ scale.aj-balanco highlight { background: none; }
 scale.aj-balanco slider { min-width: 26px; min-height: 26px; background: white; border-radius: 999px;
     border: 2px solid #555; }
 .aj-previa { border-radius: 22px; }
+/* no painel flutuante: a borda e so a do painel (18 px, como a central de acoes) e o texto tem o tamanho dela.
+   O voltar fica no mesmo ponto e do mesmo tamanho em todas as paginas */
+.aj-flut .aj-cab { padding: 0 0 12px 0; }
+.aj-flut .aj-pg, .aj-flut .cx-raiz, .aj-flut .pp-raiz, .aj-flut .si-raiz, .aj-flut .ai-raiz { padding: 0; }
+.aj-flut .aj-cab .cx-titulo { font-size: 21px; }
+.aj-flut stack, .aj-flut scrolledwindow, .aj-flut viewport { background: none; }
+.aj-flut .cx-grupo { border-radius: 20px; }
+.aj-flut .cx-nome { font-size: 16px; }
+.aj-flut .cx-sub, .aj-flut .aj-lbl { font-size: 13px; }
+.aj-flut .cx-ic { min-width: 42px; min-height: 42px; }
+.aj-flut .cx-ic .icone { font-size: 23px; }
+.aj-flut .aj-linha, .aj-flut .cx-item { padding: 10px 16px; }
+.aj-flut .aj-controle { padding: 0 16px 12px 16px; }
+.aj-flut .aj-linha .redondo.pequeno { min-width: 44px; min-height: 44px; }
+.aj-flut .aj-linha .redondo.pequeno .icone { font-size: 23px; }
+.aj-flut .pp-cartao, .aj-flut .si-cartao { padding: 14px; border-radius: 20px; }
+.aj-flut .pp-sub { font-size: 14px; }
+.aj-flut .pp-rot, .aj-flut .si-rot { font-size: 13px; }
+.aj-flut button.pp-amostra { min-height: 60px; }
+.aj-flut .pp-papel-nome { font-size: 13px; padding: 14px 7px 6px 7px; }
+.aj-flut .pp-previa-hora { font-size: 44px; }
+.aj-flut .pp-previa-bola { min-width: 30px; min-height: 30px; }
+.aj-abas { background: alpha(white, 0.08); border-radius: 999px; padding: 4px; margin-bottom: 12px; }
+button.aj-aba { border-radius: 999px; min-height: 42px; padding: 0 12px; border: none; box-shadow: none; background: none;
+                color: alpha(white, 0.75); font-size: 15px; font-weight: 600; }
+button.aj-aba.ativo { background: #6CCBFF; color: #0A2A4D; }
+.aj-aba .icone { font-size: 20px; }
 .aj-pin-dlg { background: #16213f; border-radius: 28px; padding: 26px; }
 .aj-pin-pontos { font-size: 34px; letter-spacing: 12px; color: white; min-height: 46px; }
 button.aj-tecla { min-width: 76px; min-height: 64px; border-radius: 999px; font-size: 26px; border: none;
@@ -446,6 +474,21 @@ class Ajustes:
         cab.append(self.bt_cheia)
         cab.append(self.bt_fechar)
         self.raiz.append(cab)
+        # flutuante: Bluetooth e Redes sao duas abas do mesmo painel
+        self.abas = Gtk.Box(homogeneous=True, visible=False)
+        self.abas.add_css_class("aj-abas")
+        self.bt_abas = {}
+        for k, nome, ic in (("bluetooth", "Bluetooth", "bluetooth"), ("redes", "Rede", "lan")):
+            b = Gtk.Button()
+            b.add_css_class("aj-aba")
+            h = Gtk.Box(spacing=7, halign=Gtk.Align.CENTER)
+            h.append(rapida_ui.icone(ic))
+            h.append(Gtk.Label(label=nome))
+            b.set_child(h)
+            b.connect("clicked", lambda _b, k=k: self.vai(k, empilha=False))
+            self.abas.append(b)
+            self.bt_abas[k] = b
+        self.raiz.append(self.abas)
         self.ao_expandir = self.ao_fechar = None
         self.pilha = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT, transition_duration=180,
                                hexpand=True, vexpand=True, vhomogeneous=False)
@@ -491,6 +534,11 @@ class Ajustes:
         self.titulo.set_text(self._titulo_ext() or self.titulos.get(atual, "Ajustes"))
         # na raiz em tela cheia o voltar leva ao inicio; no painel, fecha (ou volta para a central de acoes)
         self.bt_volta.set_visible(bool(self.hist) or not self.flutuante or self.de_rapida)
+        self.abas.set_visible(self.flutuante and atual in self.bt_abas)
+        if self.abas.get_visible():  # o mesmo nome do botao da central; a aba acesa diz qual das duas
+            self.titulo.set_text("Conexões")
+        for k, b in self.bt_abas.items():
+            (b.add_css_class if k == atual else b.remove_css_class)("ativo")
 
     def _titulo_ext(self):
         if self.emprestado:
@@ -615,6 +663,9 @@ class Ajustes:
     def _monta(self):
         self._lista()
         self._bluetooth()
+        import redes_ui
+        self.redes = redes_ui.Redes(self)
+        self._mostra_redes = self.redes.mostra
         self._externa("conexoes", "Conexões")
         self._som()
         self._dnd()
@@ -650,6 +701,7 @@ class Ajustes:
     def _lista(self):
         p = self._pagina("lista", "Ajustes")
         g = grupo(p)
+        _w, self.r_rede = linha(g, "Redes", "", "lan", "#0f8f9c", lambda: self.vai("redes"))
         _w, self.r_bt = linha(g, "Bluetooth", "", "bluetooth", "#2f6fe4", lambda: self.vai("bluetooth"))
         _w, self.r_con = linha(g, "Conexões", "Home Assistant · Frigate · MQTT", "hub", "#1d9e75",
                                lambda: self.vai("conexoes"))
@@ -675,6 +727,8 @@ class Ajustes:
         e = getattr(self.c, "estado", None) or {}
         p = prefs()
         con = (e.get("conectado") or {}).get("nome")
+        import redes_ui
+        resumo(self.r_rede, redes_ui.resumo())
         resumo(self.r_bt, "Desligado" if e.get("bt_ligado") is False else (f"Ligado · {con}" if con else "Ligado"))
         saida = next((s["nome"] for s in e.get("saidas", []) if s["id"] == e.get("saida_atual")), None)
         resumo(self.r_som, " · ".join(x for x in (saida, f"máx. {p['vol_max']}%" if p["vol_max"] < 100 else None) if x))
@@ -1389,14 +1443,20 @@ class Ajustes:
     def _apps(self):
         self.p_apps = self._pagina("apps", "Apps")
         self._apps_chave = None
+        self.p_padrao = self._pagina("apps_padrao", "Apps padrão")
 
     def _mostra_apps(self):
+        import navegador
         cat = self.c.cat
-        k = tuple(sorted(cat.apps))
+        k = (tuple(sorted(cat.apps)), getattr(navegador.atual(cat), "id", None))
         if k == self._apps_chave:
             return
         self._apps_chave = k
         rapida_ui.M.limpa(self.p_apps)
+        g = grupo(self.p_apps)
+        nav = navegador.atual(cat)
+        linha(g, "Apps padrão", f"Links: {nav.nome}" if nav else "Escolha o navegador dos links", "tune", "#0F6E56",
+              cb=lambda: self.vai("apps_padrao"))
         g = grupo(self.p_apps)
         for a in sorted(cat.apps.values(), key=lambda a: a.nome.lower()):
             if getattr(a, "atalho", None):
@@ -1409,6 +1469,21 @@ class Ajustes:
             ic.set_hexpand(False)
             ic.set_halign(Gtk.Align.START)
             w.get_child().prepend(ic)
+
+    def _mostra_apps_padrao(self):
+        import navegador
+        cat = self.c.cat
+        navs, p = navegador.lista(cat), self.p_padrao
+        rapida_ui.M.limpa(p)
+        p.append(rotulo("Navegador", "aj-lbl", xalign=0))
+        if not navs:
+            linha(grupo(p), "Nenhum navegador instalado", "Instale um pela Loja", "public", "#5F5E5A")
+            return
+        nav = navegador.atual(cat)
+        grupo_radios(p, [(a.id, a.nome, "") for a in navs], nav.id if nav else None,
+                     lambda v: navegador.define(cat, v))
+        p.append(rotulo("Abre os links da caixinha e dos outros apps. Os instalados pela Loja aparecem aqui sozinhos.",
+                        "aj-lbl", xalign=0, wrap=True))
 
     def _abre_info(self, ident):
         ai = self.c.appinfo

@@ -1,0 +1,15 @@
+#!/bin/bash
+# caixinha-troca 2 | 1 | estado  -  troca a caixinha original (106) pela 2.0 (113) e volta. Roda no Proxmox.
+# As duas usam o mesmo endereco, tela, toque e som: nunca ficam ligadas juntas.
+A=106; B=113; CA=/etc/pve/lxc/$A.conf; CB=/etc/pve/lxc/$B.conf
+para() { pct status $1 | grep -q running || return 0; pct shutdown $1 --timeout 40 || pct stop $1; for i in $(seq 20); do pct status $1 | grep -q stopped && return 0; sleep 1; done; return 1; }
+case "$1" in
+2) [ -f $CB ] || { echo "nao achei a copia $B"; exit 1; }
+   disco=$(grep '^rootfs:' $CB); case "$disco" in *vm-$B-*) ;; *) echo "disco inesperado: $disco"; exit 1;; esac
+   para $B && para $A || { echo "uma das duas nao desligou"; exit 1; }
+   { echo "#Caixinha 2.0 (copia do $A). Trocar com%3A caixinha-troca 1 (original) ou caixinha-troca 2 (esta). Nunca ligar as duas juntas."
+     sed -E '/^#/d; /^\[/,$d; /^rootfs:/d; s/^hostname:.*/hostname: caixinha-2/; s/^onboot:.*/onboot: 0/' $CA; echo "$disco"; } > /tmp/$B.conf && cat /tmp/$B.conf > $CB
+   pct start $B && echo "2.0 ligada" ;;
+1) para $B || { echo "a 2.0 nao desligou"; exit 1; }; pct start $A && echo "original ligada" ;;
+*) pct status $A; pct status $B ;;
+esac

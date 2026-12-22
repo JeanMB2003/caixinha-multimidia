@@ -23,6 +23,8 @@
 
 #include <vector>
 
+#include "abertura.h"
+#include "agora.h"
 #include "casa.h"
 #include "icones_tela.h"
 #include "papel.h"
@@ -67,6 +69,10 @@ static void flushTela(lv_disp_drv_t *d, const lv_area_t *a, lv_color_t *c) {
 #ifdef TELINHA_TESTE
   if (printando) mandaFaixa(a, c);
 #endif
+  if (aberturaRecorta(tft, a, c)) {
+    lv_disp_flush_ready(d);
+    return;
+  }
   int y1 = a->y1;
   if (cameraNaTela() && y1 < 180) y1 = 180;  // a foto da camera foi desenhada direto: nao apaga
   if (y1 <= a->y2) {
@@ -177,7 +183,7 @@ static String temaJson;         // o ultimo recebido
 static bool temaNovo = false;   // as cores mudaram: refazer as telas
 
 static lv_obj_t *lblHora, *icoWifi, *icoBt, *fundoTela, *dock;
-static lv_obj_t *grupoRelogio, *lblRelogio, *lblData, *miniCapa, *miniIcone, *lblMiniTit, *lblMiniSub, *btMiniPlay, *btMiniProx;
+static lv_obj_t *grupoRelogio, *lblRelogio, *fichas, *miniCapa, *miniIcone, *lblMiniTit, *lblMiniSub, *btMiniPlay, *btMiniProx;
 static lv_obj_t *telaDescanso, *lblDescRelogio, *lblDescData, *lblDescFaixa;
 static lv_obj_t *grupoTocando, *imgCapa, *icoSemCapa, *lblPlayer, *lblTitulo, *lblArtista, *btPlay;
 static lv_obj_t *linhaTempo, *barraTempo, *lblPos, *lblDur;
@@ -310,6 +316,7 @@ static void acorda() {
 }
 
 // ---- Inicio
+static void abreAgora();
 static void tempoTxt(lv_obj_t *l, uint32_t s) {
   char b[12];
   snprintf(b, sizeof(b), "%lu:%02lu", (unsigned long)(s / 60), (unsigned long)(s % 60));
@@ -369,8 +376,18 @@ static void criaInicio(lv_obj_t *p) {
   lv_obj_set_size(grupoRelogio, LARGURA, 190);
   lblRelogio = rotulo(grupoRelogio, &fonte_relogio_grande, BRANCO, "--:--");
   lv_obj_align(lblRelogio, LV_ALIGN_TOP_MID, 0, 4);
-  lblData = rotulo(grupoRelogio, &fonte_14, BRANCO, "");
-  lv_obj_align(lblData, LV_ALIGN_TOP_MID, 0, 98);
+  fichas = caixa(grupoRelogio);  // tempo, despertador e camera; o toque (tambem no relogio) abre a pagina Agora
+  lv_obj_set_pos(fichas, 0, 94);
+  lv_obj_set_size(fichas, LARGURA, 24);
+  lv_obj_set_flex_flow(fichas, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(fichas, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(fichas, 6, 0);
+  agoraFichas(fichas);
+  lv_obj_t *alvo = caixa(grupoRelogio);
+  lv_obj_set_pos(alvo, 0, 22);
+  lv_obj_set_size(alvo, LARGURA, 100);
+  lv_obj_add_flag(alvo, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(alvo, [](lv_event_t *) { abreAgora(); }, LV_EVENT_CLICKED, nullptr);
   lv_obj_t *c = cartao(grupoRelogio, 10, 126, 300, 60, T.f, 190, 14);
   lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(c, [](lv_event_t *) { if (!titulo.length()) casaAbreYt(); }, LV_EVENT_CLICKED, nullptr);
@@ -425,7 +442,7 @@ static void criaInicio(lv_obj_t *p) {
   }
 }
 
-// ---- barra de baixo: Inicio, Musica, Casa, Kronos, Ajustes e volume
+// ---- barra de baixo: Inicio, Musica, Casa, Quíron, Ajustes e volume
 static void pedeAjustes(int pagina);
 
 static void mudaVolume(int d) {
@@ -466,12 +483,13 @@ static void criaBarra(lv_obj_t *scr) {
 void uiBarraNaFrente() { lv_obj_move_foreground(dock); }
 
 // ------------------------------------------------------------------ Ajustes: so a pagina aberta existe na memoria
-enum { AJ_MENU, AJ_SOM, AJ_SAIDAS, AJ_BT, AJ_VOZ, AJ_CORES, AJ_TELINHA };
+enum { AJ_MENU, AJ_SOM, AJ_SAIDAS, AJ_BT, AJ_VOZ, AJ_CORES, AJ_TELINHA, AJ_AGORA };
 static lv_obj_t *telaAj, *corpoAj, *lblInfo;
 static int ajPagina = -1, ajPede = -2;  // -2 nada, -1 fechar, >= 0 abrir (feito no laco, fora dos eventos)
 static bool ajSuja = false;             // chegou novidade: refazer a pagina aberta
 
 static void pedeAjustes(int pagina) { ajPede = pagina; }
+static void abreAgora() { pedeAjustes(AJ_AGORA); }
 
 static lv_obj_t *grupo() {
   lv_obj_t *g = caixa(corpoAj);
@@ -775,6 +793,39 @@ static void ajTelinha() {
   }), 1);
 }
 
+// Agora: tempo la fora, proximos dias, despertador, camera, som e Bluetooth numa pagina so
+static void ajAgora() {
+  if (agora.clima) {
+    lv_obj_t *g = grupo(), *l = caixa(g);
+    lv_obj_set_size(l, 304, 54);
+    lv_obj_t *b = cartao(l, 10, 8, 38, 38, lv_color_hex(agoraCor(agora.icone)), LV_OPA_COVER, 19);
+    lv_obj_center(rotulo(b, &icones_grandes, BRANCO, agoraIcone(agora.icone)));
+    lv_obj_set_pos(rotulo(l, &fonte_18, BRANCO, (String(agora.graus) + "°").c_str()), 58, 8);
+    lv_obj_set_pos(umaLinha(rotulo(l, &fonte_11, T.t, agora.ceu.c_str()), 140), 58, 31);
+    String s = agora.maxima > -99 && agora.minima > -99 ? String(agora.maxima) + "° / " + String(agora.minima) + "°" : "";
+    lv_obj_align(rotulo(l, &fonte_14, BRANCO, s.c_str()), LV_ALIGN_TOP_RIGHT, -12, 9);
+    if (agora.umidade >= 0) lv_obj_align(rotulo(l, &fonte_11, T.t, ("Umidade " + String(agora.umidade) + "%").c_str()), LV_ALIGN_TOP_RIGHT, -12, 31);
+    if (!agora.dias.empty()) {
+      lv_obj_t *f = fila(g, 46, 0);
+      for (auto &d : agora.dias) {
+        lv_obj_t *c = caixa(f);
+        lv_obj_set_size(c, 304 / (int)agora.dias.size(), 46);
+        lv_obj_align(rotulo(c, &icones_tela, T.a, agoraIcone(d.icone)), LV_ALIGN_LEFT_MID, 14, -3);
+        lv_obj_set_pos(rotulo(c, &fonte_11, T.t, d.nome.c_str()), 40, 4);
+        lv_obj_set_pos(rotulo(c, &fonte_11, BRANCO, (String(d.maxima) + "° / " + String(d.minima) + "°").c_str()), 40, 20);
+      }
+    }
+  }
+  lv_obj_t *g = grupo();
+  linha(g, IC_ALARME, 0x3B4FB8, agora.alarme.length() ? agora.alarme.c_str() : "Nenhum despertador", agora.alarme.length() ? agora.alarmeDia : "");
+  linha(g, IC_CAMERA, 0x0F8A7A, agora.camera.length() ? agora.camera.c_str() : "Câmeras", agora.camera.length() ? "Hoje às " + agora.cameraHora : "Nada visto hoje",
+        [](lv_event_t *) { uiCamera(); }, nullptr, IC_SETA);
+  g = grupo();
+  auto ir = [](lv_event_t *e) { pedeAjustes(VALOR(e)); };
+  linha(g, IC_CAIXA, 0xD85A30, saida.length() ? saida.c_str() : "—", volume >= 0 ? "Som em " + String(volume) + "%" : "", ir, (void *)AJ_SOM, IC_SETA);
+  linha(g, IC_BT, 0x2F6FE4, "Bluetooth", btTexto, ir, (void *)AJ_BT, IC_SETA);
+}
+
 static void abreAjustes(int p) {
   static const struct {
     const char *nome;
@@ -782,7 +833,7 @@ static void abreAjustes(int p) {
     void (*monta)();
   } PAG[] = {{"Ajustes", -1, ajMenu}, {"Som", AJ_MENU, ajSom}, {"Saída de áudio", AJ_SOM, ajSaidas},
              {"Bluetooth", AJ_MENU, ajBt}, {"Voz", AJ_MENU, ajVoz}, {"Papel e cores", AJ_MENU, ajCores},
-             {"Esta telinha", AJ_MENU, ajTelinha}};
+             {"Esta telinha", AJ_MENU, ajTelinha}, {"Agora", -1, ajAgora}};
   int rol = telaAj && p == ajPagina ? lv_obj_get_scroll_y(corpoAj) : 0;
   if (telaAj) lv_obj_del(telaAj);
   telaAj = corpoAj = lblInfo = nullptr;
@@ -811,7 +862,7 @@ static void abreAjustes(int p) {
   if (telaDescanso) lv_obj_move_foreground(telaDescanso);
 }
 
-// ------------------------------------------------------------------ Kronos: abre quando alguem chama
+// ------------------------------------------------------------------ Quíron: abre quando alguem chama
 static lv_obj_t *telaVoz, *lblVozTit, *lblVozFala, *vozCaixa, *lblVozResp, *vozLuz;
 static String vozEstado = "parado";
 static bool vozFechada = false;  // a pessoa fechou: fica fechada ate esta conversa acabar
@@ -894,7 +945,7 @@ static void aplicaVoz(const char *estado, const char *fala, const char *resposta
     lv_obj_set_size(vozLuz, LARGURA, 5);
     lv_obj_add_event_cb(vozLuz, desenhaLuz, LV_EVENT_DRAW_MAIN, nullptr);
   }
-  poe(lblVozTit, vozEstado == "ouvindo" ? "Ouvindo" : vozEstado == "pensando" ? "Só um instante" : vozEstado == "erro" ? "Não deu certo" : "Kronos");
+  poe(lblVozTit, vozEstado == "ouvindo" ? "Ouvindo" : vozEstado == "pensando" ? "Só um instante" : vozEstado == "erro" ? "Não deu certo" : "Quíron");
   poe(lblVozFala, *fala ? fala : vozEstado == "ouvindo" ? "Pode falar" : "");
   if (strcmp(lv_label_get_text(lblVozResp), resposta)) {
     lv_label_set_text(lblVozResp, resposta);
@@ -1028,7 +1079,7 @@ static void criaInterface() {
   criaInicio(scr);
   criaBarra(scr);
   casaCria(scr);      // telas da Casa por cima
-  criaDescanso(scr);  // por cima de tudo, menos do que fica na camada de cima (PIN, Kronos e camera)
+  criaDescanso(scr);  // por cima de tudo, menos do que fica na camada de cima (PIN, Quíron e camera)
   criaPin();
   if (volume >= 0) lv_label_set_text_fmt(lblVol, "%d%%", volume);
   atualizaInicio();
@@ -1051,6 +1102,7 @@ static void leTema(const String &js, bool imagens) {
   }
   igual = d["igual"] | true;
   soCor = d["so_cor"] | false;
+  papelVivo(d["vivo"] | true);
   matiz = d["matiz"].is<int>() ? d["matiz"].as<int>() : -1;
   nMinis = d["np"] | 0;
   miniAtual = d["atual"] | -1;
@@ -1112,6 +1164,11 @@ static void uiLoop() {
     lv_obj_invalidate(vozLuz);
   }
   if (camAberta && (int32_t)(millis() - camFechaEm) >= 0) fechaCamera();
+  int y1, y2;
+  if (!apertado && !telaAj && !casaAberta() && !vozAberta() && !camAberta && !descansando() && papelMexe(y1, y2)) {
+    lv_area_t a = {0, (lv_coord_t)y1, LARGURA - 1, (lv_coord_t)y2};
+    lv_obj_invalidate_area(fundoTela, &a);
+  }
   aplicaBrilho();
 }
 
@@ -1207,6 +1264,11 @@ static void aoMensagem(char *topico, byte *p, unsigned int n) {
     leTema(v, true);
   } else if (sub == "telinha/bloco") {
     papelBloco(p, n);
+  } else if (sub == "telinha/agora") {
+    if (agoraLe(v)) {
+      mudou = true;
+      if (fichas) agoraFichas(fichas);
+    }
   } else if (sub == "telinha/voz") {
     JsonDocument d;
     if (!deserializeJson(d, v)) aplicaVoz(d["estado"] | "parado", d["fala"] | "", d["resposta"] | "");
@@ -1284,10 +1346,10 @@ static void publicaDiag() {
   char b[260];
   snprintf(b, sizeof(b),
            "{\"reinicio\":\"%s\",\"uptime_s\":%lu,\"heap\":%u,\"heap_min\":%u,\"maior_bloco\":%u,"
-           "\"rssi\":%d,\"canal\":%d,\"ap\":\"%s\",\"pilha\":%u}",
+           "\"rssi\":%d,\"canal\":%d,\"ap\":\"%s\",\"pilha\":%u,\"logo\":%d}",
            r >= 0 && r <= 10 ? MOTIVOS[r] : "?", millis() / 1000, (unsigned)ESP.getFreeHeap(),
            (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getMaxAllocHeap(), WiFi.RSSI(), WiFi.channel(),
-           WiFi.BSSIDstr().substring(9).c_str(), (unsigned)uxTaskGetStackHighWaterMark(nullptr));
+           WiFi.BSSIDstr().substring(9).c_str(), (unsigned)uxTaskGetStackHighWaterMark(nullptr), aberturaQuadros);
   Serial.printf("[diag] heap %u (min %u, maior bloco %u)\n", (unsigned)ESP.getFreeHeap(),
                 (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
   if (mqtt.connected()) mqtt.publish((BASE + "telinha/diag").c_str(), b, true);
@@ -1341,7 +1403,7 @@ static void conectaMqtt() {
     Serial.println("[mqtt] conectado");
     publicaDiag();
     for (const char *s : {"faixa", "capa", "pin", "volume", "bluetooth", "saida", "mpd", "visivel", "disponivel", "ytmusic/resultados",
-                          "telinha/tema", "telinha/bloco", "telinha/voz", "telinha/voz/lidas", "telinha/ajustes",
+                          "telinha/tema", "telinha/bloco", "telinha/agora", "telinha/voz", "telinha/voz/lidas", "telinha/ajustes",
                           "telinha/camera", "telinha/camera/aviso", "telinha/teste/pede"})
       mqtt.subscribe((BASE + s).c_str());
     mqtt.subscribe((DISC + "parear/config").c_str());
@@ -1382,13 +1444,14 @@ static void tiqueRelogio(lv_timer_t *) {
     strftime(hDesc, sizeof(hDesc), "%H:%M", &t);
     snprintf(dDesc, sizeof(dDesc), "%s, %d de %s", DIAS[t.tm_wday], t.tm_mday, MESES[t.tm_mon]);
   }
-  atualizaDescanso(hDesc, dDesc);
+  atualizaDescanso(hDesc, agora.clima ? (String(dDesc) + "  ·  " + String(agora.graus) + "°").c_str() : dDesc);
   if (temHora) {
     char h[8];
     strftime(h, sizeof(h), "%H:%M", &t);
     poe(lblRelogio, h);
-    poe(lblHora, lv_obj_has_flag(grupoRelogio, LV_OBJ_FLAG_HIDDEN) ? h : "");
-    poe(lblData, dDesc);
+    String cima = h;
+    if (agora.clima) cima += "   " + String(agora.graus) + "°";
+    poe(lblHora, lv_obj_has_flag(grupoRelogio, LV_OBJ_FLAG_HIDDEN) ? cima.c_str() : dDesc);
   }
   atualizaInfo();
 }
@@ -1457,8 +1520,6 @@ void setup() {
   papelInicia();
   leTema(guarda.getString("tema", ""), false);
   temaNovo = false;
-  criaInterface();
-
   WiFi.mode(WIFI_STA);
   WiFi.setHostname("caixinha-telinha");
   WiFi.setAutoReconnect(true);
@@ -1469,6 +1530,13 @@ void setup() {
   WiFi.begin(WIFI_SSID, WIFI_SENHA);
   WiFi.setSleep(false);  // sem economia de energia no Wi-Fi: o radio "cochilando" perdia pacotes (OTA caia, ping falhava)
   configTzTime(FUSO, "a.st1.ntp.br", "pool.ntp.org");
+
+  esp_reset_reason_t motivo = esp_reset_reason();  // so ao ligar ou reiniciar por querer: depois de uma falha, volta direto
+  bool logo = motivo == ESP_RST_POWERON || motivo == ESP_RST_SW || motivo == ESP_RST_EXT;
+  if (logo) aberturaToca(tft);
+  criaInterface();
+  tiqueRelogio(nullptr);
+  if (logo) aberturaOnda();
 
   mqtt.setServer(MQTT_HOST, MQTT_PORTA);
   mqtt.setBufferSize(16 * 1024);  // capa (JPEG ~10 KB) e configs do Discovery

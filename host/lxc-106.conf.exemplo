@@ -11,11 +11,11 @@ dev6: /dev/nvidia-modeset,mode=0666
 dev7: /dev/nvidia-uvm,mode=0666
 dev8: /dev/nvidia-uvm-tools,mode=0666
 features: nesting=1
-hookscript: local:snippets/tela-hook.sh
+hookscript: local:snippets/caixinha-hook.sh
 hostname: caixinha-multimidia
 memory: 3072
-nameserver: 192.168.3.1
-net0: name=eth0,bridge=vmbr0,gw=192.168.3.1,ip=192.168.3.104/24,type=veth
+nameserver: 192.168.0.1
+net0: name=eth0,bridge=vmbr0,gw=192.168.0.1,ip=192.168.0.104/24,type=veth
 onboot: 1
 ostype: debian
 rootfs: SSD:vm-106-disk-1,size=16G
@@ -40,3 +40,4 @@ lxc.cgroup2.devices.allow: c 226:* rwm
 lxc.mount.entry: /run/estacoes/tela-nvidia/dri dev/dri none bind,optional,create=dir 0 0
 lxc.mount.entry: /run/estacoes/tela-nvidia mnt/estacao none bind,ro,optional,create=dir 0 0
 lxc.cgroup2.devices.allow: c 89:* rwm
+lxc.mount.entry: /sys/class/net/eno1/speed mnt/link-servidor none bind,ro,optional,create=file 0 0

@@ -1,0 +1,16 @@
+[Unit]
+Description=Hub da voz: ouvir, falar e palavra de ativacao num endereco so (porta 10700)
+After=network.target wyoming-whisper.service filtro-voz.service wyoming-piper.service wyoming-wakeword.service
+
+[Service]
+DynamicUser=yes
+ExecStart=/usr/bin/python3 -I /opt/hub/hub.py
+Restart=always
+RestartSec=2
+MemoryMax=150M
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

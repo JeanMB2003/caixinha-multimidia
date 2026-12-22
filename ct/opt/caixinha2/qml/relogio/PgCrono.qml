@@ -1,0 +1,13 @@
+import QtQuick
+import ".."
+import "../pecas"
+import "Tempo.js" as T
+Item { id: c; readonly property var k: tp.cron; readonly property real t: k.soma + (k.desde ? Math.max(0, p.agora / 1000 - k.desde) : 0); readonly property var v: k.voltas; readonly property real naVolta: t - (v.length ? v[0] : 0)
+    readonly property var parc: v.map((x, i) => x - (i + 1 < v.length ? v[i + 1] : 0)); readonly property real maior: Math.max.apply(null, parc); readonly property real menor: Math.min.apply(null, parc)
+    readonly property bool pq: height < 600      // no flutuante
+    Item { id: an; width: c.pq ? 236 : 400; height: width; anchors.horizontalCenter: parent.horizontalCenter; Anel { anchors.fill: parent; esp: c.pq ? 9 : 14; v: (c.naVolta % 60) / 60 }
+        Column { anchors.centerIn: parent; Row { anchors.horizontalCenter: parent.horizontalCenter; Txt { id: tt; text: T.crono(c.t); tam: (c.t >= 3600 ? 62 : 82) * (c.pq ? .6 : 1); font.weight: Font.Light } Txt { leftPadding: 6; text: T.cent(c.t); tam: c.pq ? 20 : 30; color: raiz.realce; anchors.baseline: tt.baseline } } Txt { visible: c.v.length > 0; anchors.horizontalCenter: parent.horizontalCenter; text: "volta " + (c.v.length + 1) } } }
+    Row { id: bt; y: c.pq ? 250 : 426; anchors.horizontalCenter: parent.horizontalCenter; spacing: 20; Redondo { icone: "flag"; tam: c.pq ? 56 : 74; onTocou: tp.crono("volta") }
+        Rectangle { width: c.pq ? 110 : 140; height: c.pq ? 58 : 80; radius: c.pq ? 22 : 30; color: raiz.realce; Icone { anchors.centerIn: parent; text: c.k.desde ? "pause" : "play_arrow"; tam: 36; color: raiz.sobreRealce } MouseArea { anchors.fill: parent; onClicked: tp.crono("anda") } } Redondo { icone: "restart_alt"; tam: c.pq ? 56 : 74; onTocou: tp.crono("zera") } }
+    Rola { y: c.pq ? 320 : 530; width: parent.width; height: parent.height - y - 6; Caixa { visible: c.v.length > 0; Repeater { model: c.v.length; Item { id: q; required property int index; width: parent.width; height: 50; readonly property real d: c.parc[index] || 0; Rectangle { visible: q.y > 1; width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, .1) } Txt { text: "Volta " + (c.v.length - q.index); tam: 16; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
+        Txt { x: parent.width * .55; text: T.crono(q.d) + "," + T.cent(q.d); tam: 16; color: c.v.length < 3 ? "white" : q.d === c.menor ? "#5DDC8C" : q.d === c.maior ? "#FF8A80" : "white"; anchors.verticalCenter: parent.verticalCenter } Txt { anchors.right: parent.right; text: T.crono(c.v[q.index] || 0) + "," + T.cent(c.v[q.index] || 0); tam: 16; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter } } } } } }

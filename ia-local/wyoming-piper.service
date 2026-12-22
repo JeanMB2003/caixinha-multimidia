@@ -1,0 +1,15 @@
+[Unit]
+Description=Piper: a voz do Kronos (porta 10200, so para o hub)
+After=network.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=piper
+Environment=OMP_NUM_THREADS=3
+ExecStart=/opt/piper/venv/bin/python -m wyoming_piper --uri tcp://127.0.0.1:10200 --voice pt_BR-kronos-medium --data-dir /opt/piper/vozes --data-dir /var/lib/piper --download-dir /var/lib/piper --length-scale 1.0 --noise-scale 0.667 --noise-w 0.333 --sentence-silence 0.0
+Restart=always
+RestartSec=3
+MemoryMax=900M
+
+[Install]
+WantedBy=multi-user.target

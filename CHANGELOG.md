@@ -2,6 +2,18 @@
 
 A caixinha mostra o resumo de cada versão em **Ajustes > Sistema > Atualizações** (arquivo `ct/opt/multimidia/VERSAO`).
 
+## 2.0.0 beta (22/12/2026)
+
+- Interface nova em Qt 6. **O que ainda falta em relação à 1.4** e o que é novo: [docs/caixinha-2.md](docs/caixinha-2.md).
+- **Caixinha Plugin Windows 1.0**: [windows/README.md](windows/README.md).
+- **Extensão 2.0**: o que toca, busca, fila, "Trazer para este PC" e envio de links. Não vem mais com endereço preenchido.
+- O assistente agora se chama **Quíron** (antes "Kronos").
+- **Telinha**: barras de música ao ligar, papel de parede que se mexe, e tempo, despertador e última câmera embaixo do
+  relógio. Um toque no relógio abre a página **Agora**, com a previsão de três dias.
+- **SSH para o app do Windows**: vem desligado. Entra só com a chave do PC pareado, com prazo, sem túnel.
+- Câmera sem resposta não enche mais a memória da placa de vídeo.
+- Os endereços dos serviços não vêm mais preenchidos. Quem usava os de fábrica precisa pôr os seus em Conexões.
+
 ## 1.4.0 (20/12/2026)
 
 ### Novo

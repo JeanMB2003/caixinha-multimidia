@@ -5,7 +5,7 @@
 #define WIFI_SENHA "senha-do-wifi"
 
 // Broker MQTT do Home Assistant (o mesmo de /etc/caixinha/mqtt.env na caixinha)
-#define MQTT_HOST "192.168.3.101"
+#define MQTT_HOST "192.168.0.10"
 #define MQTT_PORTA 1883
 #define MQTT_USUARIO "usuario"
 #define MQTT_SENHA "senha"

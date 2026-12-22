@@ -1,0 +1,228 @@
+// Peças usadas pela janela e pela flutuante: aparelhos da casa, música da caixinha e avisos.
+const cartao = (...f) => el('section', { class: 'cartao' }, f);
+const dois = (a, b) => el('div', { class: 'cresce' }, el('strong', {}, a), el('div', { class: 'sub' }, b));
+const item = (n, a, b, ...r) => el('div', { class: 'linha' }, bola(n), dois(a, b), r);
+// linha que abre uma página: clicar no ícone ou no nome leva para lá; a chave ao lado continua só ligando e desligando
+const itemVai = (k, n, a, b, ...r) => el('div', { class: 'linha' }, el('button', { type: 'button', class: 'irpara', title: 'Abrir ' + a, onclick: () => vai(k) }, bola(n), dois(a, b)), r);
+const bt = (txt, f, n, forte) => el('button', { type: 'button', class: 'bt' + (forte ? ' forte' : ''), onclick: f }, n ? icone(n, 18) : null, txt);
+const pilula = (txt, on, f) => el('button', { type: 'button', class: 'pilula', 'aria-pressed': String(!!on), onclick: f }, txt);
+function recado(t) { document.querySelector('.recado')?.remove(); const r = el('div', { class: 'recado', role: 'status' }, t); document.body.append(r); setTimeout(() => r.remove(), 4000); }
+const falha = (e) => recado(String(e.message || e).replace(/^Error invoking.*?': (Error: )?/, ''));
+
+const ICONE_DOM = { light: 'bulb', switch: 'plug', fan: 'fan', climate: 'snow', media_player: 'spk', cover: 'gara', lock: 'lock', scene: 'star', script: 'play', button: 'play', input_button: 'play', camera: 'cam', input_boolean: 'check', automation: 'restart', alarm_control_panel: 'bell', humidifier: 'gota' };
+const ICONE_CLASSE = { temperature: 'term', humidity: 'gota', moisture: 'gota', door: 'door', window: 'door', opening: 'door', motion: 'user', occupancy: 'user', presence: 'user', battery: 'plug', power: 'plug', energy: 'plug', illuminance: 'sun' };
+const iconeDe = (i) => (['sensor', 'binary_sensor'].includes(i.id.split('.')[0]) && ICONE_CLASSE[i.classe]) || ICONE_DOM[i.id.split('.')[0]] || 'chip';
+
+// espelho dos aparelhos; cada quadro na tela se atualiza sozinho, sem redesenhar a página
+const Casa = {
+  itens: new Map(), quadros: new Map(),
+  async carrega() { const l = await app.casa(); this.itens = new Map(l.map((i) => [i.id, i])); for (const id of this.quadros.keys()) this.pinta(id); },
+  recebe(l) { for (const i of l) { if (i.saiu) this.itens.delete(i.id); else this.itens.set(i.id, i); this.pinta(i.id); } },
+  liga(id, f) { if (!this.quadros.has(id)) this.quadros.set(id, new Set()); this.quadros.get(id).add(f); f(this.itens.get(id)); },
+  pinta(id) { for (const f of this.quadros.get(id) || []) f(this.itens.get(id)); },
+  limpa() { this.quadros.clear(); },
+};
+let confirmar = null; // porta e portão: só no segundo toque
+async function tocar(i, depois) {
+  if (!i || !i.toca) return;
+  if (i.sensivel && confirmar !== i.id) { confirmar = i.id; Casa.pinta(i.id); setTimeout(() => { if (confirmar === i.id) { confirmar = null; Casa.pinta(i.id); } }, 4000); return; }
+  confirmar = null; Casa.pinta(i.id);
+  try { await app.casaToca(i.id); if (depois) depois(); } catch (e) { falha(e); }
+}
+// "Aberta há 12 min", só em porta, janela e portão abertos
+const ABRE = new Set(['door', 'window', 'garage_door', 'opening', 'garage', 'gate']);
+function faz(i) { if (!i.on || !i.desde || !ABRE.has(i.classe)) return ''; const m = Math.floor((Date.now() / 1000 - i.desde) / 60); return m < 1 ? '' : ' há ' + (m < 60 ? m + ' min' : m < 1440 ? Math.floor(m / 60) + ' h' : Math.floor(m / 1440) + (m < 2880 ? ' dia' : ' dias')); }
+setInterval(() => { for (const id of Casa.quadros.keys()) { const i = Casa.itens.get(id); if (i && i.on && ABRE.has(i.classe)) Casa.pinta(id); } }, 30000);
+function quadro(id, extra) {
+  const ic = el('span', { class: 'ic' }), n = el('strong', {}), s = el('span', { class: 'est' });
+  const b = el('button', { type: 'button', class: 'aparelho', onclick: () => tocar(Casa.itens.get(id)) }, ic, el('span', { class: 'nm' }, n, s)), cx = el('div', { class: 'quadrinho', 'data-id': id }, b, extra || null);
+  let icAtual = '';
+  Casa.liga(id, (i) => {
+    const novo = i ? iconeDe(i) : 'chip'; if (novo !== icAtual) { icAtual = novo; ic.replaceChildren(icone(novo)); }
+    n.textContent = i ? i.nome : id; s.textContent = !i ? 'Não encontrado' : confirmar === id ? 'Toque de novo para confirmar' : i.texto + faz(i);
+    cx.classList.toggle('ligado', !!i && i.on && i.toca); cx.classList.toggle('atento', !!i && i.on && !i.toca && ABRE.has(i.classe)); cx.classList.toggle('fora', !i || i.fora); b.disabled = !i || !i.toca;
+    if (i && i.toca && !['scene', 'script', 'button', 'input_button'].includes(id.split('.')[0])) b.setAttribute('aria-pressed', String(i.on));
+  });
+  return cx;
+}
+const botaoPin = (id, f) => { const on = est.config.fixados.includes(id); return el('button', { type: 'button', class: 'redondo pino' + (on ? ' on' : ''), 'aria-pressed': String(on), 'aria-label': 'Fixar no flutuante', title: on ? 'Tirar do flutuante' : 'Fixar no flutuante', onclick: () => f(on ? est.config.fixados.filter((x) => x !== id) : [...est.config.fixados, id]) }, icone('pin', 18)); };
+// caixa de busca; f(texto) roda depois que a pessoa para de digitar
+function busca(rotulo, valor, f) {
+  let t; const c = el('input', { type: 'text', placeholder: rotulo, 'aria-label': rotulo, value: valor });
+  c.oninput = () => { clearTimeout(t); t = setTimeout(() => f(c.value), 120); }; return el('label', { class: 'busca' }, icone('search', 18), c);
+}
+
+// ---- música e volume da caixinha
+let mexendoVol = 0;
+const cmd = (c, v) => app.cxComando(c, v).catch(falha);
+function musica() { return el('div', { class: 'musica', 'data-cx': 'musica' }); }
+function volume() {
+  const r = el('input', { type: 'range', min: 0, max: 100, 'aria-label': 'Volume da caixinha' }), t = el('span', { class: 'sub pct' }); let espera;
+  r.oninput = () => { mexendoVol = Date.now(); t.textContent = r.value + '%'; clearTimeout(espera); espera = setTimeout(() => cmd('volume', Number(r.value)), 120); };
+  return el('div', { class: 'linha', 'data-cx': 'volume' }, icone('vol', 22), r, t);
+}
+function pintaCx() {
+  const d = est.cx.dados || {}, t = d.tocando || {}, tocando = /playing/i.test(t.estado || '');
+  for (const m of document.querySelectorAll('[data-cx=musica]')) {
+    const k = [t.titulo, t.artista, t.estado, est.cx.capa.length].join('|'); if (m.dataset.k === k) continue; m.dataset.k = k;
+    m.replaceChildren(est.cx.capa ? el('img', { src: est.cx.capa, alt: '' }) : el('span', { class: 'capa' }, icone('nota', 26)), dois(t.titulo || 'Nada tocando', t.artista || (t.titulo ? t.player : 'Na caixinha')),
+      botao('prev', 'Música anterior', () => cmd('midia', 'Previous')), botao(tocando ? 'pause' : 'play', tocando ? 'Pausar' : 'Tocar', () => cmd('midia', 'PlayPause'), 'redondo forte'), botao('next', 'Próxima música', () => cmd('midia', 'Next')));
+  }
+  if (Date.now() - mexendoVol > 2000) for (const v of document.querySelectorAll('[data-cx=volume]')) { const [r, p] = [v.querySelector('input'), v.querySelector('.pct')]; if (d.volume !== undefined && d.volume !== null) { r.value = d.volume; p.textContent = d.volume + '%'; } }
+}
+function bluetooth() {
+  const d = est.cx.dados || {}, con = d.conectado, linhaBt = (x, sub, ...r) => item('bt', x.nome || x.mac, sub, r);
+  return [item('bt', 'Bluetooth', !d.bt_ligado ? 'Desligado' : con ? 'Ligado · ' + con.nome : 'Ligado', seletor(d.bt_ligado, 'Bluetooth da caixinha', () => cmd('bt_ligado', d.bt_ligado ? 'OFF' : 'ON'))),
+    ...(!d.bt_ligado ? [] : [...(d.pareados || []).map((x) => { const on = con && con.mac === x.mac; return linhaBt(x, on ? 'Conectado' : 'Pareado', bt(on ? 'Desconectar' : 'Conectar', () => cmd(on ? 'desconectar' : 'conectar', x.mac))); }),
+      ...(d.proximos || []).map((x) => linhaBt(x, 'Por perto', bt('Parear', () => cmd('parear', x.mac)))), bt(d.procurando ? 'Procurando…' : 'Procurar aparelhos', () => cmd('procurar'), 'search')])];
+}
+const saidas = () => { const d = est.cx.dados || {}; return (d.saidas || []).map((s) => pilula(s.nome, s.id === d.saida_atual, () => cmd('saida', s.id))); };
+
+// ---- peças que a janela, o flutuante e o PIP dividem
+const tag = (t, c = '', n) => el('span', { class: 'tag ' + c }, n ? icone(n, 15) : null, t);
+const nota = (t) => el('span', { class: 'sub' }, t);
+const cxOk = () => est.cx.estado === 'conectada' && !!est.cx.dados;
+const CORES = ['#c8302a', '#1779ae', '#2c6b45', '#8a6500', '#1c7a45', '#a3121a', '#4a5f8f', '#534AB7', '#993C1D'];
+const letra = (x) => { const n = [...x.nome].reduce((a, c) => a + c.charCodeAt(0), 0), l = el('span', { class: 'letra' }, x.nome[0].toUpperCase()); l.style.background = CORES[n % CORES.length]; return l; };
+function arrumaLink(t) { t = t.trim(); if (!t) return null; if (!/^https?:\/\//i.test(t)) t = 'https://' + t; try { const u = new URL(t); return /^https?:$/.test(u.protocol) && u.hostname.includes('.') ? u : null; } catch { return null; } }
+const erroLimpo = (e) => String((e && e.message) || e).replace(/^.*Error: /, '');
+const agoraS = () => Date.now() / 1000, zera = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+const ehHoje = (d) => zera(d).getTime() === zera(Date.now()).getTime(), somaDias = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const nomeDia = (d) => (ehHoje(d) ? 'Hoje' : ehHoje(somaDias(d, 1)) ? 'Ontem' : zera(d).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }));
+let gravacao = null;
+function controlePtz(c) {
+  const mexe = (n, l, acao) => { // anda enquanto o botão estiver apertado
+    const b = botao(n, l, null); let ativo = false;
+    const ini = () => { if (!ativo) { ativo = true; app.ptz(c.id, acao); } }, fim = () => { if (ativo) { ativo = false; app.ptz(c.id, 'STOP'); } };
+    b.onpointerdown = (e) => { b.setPointerCapture(e.pointerId); ini(); };
+    b.onpointerup = b.onpointercancel = b.onblur = b.onkeyup = fim;
+    b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') ini(); };
+    return b;
+  };
+  return el('div', { class: 'ptz some' }, mexe('up', 'Câmera para cima', 'MOVE_UP'), mexe('down', 'Câmera para baixo', 'MOVE_DOWN'), mexe('left', 'Câmera para a esquerda', 'MOVE_LEFT'), mexe('chev', 'Câmera para a direita', 'MOVE_RIGHT'));
+}
+async function fotografa(c, v) {
+  try {
+    if (!v.videoWidth) return recado('A imagem ainda não abriu.');
+    const k = el('canvas'); k.width = v.videoWidth; k.height = v.videoHeight; k.getContext('2d').drawImage(v, 0, 0);
+    const b = await new Promise((r) => { k.toBlob(r, 'image/jpeg', 0.92); });
+    recado('Foto salva em ' + await app.foto(c.id, new Uint8Array(await b.arrayBuffer())));
+  } catch (e) { falha(e); }
+}
+// ---- o que está na frente da câmera agora
+const detectados = new Map();
+function detectou(n) { if (n.fim) detectados.delete(n.id); else detectados.set(n.id, { camera: n.camera, objeto: n.objeto, t: Date.now() }); pintaDetec(); }
+function pintaDetec() {
+  for (const [id, x] of detectados) if (Date.now() - x.t > 120000) detectados.delete(id);
+  for (const d of document.querySelectorAll('[data-detec]')) {
+    const l = [...new Set([...detectados.values()].filter((x) => x.camera === d.dataset.detec).map((x) => nomeObjeto(x.objeto)))], k = l.join();
+    if (d.dataset.k !== k) { d.dataset.k = k; d.replaceChildren(...l.map((x) => el('span', { class: 'etiqueta detec' }, x))); }
+  }
+}
+setInterval(pintaDetec, 10000);
+// ---- gravar: marca o começo e o fim, e tira o trecho da gravação do Frigate na qualidade original
+function botaoGravar(c) {
+  const b = botao('rec', 'Gravar trecho', () => {
+    if (gravacao && gravacao.camera === c.id) paraGravacao(); else if (gravacao) recado('Já existe uma gravação em andamento em outra câmera.'); else gravacao = { camera: c.id, de: agoraS() - 1 };
+    pinta();
+  });
+  let ja = false, r;
+  function pinta() {
+    if (ja && !b.isConnected) return clearInterval(r); ja = b.isConnected;
+    const g = gravacao && gravacao.camera === c.id ? gravacao : null, s = g ? Math.floor((g.ate || agoraS()) - g.de) : 0;
+    b.classList.toggle('gravando', !!g); b.disabled = !!(g && g.salvando); b.title = b.ariaLabel = g ? (g.salvando ? 'Salvando' : 'Parar e salvar') : 'Gravar trecho';
+    b.replaceChildren(...(g ? [icone(g.salvando ? 'baixa' : 'para'), g.salvando ? 'Salvando' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`] : [icone('rec', 24)]));
+  }
+  r = setInterval(pinta, 500); pinta(); return b;
+}
+setInterval(() => { if (gravacao && !gravacao.salvando && agoraS() - gravacao.de > 3590) paraGravacao(); }, 1000); // no máximo 1 hora
+async function paraGravacao() {
+  const g = gravacao; if (!g || g.salvando) return; g.ate = agoraS(); g.salvando = true;
+  try { // o Frigate fecha o pedaço atual em alguns segundos; espera ele existir
+    for (let i = 0; i < 20; i++) { const l = await app.gravacoes(g.camera, g.ate - 30, g.ate + 60).catch(() => []); if (l.length && l[l.length - 1][1] >= g.ate - 0.5) break; await new Promise((r) => { setTimeout(r, 2000); }); }
+    recado('Trecho salvo em ' + await app.exporta(g.camera, g.de, g.ate));
+  } catch (e) { falha(e); }
+  gravacao = null;
+}
+
+// ---- Wi-Fi: o cartão muda sozinho quando a caixinha passa a ter a placa
+function wifiCartao() {
+  const tem = est.cx.tem || {}, seco = (t, ...r) => cartao(el('div', { class: 'linha' }, bola('wifi', 'cinza'), dois('Wi-Fi', t)), r);
+  if (!cxOk()) return seco('Conecte a caixinha para verificar');
+  if (tem.wifi === undefined) return seco('Não verificado', nota('Esta versão da caixinha ainda não informa se há Wi-Fi.'));
+  if (!tem.wifi) return cartao(el('div', { class: 'linha' }, bola('wifi', 'cinza'), dois('Wi-Fi', 'Nenhum adaptador detectado'), tag('Indisponível')), nota('Se um adaptador for adicionado à caixinha, ele aparece aqui automaticamente.'));
+  const c = el('section', { class: 'cartao', 'data-wifi': '' }); let ocupado = false;
+  const faz = async (dados, dizer) => { if (ocupado) return; ocupado = true; c.inert = true; try { pinta(await app.cxWifi(dados)); if (dizer) recado(dizer); } catch (e) { recado(erroLimpo(e)); } ocupado = false; c.inert = false; };
+  const pinta = (w) => {
+    if (!w.tem) return c.replaceChildren(el('div', { class: 'linha' }, bola('wifi', 'cinza'), dois('Wi-Fi', 'Nenhum adaptador detectado'), tag('Indisponível')));
+    if (!w.pronto) return c.replaceChildren(el('div', { class: 'linha' }, bola('wifi'), dois('Wi-Fi', 'Adaptador detectado'), tag('Falta configurar', 'aviso')), nota(w.falta || ''), bt('Verificar de novo', () => faz(null), 'restart'));
+    const lin = (r) => {
+      const l = el('div', { class: 'linha' }, bola('wifi', r.em_uso ? 'forte' : 'cinza'), dois(r.nome, [r.em_uso ? 'Conectada' : r.salva ? 'Salva' : r.senha ? 'Com senha' : 'Aberta', r.sinal + '% de sinal'].join(' · ')));
+      const pede = () => { const s = el('input', { type: 'password', class: 'cresce', 'aria-label': 'Senha de ' + r.nome, placeholder: 'Senha de ' + r.nome, maxlength: 63, autocomplete: 'off' }), ok = () => { if (s.value.length < 8) return recado('A senha tem pelo menos 8 caracteres.'); faz({ op: 'conectar', nome: r.nome, senha: s.value }, 'Conectada a ' + r.nome); }; s.onkeydown = (e) => { if (e.key === 'Enter') ok(); if (e.key === 'Escape') f.replaceWith(l); }; const f = el('div', { class: 'linha' }, s, bt('Conectar', ok, null, true), botao('x', 'Cancelar', () => f.replaceWith(l), 'redondo mini')); l.replaceWith(f); s.focus(); };
+      l.append(r.em_uso ? bt('Desconectar', () => faz({ op: 'desconectar' }, 'Wi-Fi desconectado')) : bt('Conectar', () => (r.senha && !r.salva ? pede() : faz({ op: 'conectar', nome: r.nome }, 'Conectada a ' + r.nome)))); return l;
+    };
+    c.replaceChildren(item('wifi', 'Wi-Fi', !w.ligado ? 'Desligado' : w.rede ? 'Conectado a ' + w.rede : 'Ligado', seletor(w.ligado, 'Wi-Fi da caixinha', () => faz({ op: 'ligar', valor: !w.ligado }))), ...(w.ligado ? [...(w.redes.length ? w.redes.map(lin) : [nota('Nenhuma rede por perto.')]), bt('Procurar redes', () => faz({ procura: true }), 'search')] : []));
+  };
+  c.append(item('wifi', 'Wi-Fi', 'Consultando…')); app.cxWifi().then(pinta).catch((e) => c.replaceChildren(item('wifi', 'Wi-Fi', erroLimpo(e), bt('Tentar de novo', () => faz(null))))); return c;
+}
+const hora = (d) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+function quando(e) {
+  const d = new Date(e.start_time * 1000), hoje = d.toDateString() === new Date().toDateString();
+  return (hoje ? '' : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ') + hora(d) + (e.end_time ? ' · ' + Math.max(1, Math.round(e.end_time - e.start_time)) + ' s' : ' · agora');
+}
+
+// cartão recolhido; o pino deixa ele sempre aberto neste PC
+const abertos = new Set(JSON.parse(localStorage.getItem('abertos') || '[]')), agoraAbertos = new Set(abertos);
+function grupo(chave, nome, resumo, dentro, inicial, extra) {
+  if (inicial && !grupo.vistos.has(chave)) { grupo.vistos.add(chave); agoraAbertos.add(chave); }
+  const c = el('section', { class: 'cartao' });
+  const pinta = () => {
+    const ab = agoraAbertos.has(chave), fx = abertos.has(chave);
+    c.replaceChildren(el('div', { class: 'linha' }, el('button', { type: 'button', class: 'dobra cresce', 'aria-expanded': String(ab), onclick: () => { ab ? agoraAbertos.delete(chave) : agoraAbertos.add(chave); pinta(); } }, icone(ab ? 'down' : 'chev', 18), ab ? el('h2', { class: 'cresce' }, nome) : el('div', { class: 'cresce' }, el('h2', {}, nome), el('div', { class: 'sub' }, resumo))), extra || null,
+      el('button', { type: 'button', class: 'redondo pino' + (fx ? ' on' : ''), 'aria-pressed': String(fx), 'aria-label': 'Manter aberto: ' + nome, title: 'Manter aberto', onclick: () => { fx ? abertos.delete(chave) : (abertos.add(chave), agoraAbertos.add(chave)); localStorage.setItem('abertos', JSON.stringify([...abertos])); pinta(); } }, icone('pin', 18))), ab ? dentro() : '');
+  };
+  pinta(); return c;
+}
+grupo.vistos = new Set();
+// ---- ajustes da caixinha (brilho, não perturbe, noturno, giro): um só lugar guarda, todas as telas pintam
+const Aj = { v: null, em: 0, indo: false, mexeu: 0 };
+const pintaAj = () => { for (const e of document.querySelectorAll('[data-aj]')) e.aj(Aj.v); };
+async function leAj() { if (Aj.indo || !est || !cxOk() || Date.now() - Aj.mexeu < 1200) return; Aj.indo = true; try { const v = await app.cxAjustes(); if (Date.now() - Aj.mexeu > 1200) Aj.v = v; Aj.em = Date.now(); pintaAj(); } catch { /* tenta de novo sozinho */ } Aj.indo = false; }
+const ajPeca = (e, f) => { e.dataset.aj = ''; e.aj = f; f(cxOk() ? Aj.v : null); if (Date.now() - Aj.em > 3000) setTimeout(leAj, 0); return e; };
+async function poeAj(chave, valor, junto) { if (!cxOk()) return recado('A caixinha não está conectada.'); Aj.mexeu = Date.now(); if (Aj.v && junto) { Object.assign(Aj.v, junto); pintaAj(); } try { await app.cxAjustes({ chave, valor }); } catch (e) { falha(e); Aj.mexeu = 0; } setTimeout(leAj, 1300); }
+setInterval(() => { if (!document.hidden && document.querySelector('[data-aj]')) leAj(); }, 10000);
+function brilho() {
+  const r = el('input', { type: 'range', min: 0, max: 100, 'aria-label': 'Brilho da tela da caixinha' }), t = el('span', { class: 'sub pct' }); let e;
+  r.oninput = () => { Aj.mexeu = Date.now(); t.textContent = r.value + '%'; clearTimeout(e); e = setTimeout(() => poeAj('brilho', Number(r.value), { brilho: Number(r.value) }), 150); };
+  return ajPeca(el('div', { class: 'linha' }, icone('sun', 22), r, t), (v) => { r.disabled = !v; if (v) r.value = v.brilho; t.textContent = v ? v.brilho + '%' : '—'; });
+}
+function naoPerturbe() { const d = el('div'); return ajPeca(d, (v) => d.replaceChildren(item('nao', 'Não perturbe', !v ? 'Sem conexão' : v.nao_perturbe ? 'Ligado, sem avisos na tela' : 'Desligado', seletor(v && v.nao_perturbe, 'Não perturbe na caixinha', () => poeAj('nao_perturbe', !(v && v.nao_perturbe), { nao_perturbe: !(v && v.nao_perturbe) }))))); }
+const NOTURNO = [['colorido', 'Desligado'], ['noturno', 'Ligado'], ['auto', 'Automático']], GIRO = [['paisagem', 'Paisagem'], ['retrato', 'Retrato'], ['paisagem-inversa', 'Paisagem (virado)'], ['retrato-inverso', 'Retrato (virado)']];
+// lista que abre, na ponta da linha (como nas Configurações do Windows). Valor fora da lista fica em branco
+function escolhe(rotulo, ops, valor, f) { const s = el('select', { 'aria-label': rotulo, onchange: () => f(ops[Number(s.value)][0]) }, ops.map(([, l], i) => el('option', { value: i }, l))); s.value = String(ops.findIndex((o) => o[0] === valor)); return s; }
+function escolhasAj(n, titulo1, sub, ops, qual, poe1) { const d = el('div'); return ajPeca(d, (v) => { const s = escolhe(titulo1, ops, v && qual(v), poe1); s.disabled = !v; d.replaceChildren(item(n, titulo1, v ? sub : 'Sem conexão', s)); }); }
+const noturno = () => escolhasAj('lua', 'Modo noturno', 'Cores escuras na caixinha', NOTURNO, (v) => v.noturno, (k) => poeAj('noturno', k, { noturno: k }));
+const orientacao = () => escolhasAj('tela', 'Orientação', 'Vire o monitor também', GIRO, (v) => v.orientacao, (k) => poeAj('orientacao', k, { orientacao: k }));
+const visivel = () => { const on = !!(est.cx.dados && est.cx.dados.visivel); return item('resumo', 'Deixar a caixinha visível', on ? 'Procure por ela no celular. Dura 3 min' : 'Para parear pelo celular, por 3 min', seletor(on, 'Deixar a caixinha visível', () => (cxOk() ? cmd('visivel', on ? 'OFF' : 'ON') : recado('A caixinha não está conectada.')))); };
+
+// ícone do app da caixinha, igual ao da lista de lá
+const fotosApp = new Map();
+function appIcone(a) {
+  const s = el('span', { class: 'appic' }); s.style.background = a.icone ? '#ffffffeb' : a.cor || 'var(--s3)';
+  if (a.icone) { const poe1 = (u) => s.replaceChildren(el('img', { src: u, alt: '' })); if (fotosApp.has(a.id)) poe1(fotosApp.get(a.id)); else app.cxIcone(a.id).then((u) => { fotosApp.set(a.id, u); poe1(u); }).catch(() => { s.style.background = a.cor || 'var(--s3)'; s.textContent = a.nome[0].toUpperCase(); }); }
+  else if (a.glifo) { const i = el('i', { class: 'mi', 'aria-hidden': 'true', 'data-i': a.glifo }); i.style.fontSize = '27px'; s.append(i); } else s.textContent = a.nome[0].toUpperCase();
+  return s;
+}
+
+// ---- Início: a pessoa escolhe o que aparece (na janela e no flutuante)
+const inicioCasa = () => (est.config.inicioCasa || est.config.fixados.slice(0, est.config.semCaixinha ? 6 : 4));
+const barraBloco = (nome, ...bts) => el('div', { class: 'linha barrab' }, el('strong', { class: 'cresce' }, nome), bts);
+// aparelhos do Início: tirar, mudar a ordem e buscar outros
+function escolheAparelhos(mudou) {
+  const l = inicioCasa(), poe1 = async (x) => { if (await muda({ inicioCasa: x })) mudou(); }, res = el('div', { class: 'pilha' });
+  return el('div', { class: 'pilha' }, el('div', { class: 'grade' }, l.map((id, i) => { const q = quadro(id, el('span', { class: 'ordem' }, i ? botao('left', 'Mover para antes', () => { const x = [...l]; [x[i - 1], x[i]] = [x[i], x[i - 1]]; poe1(x); }) : null, botao('x', 'Tirar do Início', () => poe1(l.filter((y) => y !== id))))); q.querySelector('.aparelho').inert = true; return q; })),
+    est.ha.estado === 'conectado' ? busca('Buscar aparelho para pôr no Início', '', async (q) => { const a = q.trim() ? (await app.casaBusca(q).catch(() => [])).filter((x) => !l.includes(x.id)) : []; res.replaceChildren(...a.slice(0, 6).map((x) => item(iconeDe(x), x.nome, x.area || x.texto, botao('plus', 'Pôr ' + x.nome + ' no Início', () => poe1([...l, x.id]))))); }) : nota('Conecte o Home Assistant para escolher aparelhos.'), res);
+}
+// alertas que a pessoa pediu, os mais novos primeiro
+async function alertasRecentes(n, soHoje) { const l = await app.eventos({ de: (soHoje ? zera(Date.now()) : somaDias(zera(Date.now()), -1)).getTime() / 1000, limite: 60 }); return l.filter((e) => est.config.regras.some((r) => r.ligada && r.camera === e.camera && r.objeto === e.label)).slice(0, n); }
+const avisosCasa = () => [...Casa.itens.values()].filter((i) => i.on && (ABRE.has(i.classe) || ['moisture', 'smoke', 'gas', 'problem', 'carbon_monoxide'].includes(i.classe)) && !i.toca);

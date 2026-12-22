@@ -137,6 +137,7 @@ class Brilho:
                         os.close(self.fd)
                         self.fd = None
             self.ultimo = res
+            self._anota()
             GLib.idle_add(lambda: (cb(res), False)[1])
         threading.Thread(target=f, daemon=True).start()
 
@@ -149,7 +150,15 @@ class Brilho:
     def define(self, pct):
         self._quer = max(0, min(100, int(pct)))
         self.ultimo = self._quer
+        self._anota()
         self._ev.set()
+
+    def _anota(self):  # o app do PC le daqui
+        try:
+            with open(os.path.join(RUN, "brilho"), "w") as f:
+                f.write("" if self.ultimo is None else str(self.ultimo))
+        except OSError:
+            pass
 
     def _laco(self):
         while True:

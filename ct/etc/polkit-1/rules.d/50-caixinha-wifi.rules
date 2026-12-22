@@ -1,0 +1,4 @@
+// a tela e o conector da caixinha rodam como "som" e mudam o Wi-Fi
+polkit.addRule(function (a, s) {
+  if (a.id.indexOf("org.freedesktop.NetworkManager.") === 0 && s.user === "som") return polkit.Result.YES;
+});

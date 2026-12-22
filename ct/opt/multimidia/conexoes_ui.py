@@ -1,80 +1,23 @@
 """
 App Conexoes: tudo de fora que a caixinha usa (Home Assistant, Frigate, MQTT, Proxmox, Music Assistant / MPD,
-YouTube Music, lan-mouse, Sunshine, extensao "Tocar na Caixinha"). Lista com o estado de cada uma; tocando, os
+YouTube Music, App do PC, Sunshine, extensao "Tocar na Caixinha"). Lista com o estado de cada uma; tocando, os
 dados dela (enderecos, tokens e senhas - visiveis), Testar e Salvar.
 
 Cada conexao mora no arquivo dela (KEY=valor), que os modulos da central leem ao abrir: salvar grava o arquivo e
-"Aplicar" reinicia a central (o multimidia-ui sobe de novo em 1 s). lan-mouse: config.toml + reinicia o servico.
+"Aplicar" reinicia a central (o multimidia-ui sobe de novo em 1 s).
 """
-import json
 import os
 import re
-import socket
-import ssl
-import subprocess
 import threading
-import urllib.request
+import time
 
 from gi.repository import GLib, Gtk, Pango
 
+import conexoes_dados
 import rapida_ui
 import tema
-
-CONEXOES_ENV = "/etc/multimidia/conexoes.env"
-LANMOUSE = "/home/som/.config/lan-mouse/config.toml"
-
-# id, nome, glifo, cor, arquivo, campos [(chave, rotulo, padrao)], teste
-CONEXOES = [
-    ("ha", "Home Assistant", "home", "#13a37a", "/etc/multimidia/ha.env",
-     [("HA_URL", "Endereço", ""), ("HA_TOKEN", "Token de acesso", "")], "ha"),
-    ("frigate", "Frigate", "videocam", "#534AB7", "/etc/multimidia/frigate.env",
-     [("FRIGATE_URL", "Endereço", "http://192.168.3.98:5000"),
-      ("FRIGATE_RTSP", "Vídeo (RTSP)", "rtsp://192.168.3.98:8554")], "frigate"),
-    ("mqtt", "MQTT (Mosquitto)", "sensors", "#0F6E56", "/etc/caixinha/mqtt.env",
-     [("MQTT_HOST", "Servidor", "192.168.3.101"), ("MQTT_PORT", "Porta", "1883"),
-      ("MQTT_USER", "Usuário", ""), ("MQTT_PASS", "Senha", "")], "mqtt"),
-    ("proxmox", "Proxmox (Sistema)", "dns", "#5F5E5A", "/etc/multimidia/proxmox.env",
-     [("PVE_URL", "Endereço", ""), ("PVE_NODE", "Nó", "housebueno"), ("PVE_TOKEN", "Token da API", "")], "proxmox"),
-    ("musica", "Serviço de som / MPD", "music_note", "#7F77DD", CONEXOES_ENV,
-     [("MA_URL", "Serviço de som (caixinha-bt)", "http://127.0.0.1:8095"), ("MPD_HOST", "MPD", "127.0.0.1"),
-      ("MPD_PORT", "Porta do MPD", "6600")], "musica"),
-    ("ytm", "YouTube Music (app)", "smart_display", "#e62117", CONEXOES_ENV,
-     [("YTM_URL", "Endereço da API", "http://127.0.0.1:26538")], "ytm"),
-    ("lanmouse", "lan-mouse", "mouse", "#185FA5", LANMOUSE,
-     [("PC_IP", "IP do PC", ""), ("PORTA", "Porta", "4242")], "lanmouse"),
-    ("sunshine", "Sunshine", "cast", "#BA7517", "/etc/multimidia/sunshine.creds",
-     [("SUNSHINE_USUARIO", "Usuário", ""), ("SUNSHINE_SENHA", "Senha", "")], "sunshine"),
-    ("ponte", "Extensão “Tocar na Caixinha”", "extension", "#D4537E", "/var/lib/multimidia/ponte.chave",
-     [("CHAVE", "Chave", "")], "ponte"),
-    # ---- servidor ia-local (CT 107): tudo que o Kronos usa de la
-    ("ia_whisper", "Whisper (entende a fala)", "mic", "#1d9e75", CONEXOES_ENV,
-     [("IA_WHISPER", "Endereço", "tcp://192.168.3.107:10300")], "wyoming"),
-    ("ia_filtro", "Filtro de voz", "shield", "#0F6E56", CONEXOES_ENV,
-     [("IA_FILTRO", "Endereço", "tcp://192.168.3.107:10350")], "wyoming"),
-    ("ia_cadastro", "Cadastro de pessoas", "person", "#7F77DD", CONEXOES_ENV,
-     [("IA_CADASTRO", "Endereço", "http://192.168.3.107:10351")], "cadastro"),
-    ("ia_palavra", "Palavra de ativação", "graphic_eq", "#D85A30", CONEXOES_ENV,
-     [("IA_PALAVRA", "Endereço", "tcp://192.168.3.107:10400")], "wyoming"),
-    ("ia_ollama", "Ollama (pensa a resposta)", "smart_toy", "#534AB7", CONEXOES_ENV,
-     [("IA_OLLAMA", "Endereço", "http://192.168.3.107:11434")], "ollama"),
-    ("ia_ponte", "Filtro do Ollama (usado pelo HA)", "filter_alt", "#185FA5", CONEXOES_ENV,
-     [("IA_PONTE", "Endereço", "http://192.168.3.107:11435")], "ollama"),
-    ("ia_busca", "Busca na web (SearXNG)", "search", "#BA7517", CONEXOES_ENV,
-     [("IA_BUSCA", "Endereço", "http://192.168.3.107:8888")], "searx"),
-    ("ia_app", "Serviço IA local", "dns", "#5F5E5A", CONEXOES_ENV,
-     [("IA_APP", "Endereço", "http://192.168.3.107:9000")], "porta"),
-]
-IA_DIRETO = {"ia_whisper", "ia_cadastro", "ia_palavra"}  # a propria caixinha usa; os outros, so o Home Assistant
-_POR_HA = ("Quem usa este serviço é o Home Assistant. Mudar aqui muda só o que a caixinha testa: "
-           "para trocar de verdade, mude também na integração do Home Assistant.")
-DICA = {"ia_filtro": _POR_HA, "ia_ollama": _POR_HA, "ia_ponte": _POR_HA, "ia_busca": _POR_HA, "ia_app": _POR_HA,
-        "ia_whisper": "A caixinha usa para conferir se foi mesmo “Kronos”. Para transcrever os pedidos, quem usa é o "
-                      "Home Assistant (o endereço de lá muda na integração dele).",
-        "ia_palavra": "A caixinha usa para conferir o nome antes de acordar.",
-        "ia_cadastro": "Usado em Ajustes › Voz › Pessoas.",
-        "lanmouse": "Porta onde a caixinha espera o PC · aplicar reinicia o lan-mouse",
-        "ponte": f"Endereço {__import__('local').ip()} · porta 8097",
-        "sunshine": "Login do painel do Sunshine (porta 47990)"}
+from conexoes_dados import (CONEXOES, DICA, IA_DIRETO, grava_valores, ia_endereco, le_env,  # noqa: F401
+                            le_valores, testa)
 
 CSS = """
 .cx-raiz { padding: 22px 22px 18px 22px; }
@@ -103,178 +46,6 @@ button.cx-bt.forte { background: #6CCBFF; color: #0A2A4D; }
 .cx-res.ok { color: #5DCAA5; }
 .cx-res.erro { color: #F09595; }
 """
-
-
-# ---------------------------------------------------------------- arquivos
-def le_env(caminho):
-    out = {}
-    try:
-        for linha in open(caminho, encoding="utf8"):
-            k, _, v = linha.strip().partition("=")
-            if k and not k.startswith("#"):
-                out[k.strip()] = v.strip().strip('"').strip("'")
-    except OSError:
-        pass
-    return out
-
-
-def grava_env(caminho, valores):
-    """Troca so as chaves dadas, mantendo comentarios e o resto do arquivo (grava no lugar: o diretorio e do root,
-    o arquivo e do grupo som)."""
-    try:
-        linhas = open(caminho, encoding="utf8").read().splitlines()
-    except OSError:
-        linhas = []
-    feitas = set()
-    for n, l in enumerate(linhas):
-        k = l.partition("=")[0].strip()
-        if k in valores and not l.lstrip().startswith("#"):
-            linhas[n] = f"{k}={valores[k]}"
-            feitas.add(k)
-    linhas += [f"{k}={v}" for k, v in valores.items() if k not in feitas]
-    with open(caminho, "w", encoding="utf8") as f:
-        f.write("\n".join(linhas) + "\n")
-
-
-def le_valores(cid, arquivo, campos):
-    if cid == "lanmouse":
-        try:
-            t = open(arquivo, encoding="utf8").read()
-        except OSError:
-            t = ""
-        ip = re.search(r'ips\s*=\s*\["([^"]*)"', t)
-        porta = re.search(r'^\s*port\s*=\s*(\d+)', t, re.M)
-        return {"PC_IP": ip.group(1) if ip else "", "PORTA": porta.group(1) if porta else "4242"}
-    if cid == "ponte":
-        try:
-            return {"CHAVE": open(arquivo, encoding="utf8").read().strip()}
-        except OSError:
-            return {"CHAVE": ""}
-    e = le_env(arquivo)
-    return {k: e.get(k, pad) for k, _r, pad in campos}
-
-
-def grava_valores(cid, arquivo, v):
-    if cid == "lanmouse":
-        t = open(arquivo, encoding="utf8").read()
-        t = re.sub(r'(ips\s*=\s*\[)"[^"]*"', lambda m: f'{m.group(1)}"{v["PC_IP"]}"', t, count=1)
-        t = re.sub(r'^(\s*port\s*=\s*)\d+', lambda m: f'{m.group(1)}{v["PORTA"]}', t, count=1, flags=re.M)
-        with open(arquivo, "w", encoding="utf8") as f:
-            f.write(t)
-        return
-    if cid == "ponte":
-        with open(arquivo, "w", encoding="utf8") as f:
-            f.write(v["CHAVE"].strip() + "\n")
-        return
-    grava_env(arquivo, v)
-
-
-def ia_endereco(chave):
-    """Endereco salvo de um servico do ia-local (ou o padrao). Lido na hora: mudar em Conexoes ja vale."""
-    pad = next(p for c in CONEXOES for k, _r, p in c[5] if k == chave)
-    return le_env(CONEXOES_ENV).get(chave) or pad
-
-
-# ---------------------------------------------------------------- testes (em thread)
-def _wyoming(url):
-    """Pergunta ao servico Wyoming quem ele e: prova que responde de verdade, nao so que a porta abre."""
-    h, p = _host_porta(url, 0)
-    with socket.create_connection((h, p), timeout=4) as s:
-        s.settimeout(4)
-        s.sendall(b'{"type": "describe"}\n')
-        with s.makefile("rb") as f:
-            while True:
-                d = json.loads(f.readline() or b"null")
-                if d is None:
-                    raise OSError("fechou sem responder")
-                n = f.read(d["data_length"]) if d.get("data_length") else b"{}"
-                if d.get("payload_length"):
-                    f.read(d["payload_length"])
-                if d.get("type") == "info":
-                    return {**(d.get("data") or {}), **json.loads(n)}
-
-
-def _http(url, headers=None, timeout=4):
-    ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
-    req = urllib.request.Request(url, headers=headers or {})
-    with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
-        return r.status
-
-
-def _tcp(host, porta, timeout=3):
-    with socket.create_connection((host, int(porta)), timeout=timeout):
-        return True
-
-
-def _host_porta(url, padrao):
-    m = re.match(r"^\w+://([^/:]+)(?::(\d+))?", url or "")
-    return (m.group(1), int(m.group(2) or padrao)) if m else (None, padrao)
-
-
-def testa(teste, v):
-    """(ok, texto)."""
-    try:
-        if teste == "ha":
-            if not v["HA_URL"] or not v["HA_TOKEN"]:
-                return False, "Falta o endereço ou o token"
-            _http(v["HA_URL"].rstrip("/") + "/api/", {"Authorization": "Bearer " + v["HA_TOKEN"]})
-            return True, "Conectado (token aceito)"
-        if teste == "frigate":
-            _http(v["FRIGATE_URL"].rstrip("/") + "/api/version")
-            return True, "Conectado"
-        if teste == "mqtt":
-            _tcp(v["MQTT_HOST"], v["MQTT_PORT"] or 1883)
-            return True, "Servidor respondendo"
-        if teste == "proxmox":
-            if not v["PVE_URL"] or not v["PVE_TOKEN"]:
-                return False, "Falta o endereço ou o token"
-            _http(v["PVE_URL"].rstrip("/") + "/api2/json/version", {"Authorization": "PVEAPIToken=" + v["PVE_TOKEN"]})
-            return True, "Conectado (token aceito)"
-        if teste == "musica":
-            h, p = _host_porta(v["MA_URL"], 8095)
-            _tcp(h, p)
-            _tcp(v["MPD_HOST"], v["MPD_PORT"] or 6600)
-            return True, "Serviço de som e MPD respondendo"
-        if teste == "ytm":
-            h, p = _host_porta(v["YTM_URL"], 26538)
-            _tcp(h, p)
-            return True, "App respondendo"
-        if teste == "lanmouse":
-            ativo = any(open(f"/proc/{d}/comm").read().strip() == "lan-mouse"
-                        for d in os.listdir("/proc") if d.isdigit() and os.path.exists(f"/proc/{d}/comm"))
-            return ativo, "Serviço rodando" if ativo else "Serviço parado"
-        if teste == "sunshine":
-            _tcp("127.0.0.1", 47990)
-            return True, "Sunshine respondendo"
-        v1 = next(iter(v.values()), "").rstrip("/")
-        if teste == "wyoming":
-            i = _wyoming(v1)
-            nomes = [m.get("name", "") for k in ("asr", "wake") for x in i.get(k) or [] for m in x.get("models") or []]
-            return True, "Respondendo" + (f" · {nomes[0]}" if nomes and nomes[0] else "")
-        if teste == "ollama":
-            with urllib.request.urlopen(v1 + "/api/version", timeout=4) as r:
-                return True, f"Respondendo · versão {json.load(r).get('version', '?')}"
-        if teste == "searx":
-            _http(v1 + "/healthz")
-            return True, "Respondendo"
-        if teste == "porta":
-            _tcp(*_host_porta(v1, 9000))
-            return True, "Respondendo"
-        if teste == "cadastro":
-            chave = open("/etc/multimidia/filtro-voz.chave").read().strip()
-            _http(v1 + "/estado", {"X-Chave": chave})
-            return True, "Conectado (chave aceita)"
-        if teste == "ponte":
-            _tcp("127.0.0.1", 8097)
-            return (True, "Ponte ouvindo na porta 8097") if v["CHAVE"] else (False, "Sem chave")
-    except Exception as e:
-        msg = str(getattr(e, "reason", "") or e)
-        if "401" in msg or "403" in msg:
-            return False, "Recusou o token / senha"
-        return False, "Sem resposta (" + msg[:60] + ")"
-    return False, "?"
 
 
 # ---------------------------------------------------------------- pagina
@@ -322,11 +93,12 @@ class PaginaConexoes:
             return f'{v.get("MA_URL")} · MPD {v.get("MPD_HOST")}:{v.get("MPD_PORT")}'
         if cid == "ytm":
             return v.get("YTM_URL", "")
-        if cid == "lanmouse":
-            return f'PC {v.get("PC_IP")} · porta {v.get("PORTA")}'
+        if cid == "pcs":
+            l = conexoes_dados.pcs()
+            return "Nenhum PC pareado" if not l else " · ".join(x[1] for x in l)
         if cid == "sunshine":
             return f'usuário {v.get("SUNSHINE_USUARIO")}'
-        if cid.startswith("ia_"):
+        if cid == "ia":
             return re.sub(r"^\w+://", "", next(iter(v.values()), ""))
         if cid == "ponte":
             return "chave " + (v.get("CHAVE") or "—")
@@ -340,14 +112,14 @@ class PaginaConexoes:
         g = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         g.add_css_class("cx-grupo")
         for n, (cid, nome, glifo, cor, arq, campos, _t) in enumerate(CONEXOES):
-            if cid == "ia_whisper":  # daqui para baixo, o servidor ia-local num grupo so dele
+            if cid == "ia":  # daqui para baixo, o servidor ia-local num grupo so dele
                 cx.append(g)
                 cx.append(rapida_ui.rotulo("ia-local", "cx-rot", xalign=0, margin_top=6))
                 g = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
                 g.add_css_class("cx-grupo")
             b = Gtk.Button()
             b.add_css_class("cx-item")
-            if n == len(CONEXOES) - 1 or CONEXOES[n + 1][0] == "ia_whisper":
+            if n == len(CONEXOES) - 1 or CONEXOES[n + 1][0] == "ia":
                 b.add_css_class("ultimo")
             h = Gtk.Box(spacing=16)
             h.append(self._icone(glifo, cor))
@@ -397,8 +169,13 @@ class PaginaConexoes:
         self.cab_det = self._cab(nome, self.fecha_detalhe)
         self.cab_det.set_visible(not self.embutido)
         self.det.append(self.cab_det)
-        v = le_valores(cid, arq, campos)
         self.entradas = {}
+        if cid == "pcs":
+            self._pcs()
+            self.raiz.set_visible_child_name("detalhe")
+            self._nav_avisa()
+            return
+        v = le_valores(cid, arq, campos)
         for k, rot, _pad in campos:
             self.det.append(rapida_ui.rotulo(rot, "cx-rot", xalign=0))
             e = Gtk.Entry(text=v.get(k, ""), hexpand=True)
@@ -430,6 +207,39 @@ class PaginaConexoes:
         self.raiz.set_visible_child_name("detalhe")
         self._nav_avisa()
         self._testa()
+
+    # -- App do PC: quem esta pareado, sem nada para digitar
+    def _pcs(self):
+        l = conexoes_dados.pcs()
+        if l:
+            g = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            g.add_css_class("cx-grupo")
+            for h_, nome, desde, agora in l:
+                h = Gtk.Box(spacing=16, margin_start=18, margin_end=18, margin_top=12, margin_bottom=12)
+                h.append(self._icone("computer", "#185FA5"))
+                v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, hexpand=True)
+                v.append(rapida_ui.rotulo(nome, "cx-nome", xalign=0, ellipsize=Pango.EllipsizeMode.END))
+                v.append(rapida_ui.rotulo("Conectado agora" if agora else
+                                          "Pareado em " + time.strftime("%d/%m/%Y", time.localtime(desde)), "cx-sub", xalign=0))
+                h.append(v)
+                b = Gtk.Button(label="Remover", valign=Gtk.Align.CENTER)
+                b.add_css_class("cx-bt")
+                b.connect("clicked", lambda _b, h_=h_, nome=nome: rapida_ui.pergunta(
+                    self.c, "computer", f"Remover {nome}?", "Ele deixa de controlar a caixinha. Para voltar, é só parear de novo.",
+                    "Remover", lambda: self._tira_pc(h_)))
+                h.append(b)
+                g.append(h)
+            self.det.append(g)
+        self.det.append(rapida_ui.rotulo(
+            "O app leva o teclado, o mouse e os textos do PC para a caixinha. Não há endereço nem porta para configurar aqui." if l else
+            "Abra o app Caixinha no PC e escolha Procurar na rede. O código para parear aparece nesta tela.", "cx-sub", xalign=0, wrap=True))
+
+    def _tira_pc(self, h):
+        try:
+            conexoes_dados.tira_pc(h)
+        except (OSError, ValueError):
+            self.c._aviso("Não consegui remover", 4, "error")
+        self.abre("pcs")
 
     # -- dentro dos Ajustes (o cabecalho deles faz o voltar e mostra o titulo)
     embutido = False
@@ -489,7 +299,7 @@ class PaginaConexoes:
             self._mostra(False, f"Não consegui salvar: {e}")
             return
         self.subs[cid].set_text(self._resumo(cid, self._valores()))
-        if cid.startswith("ia_"):  # lidos na hora do uso: nada para reiniciar
+        if cid == "ia":  # lidos na hora do uso: nada para reiniciar
             self._mostra(True, "Salvo. A caixinha já usa o endereço novo." if cid in IA_DIRETO else
                          "Salvo aqui. Falta mudar também no Home Assistant.")
             return
@@ -498,12 +308,6 @@ class PaginaConexoes:
 
     def _aplica(self):
         cid = self.atual[0]
-        if cid == "lanmouse":
-            r = subprocess.run(["sudo", "-n", "/bin/systemctl", "restart", "lan-mouse-caixinha.service"],
-                               capture_output=True, text=True)
-            self._mostra(r.returncode == 0, "lan-mouse reiniciado" if r.returncode == 0 else
-                         "Não consegui reiniciar o lan-mouse: " + (r.stderr.strip()[:80] or "?"))
-            return
         # o resto e lido pela central ao abrir: ela reinicia (o multimidia-ui sobe de novo em 1 s)
         self._mostra(None, "Reiniciando a caixinha…")
         GLib.timeout_add(400, lambda: os._exit(0))

@@ -70,7 +70,7 @@ ou com o mouse do PC pelo Lan Mouse.
 - **Sistema:** informações, versão, rede e reiniciar a interface.
 
 ## Voz (opcional)
-- Painel do Kronos: sobe ao chamar, mostra o que entendeu e acompanha a resposta palavra por palavra. O **X** cala.
+- Painel do Quíron (antes "Kronos"): sobe ao chamar, mostra o que entendeu e acompanha a resposta palavra por palavra. O **X** cala.
 - Ajustes > **Microfone** e Ajustes > **Voz**: entrada, sensibilidade, palavra de ativação, voz da resposta e pessoas.
 - Como montar: [voz.md](voz.md).
 

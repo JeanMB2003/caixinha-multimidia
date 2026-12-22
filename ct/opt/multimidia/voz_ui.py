@@ -213,10 +213,11 @@ class Voz:
             getattr(self, "_p_" + f)()
         self.cx_p1 = self._pag("voz_palavra1", "Palavra de ativação")
         self.cx_p2 = self._pag("voz_palavra2", "Segunda palavra")
+        self.cx_modelo = self._pag("voz_modelo", "Modelo da IA")
         for nome, f in (("microfone", self.mostra), ("voz", self.mostra), ("voz_palavra", self._abre_palavra),
                         ("voz_palavra1", lambda: self._lista_palavras(1)),
                         ("voz_palavra2", lambda: self._lista_palavras(2)),
-                        ("voz_pessoas", self._abre_pessoas), ("voz_novo", lambda: self.e_pessoa.grab_focus())):
+                        ("voz_modelo", self._abre_modelo), ("voz_pessoas", self._abre_pessoas), ("voz_novo", lambda: self.e_pessoa.grab_focus())):
             setattr(aj, "_mostra_" + nome, f)
         GLib.timeout_add(70, self._tique)
         GLib.timeout_add(1000, self._segundo)
@@ -360,6 +361,8 @@ class Voz:
         g = A.grupo(p)
         _w, self.r_palavra = A.linha(g, "Palavra e voz", "", "smart_toy", "#7F77DD",
                                      lambda: self.aj.vai("voz_palavra"))
+        _w, self.r_modelo = A.linha(g, "Modelo da IA", "Quem pensa a resposta", "memory", "#534AB7",
+                                    lambda: self.aj.vai("voz_modelo"))
         A.linha(g, "Pessoas", "Separar a voz do fundo · cadastrar", "person", "#0F6E56",
                 lambda: self.aj.vai("voz_pessoas"))
         _w, self.r_mic = A.linha(g, "Microfone", "", "mic", "#1d9e75", lambda: self.aj.vai("microfone"))
@@ -609,7 +612,7 @@ class Voz:
                 return
             p, self.vozes = r
             self.voz_atual, self.motor = p.get("tts_voice"), p.get("tts_engine")
-            self.filtro_ligado = "voice_match" in (p.get("stt_engine") or "")
+            self.filtro_ligado = any(x in (p.get("stt_engine") or "") for x in ("voice_match", "ia_local"))
             if fim:
                 fim()
         _fundo(busca, veio)
@@ -641,6 +644,31 @@ class Voz:
                 self.c._aviso(f"Voz trocada para {self._nome_voz(v)}", 3, "record_voice_over")
             self._mostra_vozes()
         _fundo(faz, fim)
+
+    # ---------------------------------------------------------------- modelo do Ollama (o mesmo do app do PC)
+    def _abre_modelo(self, trocar=None):
+        import ia_modelo
+        rapida_ui.M.limpa(self.cx_modelo)
+        A.linha(A.grupo(self.cx_modelo), "Trocando o modelo…" if trocar else "Consultando o Home Assistant…", "",
+                "hourglass_empty", "#5F5E5A")
+
+        def veio(r):
+            rapida_ui.M.limpa(self.cx_modelo)
+            if isinstance(r, Exception):
+                if not isinstance(r, ia_modelo.Falha):
+                    print("voz: modelo", repr(r), flush=True)
+                txt = str(r) if isinstance(r, ia_modelo.Falha) else "Não deu para falar com o Home Assistant"
+                A.linha(A.grupo(self.cx_modelo), txt, "Toque para tentar de novo", "cloud_off", "#A32D2D",
+                        self._abre_modelo)
+                return
+            A.resumo(self.r_modelo, r["atual"])
+            if trocar:
+                self.c._aviso(f"Agora quem responde é o {r['atual']}", 4, "memory")
+            self.cx_modelo.append(A.rotulo(f"{r['assistente']} · assistente padrão", "aj-lbl", xalign=0))
+            A.grupo_radios(self.cx_modelo, [(m, m, "") for m in r["modelos"]], r["atual"], self._abre_modelo)
+            self.cx_modelo.append(A.rotulo("Vale para toda a casa. As instruções e os acessos dele continuam iguais. "
+                                           "Os maiores respondem melhor e demoram mais.", "aj-lbl", xalign=0, wrap=True))
+        _fundo(lambda: ia_modelo.troca(trocar) if trocar else ia_modelo.estado(), veio)
 
     def _ouve(self):
         if not self.ha or not self.ha.ok or not self.voz_atual:

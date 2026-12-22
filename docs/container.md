@@ -38,7 +38,7 @@ O que vem de fora do Debian:
 - **Sunshine:** o `.deb` para Debian trixie, em https://github.com/LizardByte/Sunshine/releases.
 - **YouTube Music**, o app de desktop da comunidade, com o plugin "API Server" ligado:
   https://github.com/pear-devs/pear-desktop/releases (antigo th-ch/youtube-music).
-- **Lan Mouse**, opcional: binário em https://github.com/feschber/lan-mouse/releases ou `cargo build --release`.
+- **Lan Mouse**, só para quem não usa o app do Windows (ele já leva o teclado e o mouse): binário em https://github.com/feschber/lan-mouse/releases ou `cargo build --release`.
   Coloque em `/usr/local/bin/lan-mouse`.
 - **Driver NVIDIA (só as bibliotecas, sem módulo):** a mesma versão do host, por exemplo
   `./NVIDIA-Linux-*.run --no-kernel-module`.
@@ -78,7 +78,7 @@ Depois, crie as configs de verdade a partir dos `*.exemplo`. Também dá para pr
 
 ```sh
 systemctl enable --now seatd caixinha-pipewire caixinha-pipewire-pulse caixinha-wireplumber \
-  caixinha-som-vigia caixinha-bt mpd multimidia-sessao lan-mouse-caixinha multimidia-toque-reinicia
+  caixinha-som-vigia caixinha-bt mpd multimidia-sessao multimidia-toque-reinicia
 ```
 
 A sequência é esta:

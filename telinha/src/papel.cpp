@@ -57,6 +57,32 @@ void papelQuer(int q, uint32_t id, uint32_t n) {
   a.erros = 0;
 }
 
+// ---- papel vivo: cada cor da paleta passeia no seu tempo, entao as manchas escorrem sem trocar o desenho.
+// Redesenha uma faixa de 24 linhas por vez: a placa segue livre para o toque e a musica.
+static bool vivo = false;
+void papelVivo(bool sim) { vivo = sim; }
+bool papelMexe(int &y1, int &y2) {
+  static uint32_t em = 0;
+  static int faixa = 0;
+  if (!vivo || !areas[PAPEL].id || millis() - em < 60) return false;
+  em = millis();
+  y1 = faixa * 24;
+  y2 = y1 + 23;
+  faixa = (faixa + 1) % 10;
+  return true;
+}
+static void mexe(uint16_t *pal) {
+  float t = (millis() % 6283185UL) / 1000.f;  // volta inteira: sem salto
+  for (int i = 0; i < 256; i++) {
+    int r = (pal[i] >> 11) << 3, g = (pal[i] >> 5 & 63) << 2, b = (pal[i] & 31) << 3;
+    float claro = (r * .3f + g * .5f + b * .2f) / 255, fase = claro * 3 + (r - b) / 130.f, f = 24 * min(1.f, .2f + claro * 1.4f);
+    r = constrain((int)(r + f * sinf(t * .23f + fase)), 0, 255);
+    g = constrain((int)(g + f * .55f * sinf(t * .19f + fase * 1.3f + 2)), 0, 255);
+    b = constrain((int)(b + f * sinf(t * .21f + fase * .9f + 4)), 0, 255);
+    pal[i] = (r >> 3) << 11 | (g >> 2) << 5 | b >> 3;
+  }
+}
+
 bool papelPronto(int q) { return areas[q].id != 0; }
 
 // Cabecalho: area (1), zero (1), bloco (2), id (4). Os bytes vem em ordem pequena.
@@ -114,6 +140,7 @@ void papelDesenha(lv_draw_ctx_t *dc, int q, int x0, int y0, int w, int h, int li
   if (x1 > x2 || y1 > y2 || PALETA + (uint32_t)(linha0 + h) * w > a.n) return;
   uint16_t pal[256];  // a paleta na memoria rapida: so 512 bytes de pilha
   memcpy(pal, flash + a.base, PALETA);
+  if (vivo && q == PAPEL) mexe(pal);
   int larg = lv_area_get_width(b);
   for (int y = y1; y <= y2; y++) {
     const uint8_t *o = flash + a.base + PALETA + (linha0 + y - y0) * w + (x1 - x0);

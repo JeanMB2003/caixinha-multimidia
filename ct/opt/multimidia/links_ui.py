@@ -1,6 +1,6 @@
 """
 links_ui - app Links da central: o mesmo "Stream Deck" do painel Casa, so que de sites.
-Tocar abre no Chromium; destravado, tocar edita e as celulas vazias tem "+". Cada link pode virar atalho
+Tocar abre no navegador padrao (navegador.py); destravado, tocar edita e as celulas vazias tem "+". Cada link pode virar atalho
 no inicio. Paginas sem rolagem. Dados: /var/lib/multimidia/links.json
 """
 import json
@@ -104,7 +104,7 @@ class PaginaLinks:
         t = Gtk.Label(label="Links", xalign=0)
         t.add_css_class("lk-titulo")
         topo.append(t)
-        self.sub = Gtk.Label(label="toque abre no Chromium", xalign=0, valign=Gtk.Align.CENTER, margin_top=6)
+        self.sub = Gtk.Label(label="toque abre no navegador", xalign=0, valign=Gtk.Align.CENTER, margin_top=6)
         self.sub.add_css_class("lk-sub")
         topo.append(self.sub)
         corpo.append(topo)
@@ -203,7 +203,7 @@ class PaginaLinks:
         if trava:
             cad.add_css_class("ativo")
         self.pager.append(cad)
-        self.sub.set_text("toque abre no Chromium" if trava else "toque num link para editar · ＋ para adicionar")
+        self.sub.set_text("toque abre no navegador" if trava else "toque num link para editar · ＋ para adicionar")
 
     def _bt_mini(self, ic, cb):
         b = Gtk.Button()

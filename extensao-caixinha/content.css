@@ -1,21 +1,29 @@
-/* botao flutuante DENTRO do player (canto superior direito do video) */
-#caixinha-botao {
-  position: absolute; top: 14px; right: 14px; z-index: 70;
-  display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px 0 11px;
-  border: 1px solid rgba(255, 255, 255, .14); border-radius: 999px; cursor: pointer;
-  background: rgba(10, 18, 40, .62); color: #fff; backdrop-filter: blur(8px);
-  font: 600 14px "Roboto", "Noto Sans", sans-serif; letter-spacing: .2px;
-  opacity: .78; transition: opacity .15s ease, background .15s ease, transform .15s ease;
-}
-#caixinha-botao:hover { opacity: 1; transform: translateY(-1px); }
-#caixinha-botao .led { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, .35); }
-#caixinha-botao.ativo { background: linear-gradient(135deg, #0f3596, #2f6fe4); opacity: .95; border-color: transparent; }
-#caixinha-botao.ativo .led { background: #7CFFB0; box-shadow: 0 0 8px #7CFFB0; }
-#caixinha-toast {
-  position: fixed; left: 50%; bottom: 120px; transform: translate(-50%, 12px); z-index: 2147483001;
-  padding: 12px 20px; border-radius: 14px; background: #0d2a74; color: #fff;
-  font: 500 15px "Roboto", "Noto Sans", sans-serif; box-shadow: 0 8px 28px rgba(0, 0, 0, .5);
-  opacity: 0; pointer-events: none; transition: opacity .18s ease, transform .18s ease;
-}
+/* mesmas cores do painel do icone (popup.css) */
+#caixinha-botoes, #caixinha-aviso, #caixinha-mini, #caixinha-toast { font: 500 14px/1.35 "Segoe UI Variable Text", "Segoe UI", Roboto, "Noto Sans", sans-serif; color: #fff; letter-spacing: 0; box-sizing: border-box; }
+#caixinha-botoes *, #caixinha-aviso *, #caixinha-mini * { box-sizing: border-box; font-family: inherit; }
+#caixinha-botoes svg, #caixinha-aviso svg, #caixinha-mini svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; pointer-events: none; }
+#caixinha-botoes { display: flex; gap: 8px; margin: 10px 0 4px; }
+#caixinha-botoes.pequena { margin: 0 0 0 12px; }
+.cx-bt { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 16px 0 13px; border: 0; border-radius: 12px; background: #22304f; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.cx-bt:hover { background: #2c3d63; }
+.cx-bt.forte { background: #6CCBFF; color: #0A2A4D; }
+.cx-bt.forte:hover { background: #8ad6ff; }
+#caixinha-botoes.pequena .cx-bt { height: 34px; padding: 0 10px; }
+#caixinha-botoes.pequena .cx-bt span { display: none; }
+#caixinha-aviso { position: absolute; inset: 0; z-index: 58; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: #2a3140; text-align: center; padding: 16px; }
+#caixinha-aviso strong { font-size: 20px; font-weight: 600; }
+#caixinha-aviso > span { font-size: 14px; color: #ffffffc4; margin-bottom: 8px; }
+.cx-bola { width: 60px; height: 60px; border-radius: 30px; background: #7c6fe0; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; }
+#caixinha-mini { position: fixed; right: 20px; bottom: 20px; z-index: 2147483000; width: 360px; max-width: calc(100vw - 40px); display: none; align-items: center; gap: 8px; padding: 9px; border-radius: 18px; background: #131c31; border: 1px solid #2b3a5c; box-shadow: 0 10px 30px #0009; }
+#caixinha-mini.mostra { display: flex; }
+.cx-capa { flex: none; width: 42px; height: 42px; border-radius: 10px; background: #8c2f39 center / cover; display: flex; align-items: center; justify-content: center; }
+.cx-capa[style*="url"] svg { display: none; }
+.cx-nome { flex: 1; min-width: 0; padding-left: 3px; }
+.cx-nome > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-nome strong { font-size: 14px; font-weight: 600; } .cx-nome span { font-size: 12.5px; color: #ffffffb8; }
+.cx-r { flex: none; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 17px; background: #22304f; color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.cx-r:hover { background: #2c3d63; } .cx-r.forte { width: 40px; height: 40px; border-radius: 20px; background: #6CCBFF; color: #0A2A4D; }
+#caixinha-toast { position: fixed; left: 50%; bottom: 110px; transform: translate(-50%, 12px); z-index: 2147483001; padding: 12px 20px; border-radius: 14px; background: #131c31; border: 1px solid #2b3a5c; box-shadow: 0 8px 28px #0008; opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s; }
 #caixinha-toast.mostra { opacity: 1; transform: translate(-50%, 0); }
-#caixinha-toast.erro { background: #8e2a24; }
+#caixinha-toast.erro { background: #6d2323; border-color: #a24040; }
+#caixinha-botoes button:focus-visible, #caixinha-aviso button:focus-visible, #caixinha-mini button:focus-visible { outline: 2px solid #6CCBFF; outline-offset: 2px; }

@@ -1202,7 +1202,7 @@ class CentralRapida:
         # botoes
         g = Gtk.Grid(column_spacing=10, row_spacing=10, column_homogeneous=True, margin_top=4)
         self.tiles = {}
-        defs = [("bt", "Bluetooth", "bluetooth", True, lambda: c.ajustes_flut.abre("bluetooth", de_rapida=True)),
+        defs = [("bt", "Conexões", "bluetooth", True, lambda: c.ajustes_flut.abre("bluetooth", de_rapida=True)),
                 ("casa", "Casa", "home", True, lambda: self._vai(c.casa_alterna_flutuante)),
                 ("saida", "Som", "speaker", True, lambda: c.ajustes_flut.abre("som", de_rapida=True)),
                 ("noturno", "Modo noturno", "dark_mode", True,
@@ -1389,7 +1389,9 @@ class CentralRapida:
         e = self.c.estado or {}
         con = e.get("conectado") or {}
         bt_on = e.get("bt_ligado", True) is not False
-        self._tile("bt", bt_on, con.get("nome") or ("Ligado" if bt_on else "Desligado"),
+        # Bluetooth e rede no mesmo botao: ele acende (e liga / desliga) so pelo Bluetooth - o cabo esta sempre la
+        import redes_ui
+        self._tile("bt", bt_on, " · ".join(x for x in (con.get("nome") or ("Bluetooth" if bt_on else ""), redes_ui.curto()) if x),
                    "bluetooth_connected" if con else ("bluetooth" if bt_on else "bluetooth_disabled"))
         saida = next((s["nome"] for s in e.get("saidas", []) if s["id"] == e.get("saida_atual")), None)
         self._tile("saida", bool(saida), saida or "—")
@@ -1711,8 +1713,8 @@ class AjustesFlutuante:
         c.ajustes.ao_pagina = self.tamanho
         c.ajustes.ao_fechar = self.fecha
 
-    # Papel de parede fica como era (cresce o que precisar); o resto tem o tamanho da central de acoes
-    LIVRES = {"papel"}
+    # todos tem o tamanho da central de acoes: o voltar nao muda de lugar (o papel de parede tambem rola por dentro)
+    LIVRES = set()
 
     def tamanho(self, pagina=None):
         if pagina in self.LIVRES:

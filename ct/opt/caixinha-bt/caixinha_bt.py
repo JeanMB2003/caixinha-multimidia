@@ -1476,6 +1476,39 @@ class ApiHA(BaseHTTPRequestHandler):
         self._resp(404, {"erro": "?"})
 
 
+class _ParaPC:
+    """O que o conector do app do Windows (pc.py) usa daqui."""
+    def info(self):
+        return {"id": IDENTIDADE["id"], "nome": IDENTIDADE.get("nome") or "Caixinha", "versao": _versao()}
+
+    def estado(self):
+        s = estado_json()
+        if (s.get("pin") or {}).get("tipo") in ("pc", "ha"):
+            s["pin"] = None  # codigo de pareamento de rede: so na tela da caixinha
+        with lock:
+            s["tocando"] = dict(state["tocando"] or {})
+        s["capa"] = str(len(capa["jpeg"])) + "-" + str(abs(hash(capa["jpeg"]))) if capa["jpeg"] else ""
+        s["agora"] = time.time()
+        return s
+
+    def capa(self):
+        return capa["jpeg"]
+
+    def comando(self, nome, valor):
+        comando(nome, valor)
+
+    def acao(self, acao, valor):
+        return central_acao(acao, valor)
+
+    def tem_pin(self):
+        return state["pin"] is not None
+
+    def pin(self, p):
+        with lock:
+            if p or (state["pin"] or {}).get("tipo") == "pc":
+                state["pin"] = p
+
+
 def _vence_codigo():
     with lock:
         if ha_par["codigo"] and time.time() >= ha_par["ate"]:
@@ -1493,6 +1526,11 @@ def main():
         anuncia()
     except OSError as e:
         print(f"[ha] porta {HA_PORTA}: {e}", flush=True)
+    try:
+        import pc
+        pc.inicia(_ParaPC())
+    except Exception as e:  # sem o conector do PC a caixinha segue igual
+        print(f"[pc] {e!r}", flush=True)
     in_thread(bt_ligar, bt_ligado_salvo(), False)  # no boot volta como a pessoa deixou
     if not MQTT_HOST:
         print("[mqtt] sem servidor em /etc/caixinha/mqtt.env (configure no app Conexoes): seguindo sem MQTT", flush=True)

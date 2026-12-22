@@ -12,6 +12,8 @@ struct Tema {  // cores vindas do tema da caixinha
 };
 extern Tema T;
 
+void papelVivo(bool sim);                            // as cores do papel correm devagar
+bool papelMexe(int &y1, int &y2);                    // a proxima faixa a redesenhar (false = ainda nao)
 void papelInicia();                                  // mapeia a flash e confere o que ja estava gravado
 void papelQuer(int qual, uint32_t id, uint32_t n);   // o que a caixinha tem agora (id 0 = nada)
 bool papelPronto(int qual);

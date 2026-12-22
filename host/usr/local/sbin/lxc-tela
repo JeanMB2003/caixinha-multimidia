@@ -697,7 +697,7 @@ AMBIENTE=${AMBIENTE:-}; [ -n "$AMBIENTE" ] || AMBIENTE=$(menu "O que o container
   base  "So a base (GPU/audio/USB prontos, sem interface)")
 case "$AMBIENTE" in kde|kiosk|base) ;; *) erro "ambiente '$AMBIENTE' invalido (use kde, kiosk ou base)";; esac
 KIOSK_URL="${KIOSK_URL:-}"; KIOSK_URL_PRE="$KIOSK_URL"
-[ "$AMBIENTE" = kiosk ] && [ -z "${KIOSK_URL_PRE:-}" ] && KIOSK_URL=$(entrada "Endereco que o kiosk abre" "http://192.168.3.1")
+[ "$AMBIENTE" = kiosk ] && [ -z "${KIOSK_URL_PRE:-}" ] && KIOSK_URL=$(entrada "Endereco que o kiosk abre" "http://192.168.0.10")
 
 # --- audio ---
 declare -a SND=()

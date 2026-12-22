@@ -13,3 +13,4 @@ ct/var/
 __pycache__/
 *.pyc
 *.bak*
+ct/opt/caixinha2/libtela.so

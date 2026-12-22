@@ -20,6 +20,7 @@ gi.require_version("Gdk", "4.0")
 from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
 
 ORDEM = "/var/lib/multimidia/inicio.json"
+LISTA = "/var/lib/multimidia/apps.json"
 
 # id, nome, glifo (Material Icons), cor, redimensiona, abre como pagina da central
 INTERNOS = [
@@ -155,6 +156,7 @@ class Catalogo:
         except (OSError, ValueError, AttributeError):
             pass
         self.apps = apps
+        self._anota()
         try:
             salva = json.load(open(ORDEM))
         except (OSError, ValueError):
@@ -164,6 +166,33 @@ class Catalogo:
         self.ordem = ordem
         if ordem != salva:
             self.salva()
+
+    @staticmethod
+    def _arq_icone(a):
+        """Arquivo do icone de um app instalado (os da central usam glifo + cor)."""
+        if a.glifo or not a.gicon:
+            return ""
+        try:
+            gi.require_version("Gdk", "4.0")
+            from gi.repository import Gdk
+            t = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
+            i = t.lookup_by_gicon(a.gicon, 64, 1, Gtk.TextDirection.NONE, 0)
+            f = i.get_file() if i else None
+            return (f.get_path() or "") if f else ""
+        except Exception as e:  # sem icone o PC mostra a letra
+            print("apps: icone:", a.id, e, flush=True)
+            return ""
+
+    def _anota(self):
+        """Lista dos apps para o app do PC (caixinha-bt/pc.py)."""
+        lista = [{"id": a.id, "nome": a.nome, "glifo": a.glifo or "", "cor": a.cor or "", "arq": self._arq_icone(a)}
+                 for a in self.apps.values() if not a.atalho]
+        try:
+            with open(LISTA + ".tmp", "w", encoding="utf8") as f:
+                json.dump(lista, f, ensure_ascii=False)
+            os.replace(LISTA + ".tmp", LISTA)
+        except OSError as e:
+            print("apps: lista:", e, flush=True)
 
     def salva(self):
         try:

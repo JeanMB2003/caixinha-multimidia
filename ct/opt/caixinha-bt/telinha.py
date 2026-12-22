@@ -3,6 +3,7 @@
 A placa tem pouca memoria, entao o trabalho pesado fica aqui: as imagens vao prontas (256 cores, tamanho certo) e em
 blocos de 4 KB, um por vez, que ela grava direto na flash. Topicos em caixinha/<node>/telinha/:
   tema (retido)   cores + identificacao das imagens       bloco/pedir "papel|minis <id> <n>" -> bloco (binario)
+  agora (retido)  tempo la fora, despertador e ultima camera (telinha_agora.py)
   voz (retido)    {"estado","fala","resposta"}            voz/lidas  quantas letras ja foram faladas
   ajustes (retido)                                        set        {"chave": valor} (comandos da telinha)
   camera          JPEG 320x180, so enquanto ela mostra
@@ -18,6 +19,8 @@ import sys
 import threading
 import time
 import urllib.request
+
+import telinha_agora
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 PASTA = "/var/lib/multimidia/telinha"
@@ -76,6 +79,7 @@ class Telinha:
         self.ult = {}
         self.cam = None             # (camera, texto, icone)
         self.cam_ate = self.aviso_em = 0
+        self.aviso_txt = None       # (texto, quando) do ultimo aviso de camera
         self.cam_ev = threading.Event()
         self.ha_est = {}
         os.makedirs(PASTA, exist_ok=True)
@@ -83,7 +87,7 @@ class Telinha:
         client.message_callback_add(self.base + "/set", self._set)
 
     def inicia(self):
-        for f in (self._laco_tema, self._laco_voz, self._laco_ajustes, self._laco_camera):
+        for f in (self._laco_tema, self._laco_voz, self._laco_ajustes, self._laco_camera, self._laco_agora):
             threading.Thread(target=self._sempre, args=(f,), daemon=True).start()
 
     @staticmethod
@@ -140,7 +144,7 @@ class Telinha:
                 e = self.escolha()
                 self.pub("tema", {**{k: v for k, v in self.tema.items() if k != "papeis"},
                                   "np": len(self.tema["papeis"]), "igual": e["igual"], "so_cor": e["so_cor"],
-                                  "matiz": e["matiz"]})
+                                  "matiz": e["matiz"], "vivo": _json(TEMA).get("vivo") is not False})
             self.refaz.wait(2)
             self.refaz.clear()
 
@@ -155,6 +159,9 @@ class Telinha:
                 self.pub("bloco", struct.pack("<BBHI", "papel minis".split().index(nome), 0, n, t["id"]) + d, False, True)
         except (ValueError, KeyError) as e:
             print("[telinha] bloco:", e, flush=True)
+
+    def _laco_agora(self):
+        telinha_agora.laco(self)
 
     # ---------------------------------------------------------------- voz
     def _laco_voz(self):
@@ -288,6 +295,8 @@ class Telinha:
         """Da central: o Frigate viu algo (ja passou pelos filtros de Ajustes > Notificacoes)."""
         self.pub("camera/aviso", {"cam": cam, "texto": texto}, False, True)     # a telinha decide se abre
         self.cam, self.aviso_em = (cam, texto, icone), time.time()
+        if texto:
+            self.aviso_txt = (texto, time.time())
 
     def abre_camera(self, cam, texto, icone):
         if cam:
@@ -302,7 +311,7 @@ class Telinha:
 
     @staticmethod
     def _camera_padrao():
-        return (_json("/var/lib/multimidia/cameras.json").get("inicio") or ["garagem"])[0]
+        return (_json("/var/lib/multimidia/cameras.json").get("inicio") or [""])[0]
 
     def _foto(self):
         from PIL import Image, ImageDraw, ImageFont
