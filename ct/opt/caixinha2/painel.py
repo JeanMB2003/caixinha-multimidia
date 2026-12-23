@@ -45,6 +45,9 @@ from ajustes.rede import Rede  # noqa: E402
 from ajustes.taxa import Taxa  # noqa: E402
 from gravacoes.central import Gravacoes  # noqa: E402
 from musica.busca import Musica  # noqa: E402
+from chromium.baixas import Baixas  # noqa: E402
+from chromium.ponte import Navegador  # noqa: E402
+from pesquisa.central import Pesquisa  # noqa: E402
 from arquivos import disco  # noqa: E402
 from arquivos.central import Arquivos  # noqa: E402
 from arquivos.ftp import Ftp  # noqa: E402
@@ -182,7 +185,7 @@ class Caixinha(QObject):
     @Slot(str, result=bool)
     def temJanela(self, ident):
         """App de verdade (abre uma janela), e nao uma tela da propria caixinha."""
-        return bool(apps.comando(ident))
+        return ident == "busca" or bool(apps.comando(ident))      # busca: a janela de resultados do Chromium
 
     def _apps_mudaram(self):
         self._apps = apps.lista()
@@ -350,6 +353,7 @@ def liga_tudo(cx, wd, ds):
     cx.acoes.junta(aparencia.mapa(cx.prefs, cx.papel))
     cx.acoes.junta(acoes_cameras.mapa(cx, cx.grav, cx.prefs))
     cx.acoes.junta(acoes_links.mapa(cx, wd, cx.lk))
+    cx.acoes.junta({"downloads": cx.dl.pede})
     cx.acoes.junta(acoes_arquivos.mapa(cx, cx.arq, cx.vid, cx.ms))
     cx.acoes.junta({"nome_aparelho": wd.nomeDeFora, "brilho": brilho, "bluetooth": lambda v: wd.ligaBt(liga(v, wd.bt.get("ligado"))),
                     "wifi": lambda v: wd.wifiFaz("ligar" if liga(v, wd.wifi.get("ligado")) else "desligar", {}),
@@ -393,6 +397,8 @@ def main():
     cx.tempo = Tempo(cx, wd, ds); rc("tp", cx.tempo)
     cx.arq = Arquivos(cx); cx.vid = Videos(cx); cx.ms = Acervo(cx, cx.arq)
     cx.gd, cx.fp = Guardados(cx, cx.arq), Ftp(cx, cx.arq)
+    cx.nav = Navegador(cx); cx.dl = Baixas(cx, cx.nav, cx.gd, cx.arq); rc("dl", cx.dl)
+    cx.pq = Pesquisa(cx, cx.nav); rc("pq", cx.pq)
     cx.ft = Fotos(cx, cx.arq, cx.gd); rc("ft", cx.ft)
     rc("gd", cx.gd); rc("fp", cx.fp)
     rc("arq", cx.arq); rc("vid", cx.vid); rc("ms", cx.ms)

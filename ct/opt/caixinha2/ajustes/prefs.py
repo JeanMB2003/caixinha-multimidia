@@ -18,7 +18,7 @@ PADRAO = {
     "ef_ini": "cresce", "ef_bar": "vira", "ef_gav": "vira", "ef_fundo": "app",   # como os apps abrem (qml/abrir)
     "central": {"largos": ["wifi", "bt", "som", "casa"], "redondos": ["dnd", "noite", "descanso", "kronos"], "camera": False},
 }
-DESCANSO = {"ativo": True, "minutos": 5, "escurecer": True, "escuro_min": 5, "antiburn": True, "dois_toques": True, "musica_sai": True,
+DESCANSO = {"ativo": True, "minutos": 5, "escurecer": True, "escuro_min": 5, "antiburn": True, "dois_toques": True, "musica_sai": True, "player": True,
             "brilho_noite": True, "relogio": True}
 
 

@@ -1,0 +1,5 @@
+const t = require('node:test'), a = require('node:assert'), fs = require('fs'), os = require('os'), path = require('path'), X = require('../src/extensao');
+const DE = [path.join(__dirname, '..', '..', 'caixinha-multimidia', 'repo-sync', 'extensao-caixinha'), path.join(__dirname, '..', '..', 'extensao-caixinha')].find((p) => fs.existsSync(p));
+t('leva todos os arquivos da extensão', () => { const l = X.arquivos(X.le(DE)); a.ok(l.includes('controle.js')); for (const f of fs.readdirSync(DE)) if (!/\.md$|^config\.json$/.test(f)) a.ok(l.includes(f), 'ficou de fora: ' + f); a.ok(X.inteira(DE)); });
+t('percebe quando falta um arquivo', () => { const p = fs.mkdtempSync(path.join(os.tmpdir(), 'ext-')); for (const f of X.arquivos(X.le(DE))) if (f !== 'controle.js') fs.copyFileSync(path.join(DE, f), path.join(p, f)); a.equal(X.inteira(p), false); fs.copyFileSync(path.join(DE, 'controle.js'), path.join(p, 'controle.js')); a.ok(X.inteira(p)); });
+t('recusa caminho de fora', () => a.throws(() => X.arquivos({ content_scripts: [{ js: ['../x.js'] }] })));

@@ -13,10 +13,18 @@ Item {
         central: v => { acorda(); var g = v === "cameras" ? "cams" : v; if (!g) { raiz.central = !raiz.central; return } if (!centralItem.nomes[g] && !centralItem.paginaDe[g] && g !== "bt" && g !== "servidor") return; raiz.central = true; centralItem.vai(g) },
         avisos: () => { acorda(); raiz.central = true; if (centralItem.vai) centralItem.vai("avisos") },
         pasta: v => { acorda(); raiz.vaiInicio(); inicioItem.abrePastaDe(v) },
+        pesquisar: v => { acorda(); var s = (v || "").trim(), y = /^youtube( |$)/i.test(s); if (y) s = s.slice(8).trim(); pesqSolta.abre(null, y ? "y" : "g", s) },
+        pesquisar_falando: v => { acorda(); pesqSolta.abre(null, /^youtube/i.test(v || "") ? "y" : "g", "", true) },
         busca: () => { acorda(); buscaMus.abre() },
         casa_solta: v => casaSolta.abre(v), flutuante: v => casaSolta.abre(v),
         ajustes: v => { acorda(); raiz.gaveta = false; if (raiz.visivel("ajustes")) { raiz.central = false; if (v) raiz.ajustesPag = v } else ajustesSolto.abre(v) },
         app_info: v => { if (!raiz.app(v)) return raiz.avisa("Não achei esse app"); raiz.appInfo = v; q.mapa.ajustes("app") },
+        // paginas da tela inicial: numero, nome do app, proxima, anterior ou vazio (a da casinha)
+        pagina: v => { acorda(); raiz.vaiInicio(); var i = q.qualPagina(v); if (i < 0) raiz.avisa("Não achei essa página"); else inicioItem.vaiPagina(i) },
+        paginas: () => { acorda(); raiz.vaiInicio(); inicioItem.organiza(true) },
+        pagina_inicial: v => { var i = q.qualPagina(v); if (i < 0) return raiz.avisa("Não achei essa página"); inicioItem.poeCasa(inicioItem.pags.get(i).pid); raiz.avisa("A tela inicial agora é a página " + (i + 1)) },
+        usar_como_pagina: v => { var a = q.appDe(v); if (!a) return raiz.avisa("Esse app não vira página"); acorda(); raiz.vaiInicio(); inicioItem.usaComoPagina(a) },
+        tirar_pagina: v => { var a = q.appDe(v), i = a ? inicioItem.paginaDoApp(a) : -1; if (i < 0) raiz.avisa("Não achei essa página"); else inicioItem.tiraPagina(i) },
         guardados: v => { acorda(); raiz.guardados = v === "abrir" ? true : v ? false : !raiz.guardados },
         bandeja: v => { acorda(); raiz.bandeja = v === "abrir" ? true : v ? false : !raiz.bandeja }, bandeja_app: v => { acorda(); bandejaItem.abreChave(v) },
         gaveta: () => { acorda(); raiz.gaveta = !raiz.gaveta },
@@ -30,6 +38,10 @@ Item {
         foto_tela: () => foto(), logo: () => { acorda(); logoItem.comeca() },
         poe_no_inicio: v => { acorda(); raiz.vaiInicio(); inicioItem.adiciona("app", { app: v }) }, esvazia_lixeira: () => { acorda(); raiz.esvaziaLixo() },
         escapa: () => raiz.escapa() })
+    function appDe(v) { var s = raiz.simples(v || "").trim(); return inicioItem.appsPagina.find(a => a === s || raiz.simples(raiz.nomeApp(a)) === s) || "" }
+    function qualPagina(v) { var s = raiz.simples(v || "").trim(), i = inicioItem.pagina; if (!s || s === "inicio") return inicioItem.casaIndice
+        if (s === "proxima") return Math.min(i + 1, inicioItem.pags.count - 1); if (s === "anterior") return Math.max(0, i - 1); if (/^\d+$/.test(s)) return +s >= 1 && +s <= inicioItem.pags.count ? +s - 1 : -1
+        var a = appDe(s); return a ? inicioItem.paginaDoApp(a) : -1 }
     function foto() { var d = new Date(), n = Qt.formatDateTime(d, "yyyy-MM-dd_HH-mm-ss"); raiz.grabToImage(r => raiz.avisa(r.saveToFile(cx.pastaFotos() + "/tela-" + n + ".png") ? "Foto da tela guardada" : "Não deu para guardar a foto"), Qt.size(raiz.width * 2, raiz.height * 2)) }
     Connections { target: acoes; function onTela(n, v) { var f = q.mapa[n]; if (f) f(v); else console.log("acao sem tela:", n) } }
 }

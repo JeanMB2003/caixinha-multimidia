@@ -34,6 +34,7 @@ Item {
         if (l[l.length - 1]) l.push(null)
         l.push(barra.fixos.indexOf(i) >= 0 ? ["push_pin", "Desafixar da barra", () => barra.fixa(i, false)] : ["push_pin", "Fixar na barra", () => barra.fixa(i, true)])
         if (d !== "inicio") l.push(["add_to_home_screen", "Adicionar ao início", () => inicioItem.adiciona("app", { app: i })])
+        if (inicioItem.appsPagina.indexOf(i) >= 0) l.push(inicioItem.paginaDoApp(i) < 0 ? ["view_carousel", "Usar como página", () => { raiz.vaiInicio(); inicioItem.usaComoPagina(i) }] : ["view_carousel", "Ir para a página", () => { raiz.vaiInicio(); inicioItem.vaiPagina(inicioItem.paginaDoApp(i)) }])
         l.push(["info", "Informações do app", () => acoes.faz("app_info", i)])
         if (raiz.doSistema(i) && raiz.aberto(i)) l.push(["close", barra.fixos.indexOf(i) >= 0 ? "Recolher" : "Tirar da barra", () => raiz.fecha(raiz.uidDe(i))])
         if (viva && !raiz.doSistema(i)) l.push(["close", "Fechar", () => raiz.fecha(raiz.uidDe(i)), "segure: forçar", () => raiz.forcaFechar(i)])

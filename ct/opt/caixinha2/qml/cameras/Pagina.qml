@@ -8,6 +8,7 @@ Item { id: p
     readonly property string cam: (cx.cameras[sel] || {}).id || ""
     readonly property string nomeCam: (cx.cameras[sel] || {}).nome || ""
     readonly property var cap: gr.cap[cam] || ({})
+    property bool noInicio: false    // pagina da tela inicial: pedidos de fora vao para o app
     property string modo: "vivo"
     property real d0: T.zera(T.agora())
     property var tudo: []
@@ -29,10 +30,13 @@ Item { id: p
     Component.onCompleted: if (cam) le()
     onVisibleChanged: if (visible) { if (modo === "vivo") { if (d0 !== T.zera(T.agora())) d0 = T.zera(T.agora()); else le() } }
     Connections { target: gr
-        function onDiaChegou(c, de, j) { if (c !== p.cam || de !== p.d0) return; p.lendo = false; if (!j) return; var r = JSON.parse(j); if (JSON.stringify(r.ev) !== JSON.stringify(p.tudo)) p.tudo = r.ev; p.horas = r.horas; if (p.quer) { var q = p.quer; p.quer = ""; p.evento(q) } }
+        function onDiaChegou(c, de, j) { if (c !== p.cam || de !== p.d0) return; p.lendo = false; if (!j) { denovo.restart(); return } var r = JSON.parse(j); if (JSON.stringify(r.ev) !== JSON.stringify(p.tudo)) p.tudo = r.ev; p.horas = r.horas; if (p.quer) { var q = p.quer; p.quer = ""; p.evento(q) } }
         function onNovidade(c) { if (c === p.cam && p.visible && p.d0 === T.zera(T.agora())) dnv.restart() }
+    }
+    Connections { target: gr; enabled: !p.noInicio
         function onPede(n, v) { if (n === "hora") { raiz.abreCamera(p.cam); var h = v.split(":"); p.vai(p.d0 + h[0] * 3600 + h[1] * 60) } else if (n === "evento") { raiz.abreCamera(p.cam); p.evento(v) } } }
     Timer { id: dnv; interval: 1500; onTriggered: p.le() }
+    Timer { id: denovo; interval: 6000; onTriggered: if (p.cam && !p.tudo.length) p.le() }      // o Frigate ainda nao respondia
     property string quer: ""
     function evento(v) { if (!evs.length) { if (lendo) quer = v; return } var k = aberto ? evs.findIndex(e => e.id === aberto.id) : -1; pula(v === "ultimo" || k < 0 ? evs[0] : evs[Math.max(0, Math.min(evs.length - 1, k + (v === "anterior" ? 1 : -1)))]) }
     function vivo() { aberto = null; quadro.momento = 0; quadro.ev = null; modo = "vivo"; painel = ""; var h = T.zera(T.agora()); if (d0 !== h) d0 = h }

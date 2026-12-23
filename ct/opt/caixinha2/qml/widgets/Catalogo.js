@@ -24,6 +24,8 @@ var T = {
         op: [["aparelho", "aparelho", "Qual aparelho", ["botao", "brilho"]], ["aparelhos", "aparelhos", "Aparelhos no widget", ["dupla"]], ["jeito", "seg", "Formato", [["quadros", "Quadradinhos"], ["lista", "Lista"]], ["dupla"]], ["cartao", "liga", "Juntar em um cartão", "Um fundo só em volta dos botões", ["dupla"]]].concat(COR, TEXTO, FUNDO) },
     musica: { nome: "Música", secao: "Música", icone: "music_note", est: [["pilula", "Em linha", "MusPilula", 656, 104], ["volume", "Cartão", "MusVolume", 556, 146], ["capa", "Capa grande", "MusCapa", 300, 360]], ini: { lupa: true, minutos: true },
         op: [["barras", "seg", "Barras embaixo", [["nada", "Nenhuma"], ["tempo", "Tempo"], ["vol", "Volume"], ["dois", "Os dois"]]], ["lupa", "liga", "Mostrar a lupa", "Abre a busca flutuante"], ["minutos", "liga", "Mostrar os minutos", "Nas pontas da barra de tempo"]].concat(COR, TEXTO, FUNDO) },
+    pesquisa: { nome: "Pesquisa", secao: "Pesquisa", icone: "search", est: [["dois", "Google e YouTube", "PesqBarra", 656, 72], ["google", "Barra do Google", "PesqBarra", 656, 72], ["youtube", "Barra do YouTube", "PesqBarra", 656, 72], ["gatalhos", "Google com atalhos", "PesqAtalhos", 656, 132], ["yatalhos", "YouTube com vídeos", "PesqAtalhos", 656, 244],
+            ["gpeq", "Google pequeno", "PesqPequeno", 160, 150], ["ypeq", "YouTube pequeno", "PesqPequeno", 160, 150]], ini: {}, op: TEXTO.concat(FUNDO) },
     fotos: { nome: "Porta-retrato", secao: "Arquivos", icone: "photo_library", est: [["quadro", "Porta-retrato", "Fotos", 330, 330]], ini: { fotos: "fotos", cada: 15, mistura: true, encaixa: false, nomeFoto: false },
         op: [["fotos", "seg", "Quais fotos", [["fotos", "Todas"], ["fixos", "Favoritas"], ["capturas", "Capturas"]]], ["cada", "seg", "Trocar a cada", [[0, "Não"], [8, "8 s"], [15, "15 s"], [30, "30 s"], [60, "1 min"], [300, "5 min"]]], ["mistura", "liga", "Misturar a ordem"], ["encaixa", "liga", "Mostrar a foto inteira", "Sem cortar as beiradas"], ["nomeFoto", "liga", "Mostrar o nome"], FUNDO[2]] },
     videos: { nome: "Vídeo", secao: "Arquivos", icone: "movie", est: [["cartao", "Continuar assistindo", "VidCartao", 404, 270]], ini: {}, op: COR.concat(TEXTO, FUNDO) },
@@ -49,7 +51,7 @@ var T = {
 }
 // Tamanho bom de cada desenho: [menor largura, menor altura, maior largura, maior altura].
 // Sobrou espaco: fica no maior e centralizado, sem esticar. Faltou: encolhe tudo por igual. Fora da lista = ocupa o que tiver (video, relogio, janela).
-var LIM = { VidCartao: [200, 130, 760, 900], ArqCartao: [250, 150, 700, 300], ArqRecentes: [220, 130, 620, 1000], MusPilula: [330, 84, 700, 116], MusVolume: [400, 130, 700, 170], MusCapa: [200, 230, 420, 520], MusCartao: [230, 150, 460, 380],
+var LIM = { PesqBarra: [230, 54, 1200, 92], PesqAtalhos: [300, 118, 1200, 420], PesqPequeno: [120, 110, 320, 260], VidCartao: [200, 130, 760, 900], ArqCartao: [250, 150, 700, 300], ArqRecentes: [220, 130, 620, 1000], MusPilula: [330, 84, 700, 116], MusVolume: [400, 130, 700, 170], MusCapa: [200, 230, 420, 520], MusCartao: [230, 150, 460, 380],
     LuzBotao: [130, 60, 420, 130], LuzDupla: [130, 110, 900, 760], LuzBrilho: [240, 124, 560, 150], Casa: [200, 130, 1000, 760],
     Alertas: [230, 120, 520, 900], Eventos: [290, 230, 560, 1100], Controles: [280, 200, 520, 340], Bluetooth: [290, 200, 560, 760], Wifi: [290, 200, 560, 760],
     ServAneis: [300, 110, 760, 260], ServBarras: [220, 104, 560, 176], ServUm: [84, 76, 560, 260], Discos: [310, 104, 600, 176], Maquinas: [440, 200, 1000, 1100], MaquinasResumo: [250, 130, 520, 1000],
@@ -60,7 +62,7 @@ function maisAlto(arq, b) { var n = b === "dois" ? 1 : 0; return arq === "MusPil
 // dentro de um grupo quem manda no formato e o grupo: o player escolhe o desenho que combina com o espaco
 function noGrupo(tipo, arq, w, h) { return tipo === "musica" ? (h >= 150 ? "MusCartao" : "MusPilula") : arq }
 function enche(tipo) { return tipo === "camera" || tipo === "nativo" || tipo === "fotos" }
-var SECOES = ["Relógio", "Câmeras", "Casa", "Música", "Arquivos", "Caixinha", "Servidor", "Linux"]
+var SECOES = ["Relógio", "Câmeras", "Casa", "Música", "Pesquisa", "Arquivos", "Caixinha", "Servidor", "Linux"]
 function estilo(tipo, id) { var t = T[tipo]; if (!t) return null; for (var e of t.est) if (e[0] === id) return e; return t.est[0] }
 function completa(tipo, salvo) {
     var t = T[tipo], c = Object.assign({}, BASE, t ? t.ini : {}, salvo || {})

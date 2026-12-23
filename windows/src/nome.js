@@ -4,9 +4,9 @@
 const net = require('node:net');
 const FORMATO = { rate: 16000, width: 2, channels: 1 }, SEG = 32000, PORTA = 10700;
 const limpa = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-const CONFERE = { // as mesmas regras da caixinha (confirma.py)
+const CONFERE = { // as regras da caixinha (confirma.py), mais o que o Whisper escreve quando a frase vem cortada
   kronos: /\b[ck]r[ao]n(os?|us|oz)\b/,
-  hey_quiron: /\b(h?e[iy]|rei|e ai)[\s,.!]*(k[iey]+[rdtl]|qui+r[ou])|\b(he|re)[iy]?k[iy]+r[ou]/,
+  hey_quiron: /\b(h?e[iy]|rei|e ai)[\s,.!]*(k[iey]+[rdtl]|qui+r[ou])|\b(he|re)[iy]?k[iy]+r[ou]|\be a?i?[\s,.!]*que ?ir|\brequeir/,
 };
 const foiMesmo = (palavra, texto) => CONFERE[palavra].test(limpa(texto));
 const evento = (type, data = {}, carga) => { const b = Buffer.from(JSON.stringify({ type, data, ...(carga ? { payload_length: carga.length } : {}) }) + '\n'); return carga ? Buffer.concat([b, carga]) : b; };
@@ -30,7 +30,7 @@ function transcreve(host, porta, pcm) {
 class Nome {
   // onde(): endereço do servidor de IA; abre()/fecha(): janela do microfone; acordou(depois): a pessoa chamou, com o que ela já falou; ocupado(): o assistente já está ouvindo
   constructor(x) { Object.assign(this, x); this.porta = x.porta || PORTA; this.vivo = false; this.sit = 'parado'; this.zera(); }
-  zera() { this.som = []; this.tam = 0; this.piso = 200; this.calado = 0; this.confere = false; this.depois = []; if (this.con) this.con.fecha(); this.con = null; }
+  zera() { this.som = []; this.tam = 0; this.piso = 200; this.calado = 0; this.nivel = 0; this.topo = 0; this.ult = ''; this.confere = false; this.depois = []; if (this.con) this.con.fecha(); this.con = null; }
   poe(s) { if (s !== this.sit) { this.sit = s; this.mudou(); } }
   async ajusta(quer, palavra) {
     this.palavra = CONFERE[palavra] ? palavra : 'hey_quiron'; const vez = (this.vez = (this.vez || 0) + 1); clearTimeout(this.volta);
@@ -46,10 +46,11 @@ class Nome {
     this.som.push(x); this.tam += x.length; while (this.tam - this.som[0].length >= 2.5 * SEG) this.tam -= this.som.shift().length;
     if (this.confere || this.ocupado()) return;
     let e = 0; for (let i = 0; i + 1 < x.length; i += 8) e += x.readInt16LE(i) ** 2; e = Math.sqrt(e / (x.length / 8));
+    this.nivel = e; this.topo = Math.max(e, this.topo * 0.992); // para o medidor da tela; topo: o mais alto dos últimos segundos
     this.piso = Math.max(30, e < this.piso ? this.piso * 0.9 + e * 0.1 : this.piso * 1.002); // o barulho de fundo do lugar
     const voz = e > this.piso * 2.2 + 60; this.calado = voz ? 0 : this.calado + 1;
     if (!this.con && voz) { this.liga(); return; }
-    if (!this.con) return; this.con.diz(evento('audio-chunk', FORMATO, x)); if (this.calado > 20 || Date.now() - this.desde > 30000) this.desliga(); // 1,3 s de silêncio
+    if (!this.con) return; this.con.diz(evento('audio-chunk', FORMATO, x)); if (this.calado > 20 || Date.now() - this.desde > 30000) { this.desliga(); this.ult = 'voz'; } // 1,3 s de silêncio
   }
   liga() {
     const palavra = this.palavra; this.desde = Date.now(); const con = fala(this.host, this.porta, (t) => { if (t === 'detection' && this.con === con) this.achou(palavra); }, () => { if (this.con !== con) return; this.con = null; if (Date.now() - this.desde < 3000) this.falhou(); });
@@ -59,9 +60,11 @@ class Nome {
   desliga() { const c = this.con; this.con = null; if (c) c.fecha(); }
   falhou() { this.vivo = false; this.fecha(); this.zera(); this.poe('sem servidor'); this.volta = setTimeout(() => this.ajusta(true, this.palavra), 15000); }
   async achou(palavra) {
-    this.desliga(); this.confere = true; this.depois = []; await new Promise((r) => { setTimeout(r, 400); }); // o aviso chega antes do fim da palavra
-    const t = await transcreve(this.host, this.porta, Buffer.concat(this.som)), d = this.depois; this.confere = false; this.depois = []; this.som = []; this.tam = 0; this.calado = 99;
-    if (this.vivo && !this.ocupado() && t !== null && foiMesmo(palavra, t)) this.acordou(d);
+    this.desliga(); this.confere = true; this.ult = 'confere'; this.depois = []; await new Promise((r) => { setTimeout(r, 400); }); // o aviso chega antes do fim da palavra
+    let t = await transcreve(this.host, this.porta, Buffer.concat(this.som)); if (t !== null && !foiMesmo(palavra, t) && this.vivo) t = await transcreve(this.host, this.porta, Buffer.concat(this.som)); // em dúvida: de novo, agora com o fim da palavra
+    const d = this.depois; this.confere = false; this.depois = []; this.som = []; this.tam = 0; this.calado = 99;
+    const sim = t !== null && foiMesmo(palavra, t); this.ult = t === null ? 'caiu' : sim ? 'acordou' : 'quase';
+    if (sim && this.vivo && !this.ocupado()) this.acordou(d);
   }
 }
 module.exports = { Nome, foiMesmo, CONFERE };

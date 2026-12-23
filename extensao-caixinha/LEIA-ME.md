@@ -15,7 +15,7 @@ Pelo app do Windows (página **Extensão**) a pasta já vem com o endereço e a 
 - **Tocar na caixinha** e **Pôr na fila** ficam embaixo do título do vídeo. Continua lá, do mesmo ponto.
 - Depois de mandar, **a página do YouTube vira o controle da caixinha**: play, pausa, barra de tempo e velocidade mexem lá, e a aba fica muda.
 - **Próxima e anterior** seguem a fila do **seu** YouTube no PC; a música nova toca na caixinha. Quando a música acaba lá, passa para a próxima da sua fila.
-- **Tocar aqui** (no aviso pequeno da página) traz o som de volta para o PC. O volume do YouTube não mexe no da caixinha.
+- **Tocar aqui** (no aviso pequeno da página) traz o som de volta para o PC. Enquanto toca na caixinha, o volume do YouTube e do YouTube Music é o volume dela (barra, teclas e mudo); ao voltar para o PC, o volume dele fica como estava.
 - O vídeo continua carregando no PC, então ele também usa internet.
 - **Ícone da extensão**: o que toca na caixinha, tempo, volume, busca e **Trazer para este PC**.
 - **Tudo do YouTube na caixinha** (no ícone, ou **Alt+Shift+C**): todo vídeo aberto vai direto para lá e o PC fica calado.

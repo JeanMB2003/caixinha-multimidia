@@ -2,7 +2,7 @@ import QtQuick
 import ".."
 // a Casa em janela pequena, igual na central e solta na tela: "Meu deck" e "Tudo"; segurar numa luz abre a luz, com voltar.
 // Quem hospeda desenha a cabeca com titulo, sub, temVolta, deck (mostra o lapis) e editando
-Item { id: pn; property string tela: "deck"; property string luz
+Item { id: pn; property string tela: "deck"; property string luz; property bool largo: false      // pagina inteira: quadros maiores
     signal saiu()          // abriu outra coisa por cima: quem hospeda decide se fecha
     readonly property bool deck: tela === "deck" && !luz
     readonly property bool temVolta: !!luz

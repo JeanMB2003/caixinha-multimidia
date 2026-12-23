@@ -15,8 +15,7 @@ Item { id: s; anchors.fill: parent; z: 6
     readonly property var tipos: l.map(u => (ini.pega(u) || { tipo: "" }).tipo)
     readonly property bool soApps: l.length > 1 && tipos.every(t => t === "app" || t === "pasta") && tipos.indexOf("app") >= 0
     readonly property bool soWidgets: l.length > 1 && tipos.every(t => ini.agrupavel(t))
-    Rectangle { visible: !s.ativa && s.l.length > 0 && ini.levado === "" && !ini.editando; width: ln.width + 28; height: 64; radius: 26; color: raiz.barraCor; border.width: 1; border.color: Qt.rgba(1, 1, 1, .12); anchors.horizontalCenter: parent.horizontalCenter; y: embaixo ? 14 : parent.height - 160
-        readonly property bool embaixo: s.l.some(u => { var o = ini.pega(u); return o && ini.my + (o.lin + ini.casasH(o.lh)) * ini.ph > s.height - 172 })      // nunca em cima dos marcados
+    Rectangle { visible: !s.ativa && s.l.length > 0 && ini.levado === "" && !ini.editando; width: ln.width + 28; height: 64; radius: 26; color: raiz.barraCor; border.width: 1; border.color: Qt.rgba(1, 1, 1, .12); anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 160      // sempre no mesmo lugar
         MouseArea { anchors.fill: parent }
         Row { id: ln; spacing: 8; anchors.centerIn: parent
             Txt { text: s.l.length + (s.l.length === 1 ? " marcado" : " marcados"); tam: 15; font.weight: Font.DemiBold; height: 44; verticalAlignment: Text.AlignVCenter; leftPadding: 8; rightPadding: 4 }

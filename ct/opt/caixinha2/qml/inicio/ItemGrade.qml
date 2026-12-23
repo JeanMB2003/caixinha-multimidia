@@ -37,10 +37,10 @@ Item {
     z: levado ? 9 : vaiJunto ? 8 : ini.sel === uid ? 5 : livre ? 2 : 1
     scale: levado ? (mao.fora ? .5 : 1.04) : 1; rotation: levado && mao.andou && !solto ? -1.5 : 0; opacity: levado && mao.fora ? .6 : 1
     Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } } Behavior on rotation { NumberAnimation { duration: 150 } }
-    readonly property bool perto: Math.abs(x + width / 2 - ini.listaPg.contentX - ini.width / 2) < ini.width / 2 + width / 2 - 4
+    readonly property bool perto: ini.organizando || Math.abs(x + width / 2 - ini.rolou - ini.width / 2) < ini.width / 2 + width / 2 - 4
 
     // so acorda (video, leituras) quando a pagina parou: ligar tudo no meio do movimento engasgava
-    readonly property bool quer: ini.vista && perto
+    readonly property bool quer: ini.vista && perto && !ini.organizando
     property bool vivo: false
     onQuerChanged: acorda.restart()
     Component.onCompleted: acorda.restart()

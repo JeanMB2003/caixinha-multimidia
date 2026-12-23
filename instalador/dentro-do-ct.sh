@@ -47,7 +47,7 @@ PACOTES="sway swaybg swayidle grim wtype wf-recorder xwayland seatd libinput-bin
  python3-paho-mqtt python3-pil python3-requests python3-websocket python3-dbus python3-pywayland python3-pyftpdlib python3-openssl wl-clipboard
  pipewire pipewire-pulse wireplumber alsa-utils bluez mpd mpc
  fonts-noto-core fonts-material-design-icons-iconfont curl ca-certificates sudo shortwave"
-tem chromium && PACOTES+=" chromium flatpak gnome-software gnome-software-plugin-flatpak"
+tem chromium && PACOTES+=" chromium chromium-l10n flatpak gnome-software gnome-software-plugin-flatpak"
 case "${GPU_TIPO:-}" in intel) PACOTES+=" intel-media-va-driver mesa-va-drivers" ;; amd) PACOTES+=" mesa-va-drivers" ;; esac
 # shellcheck disable=SC2086
 apt-get install -y --no-install-recommends $PACOTES
@@ -69,7 +69,12 @@ cp -a "$SRC/etc/caixinha/." /etc/caixinha/
 cp -a "$SRC/etc/systemd/system/." /etc/systemd/system/
 rm -f /etc/sudoers.d/som-admin  # virou 00-som-admin (tem que ser lida antes das regras sem senha)
 cp -a "$SRC/etc/sudoers.d/." /etc/sudoers.d/; chmod 440 /etc/sudoers.d/*
-tem chromium && cp -a "$SRC/etc/chromium.d/." /etc/chromium.d/
+if tem chromium; then  # a extensao da casa: downloads na barra e a janela de busca (so conversa com a propria caixinha)
+  cp -a "$SRC/etc/chromium.d/." /etc/chromium.d/
+  mkdir -p /etc/chromium/native-messaging-hosts /usr/share/chromium/extensions
+  cp -a "$SRC/etc/chromium/native-messaging-hosts/." /etc/chromium/native-messaging-hosts/
+  cp -a "$SRC/usr/share/chromium/extensions/." /usr/share/chromium/extensions/; chmod 755 /usr/local/bin/caixinha-navegador
+fi
 cp "$SRC/etc/mpd.conf" /etc/mpd.conf
 if [ -d /etc/ssh/sshd_config.d ]; then  # terminal pelo app do Windows: so por chave
   cp "$SRC/etc/ssh/sshd_config.d/caixinha.conf" /etc/ssh/sshd_config.d/ && usermod -s /bin/bash som; mkdir -p /run/sshd; sshd -t && systemctl try-restart ssh || rm -f /etc/ssh/sshd_config.d/caixinha.conf

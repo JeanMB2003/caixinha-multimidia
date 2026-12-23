@@ -58,6 +58,7 @@ void cxPassaDe(QQuickItem *raiz); // passa.cpp
 
 // ---------------------------------------------------------------- cameras: um video por endereco, dividido por todas as telas
 class Camera;
+static std::atomic<bool> placaPronta{false}; // ligar o decodificador da placa leva mais de 1 s: e feito fora da linha da tela (cx_registra)
 class Fonte : public QObject
 {
     Q_OBJECT
@@ -73,7 +74,7 @@ public:
     {
         if (!donos.contains(c)) donos.append(c);
         fim.stop();
-        if (!pipe) { if (*fechando > 0) denovo.start(300); else abre(); }
+        if (!pipe) { if (!placaPronta) denovo.start(50); else if (*fechando > 0) denovo.start(300); else abre(); }
     }
     void solta(Camera *c)
     {
@@ -91,7 +92,8 @@ private:
         connect(&fim, &QTimer::timeout, this, [this] { fecha(); });
         connect(&denovo, &QTimer::timeout, this, [this] {
             if (donos.isEmpty() || pipe) return;
-            if (*fechando > 0) denovo.start(500); // a tentativa anterior ainda esta saindo: abrir outra por cima enche a memoria da placa
+            if (!placaPronta) denovo.start(50);
+            else if (*fechando > 0) denovo.start(500); // a tentativa anterior ainda esta saindo: abrir outra por cima enche a memoria da placa
             else abre();
         });
         connect(&vigia, &QTimer::timeout, this, &Fonte::confere);
@@ -660,6 +662,14 @@ public:
 extern "C" void cx_registra()
 {
     gst_init(nullptr, nullptr);
+    std::thread([] {
+        if (GstElement *d = gst_element_factory_make("nvh264dec", nullptr)) {
+            gst_element_set_state(d, GST_STATE_READY);
+            gst_element_set_state(d, GST_STATE_NULL);
+            gst_object_unref(d);
+        }
+        placaPronta = true;
+    }).detach();
     qmlRegisterType<Camera>("Caixinha", 1, 0, "Camera");
 }
 extern "C" int cx_pc(QObject *o, const char *pasta)

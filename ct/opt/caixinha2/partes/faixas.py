@@ -33,6 +33,7 @@ class Faixas(QObject):
     @Slot(QImage, float, float, result="QVariantMap")
     def mede(self, img, larg, alt):
         """-> altura que o espaco devia ter para o video encostar nas quatro bordas; 0 = ainda nao sei.
+        lados: sobra dos lados (precisa crescer); certo: e um formato de video conhecido.
         dupla: a faixa preta esta gravada dentro do proprio video, entao encolher so o deixaria menor."""
         pw, ph = mede(img)
         if not pw:
@@ -46,4 +47,4 @@ class Faixas(QObject):
             f = exato(larg / (ph * alt))
         else:
             return {"alt": alt, "dupla": False, "justo": True}
-        return {"alt": larg / f, "dupla": folga_w and folga_h}
+        return {"alt": larg / f, "dupla": folga_w and folga_h, "lados": folga_w, "certo": f in FORMATOS}

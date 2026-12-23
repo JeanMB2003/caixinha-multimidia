@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Tocar na Caixinha",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Manda vídeos, músicas e páginas para a caixinha (central multimídia).",
   "permissions": ["storage", "contextMenus", "notifications", "activeTab", "alarms"],
   "host_permissions": ["http://*/*"],
@@ -9,8 +9,14 @@
   "content_scripts": [
     {
       "matches": ["https://www.youtube.com/*", "https://music.youtube.com/*", "https://m.youtube.com/*"],
-      "js": ["content.js", "controle.js", "pagina.js"],
+      "js": ["content.js", "controle.js", "volume.js", "pagina.js"],
       "css": ["content.css"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://www.youtube.com/*", "https://music.youtube.com/*", "https://m.youtube.com/*"],
+      "js": ["volume_player.js"],
+      "world": "MAIN",
       "run_at": "document_idle"
     }
   ],

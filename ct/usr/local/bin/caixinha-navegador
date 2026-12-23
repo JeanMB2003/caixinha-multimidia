@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Ponte do Chromium: o navegador chama este programa e fala por stdin/stdout; do outro lado fica o soquete da caixinha.
+Navegador: 4 bytes com o tamanho e o JSON. Caixinha: um JSON por linha."""
+import os
+import socket
+import struct
+import sys
+import threading
+
+
+def recebe(s):
+    """Da caixinha para o navegador."""
+    try:
+        for l in s.makefile("rb"):
+            l = l.strip()
+            if l:
+                sys.stdout.buffer.write(struct.pack("=I", len(l)) + l)
+                sys.stdout.buffer.flush()
+    except OSError:
+        pass
+    os._exit(0)      # a caixinha saiu: o navegador tenta de novo sozinho
+
+
+def main():
+    s = socket.socket(socket.AF_UNIX)
+    try:
+        s.connect(os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/run/som", "navegador.sock"))
+    except OSError:
+        return
+    threading.Thread(target=recebe, args=(s,), daemon=True).start()
+    e = sys.stdin.buffer
+    while len(n := e.read(4)) == 4:
+        d = e.read(struct.unpack("=I", n)[0])
+        try:
+            s.sendall(d.replace(b"\n", b" ") + b"\n")
+        except OSError:
+            return
+
+
+main()

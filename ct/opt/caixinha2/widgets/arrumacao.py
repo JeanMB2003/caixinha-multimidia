@@ -2,7 +2,7 @@
 item = {uid, tipo, pag, col, lin, lw, lh, fixo, cfg}"""
 import os
 
-from partes.arquivos import grava, le
+from partes.arquivos import le
 
 ARQ = os.environ.get("CX_ARRUMACAO", "inicio2.json")   # os testes usam outro arquivo
 
@@ -82,23 +82,18 @@ def _numera(l):
     return [{"uid": f"w{n}", **i} for n, i in enumerate(l, 1)]
 
 
-def abre(modo, instalados, cols=0, lins=0):
-    """modo: "pe" ou "deitada"."""
-    d = le(ARQ, {}).get(modo)
-    if isinstance(d, list) and all(isinstance(i, dict) and "uid" in i and "tipo" in i for i in d):
+def abre(d, modo, instalados, cols=0, lins=0):
+    """d: o arquivo ja lido (paginas.abre). modo: "pe" ou "deitada". Devolve (itens, arrumou): arrumou = os numeros das paginas sao novos."""
+    l = d.get(modo)
+    if isinstance(l, list) and all(isinstance(i, dict) and "uid" in i and "tipo" in i for i in l):
         cw, ch = CASA[modo == "deitada"]
-        cabe = not cols or all(i["col"] * cw + i["lw"] <= cols * cw + 8 and i["lin"] * ch + i["lh"] <= lins * ch + 8 for i in d)
-        return d if cabe else adapta(d, modo == "deitada", cols, lins, True)      # a escala aumentou e nem tudo cabe mais onde estava
-    outro = le(ARQ, {}).get("pe" if modo == "deitada" else "deitada")
+        if not cols or all(i["col"] * cw + i["lw"] <= cols * cw + 8 and i["lin"] * ch + i["lh"] <= lins * ch + 8 for i in l):
+            return l, False
+        return adapta(l, modo == "deitada", cols, lins, True), True      # a escala aumentou e nem tudo cabe mais onde estava
+    outro = d.get("pe" if modo == "deitada" else "deitada")
     if isinstance(outro, list) and outro:      # nunca arrumada nesta posicao: acompanha a outra, ate a pessoa mexer
-        return adapta(outro, modo == "deitada", cols, lins)
-    return padrao(modo == "deitada", instalados)
-
-
-def guarda(modo, itens):
-    d = le(ARQ, {})
-    d[modo] = itens
-    grava(ARQ, d)
+        return adapta(outro, modo == "deitada", cols, lins), True
+    return padrao(modo == "deitada", instalados), True
 
 
 def links():

@@ -62,11 +62,21 @@ function pedeAtalho(titulo1) {
 const trocaAtalho = async (qual, t) => { const a = await pedeAtalho(t); if (a === null) return; try { est = await app.atalho(qual, a); recado(a ? 'Atalho: ' + nomeAtalho(a) : 'Atalho retirado'); desenha(); } catch (e) { falha(e); } };
 // chamar pelo nome: ligar, qual nome, e como está agora
 const NOMES_PC = [['hey_quiron', 'Hey Quíron'], ['kronos', 'Kronos']], SIT_NOME = { ouvindo: 'Esperando você chamar', 'sem servidor': 'O servidor de IA não respondeu. Tentando de novo', 'sem microfone': 'O Windows não liberou o microfone', parado: 'Abrindo o microfone' };
+// mostra se o microfone está mesmo ouvindo: sem isto, um microfone mudo ficava "esperando você chamar" para sempre
+const ULT_NOME = { voz: 'Ouvi você, mas não pareceu o nome. Tente mais perto', confere: 'Conferindo…', quase: 'Quase: não tive certeza do nome. Tente de novo', caiu: 'O servidor demorou para conferir. Tente de novo', acordou: 'Reconheci o nome' };
+function medidor() {
+  const b = el('i'), t = el('span', { class: 'sub' }), m = el('div', { class: 'medidor' }, el('div', { class: 'trilho' }, b), t); let desde = 0;
+  const r = setInterval(async () => {
+    if (!m.isConnected) { if (desde) clearInterval(r); return; } desde = desde || Date.now(); if (document.hidden) return;
+    const n = await app.nomeNivel().catch(() => null); if (!n) return; b.style.transform = `scaleX(${n.v.toFixed(3)})`; const mudo = n.mudo && Date.now() - desde > 4000; m.classList.toggle('mudo', mudo);
+    const x = mudo ? 'Não chega som deste microfone. Veja se ele está mudo ou escolha outro ao lado' : ULT_NOME[n.ult] || 'Fale alguma coisa: a barra tem que mexer'; if (t.textContent !== x) t.textContent = x;
+  }, 120); return m;
+}
 function peloNome(k) {
   if (est.config.semCaixinha || !est.config.caixinha) return [item('onda', 'Pelo nome', 'Precisa de uma caixinha: é o servidor dela que reconhece o nome', tag('Parado'))];
   const sit = el('span', { class: 'sub', 'data-nome': '' }), pinta = async () => { const s = k.nome ? await app.nomeSit().catch(() => '') : ''; sit.textContent = !k.nome ? '' : cxOk() ? SIT_NOME[s] || '' : 'Parado até a caixinha conectar'; }; pinta(); peloNome.pinta = pinta;
   return [item('onda', 'Pelo nome', k.nome ? 'Diga "' + (NOMES_PC.find(([x]) => x === k.palavra) || NOMES_PC[0])[1] + '"' : 'Desligado: o microfone fica fechado', seletor(k.nome, 'Chamar pelo nome', () => mudaEDesenha({ kronos: { nome: !k.nome } }))),
-    k.nome ? el('div', { class: 'linha recuo' }, sit, el('span', { class: 'cresce' }), escolhe('Nome', NOMES_PC, k.palavra, (v) => mudaEDesenha({ kronos: { palavra: v } }))) : null, k.nome ? nota('Se a caixinha estiver no mesmo cômodo, os dois podem responder.') : null];
+    k.nome ? el('div', { class: 'linha recuo' }, sit, el('span', { class: 'cresce' }), escolhe('Nome', NOMES_PC, k.palavra, (v) => mudaEDesenha({ kronos: { palavra: v } }))) : null, k.nome ? medidor() : null, k.nome ? nota('Se a caixinha estiver no mesmo cômodo, os dois podem responder.') : null];
 }
 function kronos(m) {
   const k = est.config.kronos, ha1 = est.ha.estado === 'conectado', mic = el('select', { 'aria-label': 'Microfone', onchange: () => muda({ kronos: { mic: mic.value } }) }), saida = el('select', { 'aria-label': 'Saída de som', onchange: () => muda({ kronos: { saida: saida.value } }) });

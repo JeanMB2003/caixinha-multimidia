@@ -34,6 +34,14 @@ Item {
     readonly property color veu2: cx.cores.veu2 || "#141414"
     Rectangle { anchors.fill: parent; color: "black"; opacity: d.e; visible: opacity > 0 }
 
+    // ---- quem divide a tela: relogio, avisos embaixo dele e o player no pe. O relogio sobe e, se preciso, encolhe: nada cobre nada
+    readonly property bool comPlayer: descansa.player && !escuro && !!cx.faixa.titulo
+    readonly property real pe: comPlayer ? 156 * s : 24 * s
+    readonly property real precisa: lt.fim + (28 + ex.alto) * s - lt.topo
+    readonly property bool aperta: comPlayer || ex.vista
+    property real ek: aperta ? Math.min(1, (height - pe - 40 * s) / precisa) : 1; Behavior on ek { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
+    property real ey: aperta ? Math.max(40 * s, Math.min(lt.topo, height - pe - precisa * Math.min(1, (height - pe - 40 * s) / precisa))) - lt.topo : 0; Behavior on ey { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
+
     // ---- relogio: em pe, horas em cima dos minutos; deitada, lado a lado
     component Numero: Text { id: n; property real meio; property real base
         font.family: "Noto Sans"; font.weight: Font.ExtraLight; font.pixelSize: (d.deitada ? 400 : 560) * d.s; font.letterSpacing: (d.deitada ? -10 : -14) * d.s; renderType: Text.CurveRendering
@@ -55,18 +63,19 @@ Item {
         property real dx: 0; property real dy: 0; property int dur: 3000
         Behavior on dx { NumberAnimation { duration: rel.dur; easing.type: Easing.InOutQuad } } Behavior on dy { NumberAnimation { duration: rel.dur; easing.type: Easing.InOutQuad } }
         function anda(x, y, t) { dur = t; dx = x; dy = y }
-        transform: [Scale { origin.x: rel.width / 2; origin.y: rel.height * (d.deitada ? .5 : .42); xScale: (.94 + .06 * rel.opacity) * (1 - .22 * d.e); yScale: xScale }, Translate { x: rel.dx * d.s; y: rel.dy * d.s }]
+        transform: [Scale { origin.x: rel.width / 2; origin.y: lt.topo; xScale: d.ek; yScale: d.ek }, Translate { y: d.ey }, Scale { origin.x: rel.width / 2; origin.y: rel.height * (d.deitada ? .5 : .42); xScale: (.94 + .06 * rel.opacity) * (1 - .22 * d.e); yScale: xScale }, Translate { x: rel.dx * d.s; y: rel.dy * d.s }]
         Letras { id: ls; cor: d.claro ? "white" : "black"; visible: false; layer.enabled: d.visible }
         MultiEffect { y: 4 * d.s; width: d.width; height: d.height; visible: d.e < 1; source: ls; autoPaddingEnabled: false; blurEnabled: true; blurMax: 40; blur: 1; opacity: .32 }
         Letras { id: lt; cor: d.cor }
-        Extras { escuro: d.escuro; cor: d.cor; width: d.width / d.s; scale: d.s; transformOrigin: Item.Top; anchors.horizontalCenter: parent.horizontalCenter; y: lt.fim + 28 * d.s } }
+        Extras { id: ex; escuro: d.escuro; cor: d.cor; width: d.width / d.s; scale: d.s; transformOrigin: Item.Top; anchors.horizontalCenter: parent.horizontalCenter; y: lt.fim + 28 * d.s } }
     // o relogio nunca fica parado no mesmo ponto: nao marca a tela
     Timer { interval: 45000; repeat: true; running: d.cobre && descansa.antiburn; onTriggered: { var r = d.escuro ? 110 : 26, a = (Math.random() * 2 - 1) * r, b = (Math.random() * 2 - 1) * r; if (d.deitada) rel.anda(a * 1.6, b * .5, 3000); else rel.anda(a * .6, b, 3000) } }
     onEscuroChanged: if (!escuro) rel.anda(0, 0, 600)
     onAbertoChanged: if (aberto) { rel.anda(0, 0, 1); raiz.gaveta = false; raiz.central = false; raiz.mais = false; raiz.teclado = false; menuApp.aberto = false }
 
-    Txt { anchors.horizontalCenter: parent.horizontalCenter; y: d.height - 54 * d.s - height / 2; visible: !d.pede; text: d.escuro ? "toque para acordar" : "toque na tela para voltar"; tam: 18 * d.s; font.weight: Font.Light; color: d.cor; opacity: rel.opacity * (.6 - .35 * d.e) }
+    Txt { anchors.horizontalCenter: parent.horizontalCenter; y: d.height - 54 * d.s - height / 2; visible: !d.pede; text: d.escuro ? "toque para acordar" : "toque na tela para voltar"; tam: 18 * d.s; font.weight: Font.Light; color: d.cor; opacity: d.aperta ? 0 : rel.opacity * (.6 - .35 * d.e); Behavior on opacity { NumberAnimation { duration: 250 } } }
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; preventStealing: true; onWheel: {} onClicked: if (d.aberto) descansa.toca() }
+    PlayerDescanso { aberto: d.comPlayer && d.p > .6 && !kronos.aberto && !d.pede; cor: d.letra; scale: d.s; width: Math.min(620, d.width / d.s - 60); transformOrigin: Item.Bottom; anchors.horizontalCenter: parent.horizontalCenter; y: d.height - 44 * d.s - height; transform: Translate { x: rel.dx * d.s; y: rel.dy * d.s * .5 } }
     // PIN para sair (Ajustes > Seguranca)
     property bool pede: false
     Connections { target: descansa; function onPedePin() { d.pede = true; cansa.restart() } function onMudou() { if (!descansa.aberto) d.pede = false } }

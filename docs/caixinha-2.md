@@ -28,6 +28,11 @@ Se você usa algum destes itens, fique na 1.4 por enquanto.
 ## O que tem de novo
 
 - **Tela inicial** com widgets soltos, grupos, pastas e tamanho livre, guardada separada para em pé e deitada.
+- **Apps como páginas**: Casa, Câmeras, Links, Relógio, Música, Arquivos, Fotos e Monitor podem ocupar uma página inteira da tela inicial (segure o app na gaveta > Usar como página). Em Páginas dá para mudar a ordem, tirar, pôr outra e marcar qual é a inicial. Por fora: `pagina`, `paginas`, `pagina_inicial`, `usar_como_pagina`, `tirar_pagina`.
+- **Busca de verdade nos Links** (app e página): endereço abre, texto pesquisa, conta simples sai na hora. O resultado do Google aparece ali dentro e só vai para a tela cheia quando você toca num link. Dá para ditar.
+- **Widgets de pesquisa** do Google e do YouTube, em sete formatos. Por fora: `pesquisar` e `pesquisar_falando`.
+- **Downloads do Chromium na barra**: pausar, continuar, cancelar, baixar de novo e jogar na Lixeira (com desfazer). Por fora: `downloads`. Usa uma extensão que só conversa com a própria caixinha.
+- **Player no descanso**: se você ligar o descanso com música tocando, um player pequeno fica embaixo do relógio (some na tela escura). Os avisos abrem espaço ao lado dele e a música espera o alarme.
 - **Central, Ajustes e bandeja** refeitos, sempre do mesmo tamanho. Apps podem morar na bandeja e abrir num flutuante.
 - **Apps em janela**, tela dividida que encaixa no formato do vídeo, dois apps num ícone só e miniatura ao vivo na barra.
 - **Efeitos de abrir app** à sua escolha, em Ajustes > Janelas.

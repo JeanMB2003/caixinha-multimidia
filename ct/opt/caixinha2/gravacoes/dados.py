@@ -19,19 +19,20 @@ def _um(e):
 
 def eventos(cam="", de=0, ate=0, limite=1000):
     r = frigate.api(f"/api/events?limit={limite}&include_thumbnails=0" + (f"&cameras={cam}" if cam else "") + (f"&after={de}" if de else "") + (f"&before={ate}" if ate else ""), 10)
-    return None if r is None else [_um(e) for e in r]
+    return [_um(e) for e in r] if isinstance(r, list) else None
 
 
 def horas(cam, de):
     """Horas do dia que tem video: [[0, 1800], [1, 3600], ...] (hora, segundos)."""
     dia = datetime.fromtimestamp(de + 43200).strftime("%Y-%m-%d")
-    r = frigate.api(f"/api/{cam}/recordings/summary?timezone={frigate.FUSO}", 10) or []
+    r = frigate.api(f"/api/{cam}/recordings/summary?timezone={frigate.FUSO}", 10)
+    r = r if isinstance(r, list) else []      # ligando, o Frigate responde uma mensagem no lugar da lista
     return next(([[int(h["hour"]), h.get("duration", 0)] for h in d.get("hours", [])] for d in r if d.get("day") == dia), [])
 
 
 def pedacos(cam, de, ate):
     r = frigate.api(f"/api/{cam}/recordings?after={de}&before={ate}", 10)
-    return None if r is None else [[p["start_time"], p["end_time"]] for p in r]
+    return None if not isinstance(r, list) else [[p["start_time"], p["end_time"]] for p in r]
 
 
 def capacidades():

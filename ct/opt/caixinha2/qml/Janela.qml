@@ -1,6 +1,7 @@
 import QtQuick
 import QtWayland.Compositor
 import QtQuick.Effects
+import "pesquisa" as Pq
 // uma janela: app de verdade (superficie Wayland) ou tela da propria caixinha. Decide sozinha onde ficar pelo "raiz.a/raiz.b"
 Item {
     id: j
@@ -9,12 +10,22 @@ Item {
     required property string ident
     required property bool interno
     property var topo: raiz.tops[uid] || null
-    property string lugar: raiz.dividida ? (raiz.a === uid ? "cima" : raiz.b === uid ? "baixo" : "min") : raiz.a === uid ? "cheia" : raiz.ehSolta(uid) ? "janela" : "min"
+    property string lugar: vaiPara || raiz.atras === uid ? "cheia" : raiz.dividida ? (raiz.a === uid ? "cima" : raiz.b === uid ? "baixo" : "min") : raiz.a === uid ? "cheia" : raiz.ehSolta(uid) ? "janela" : "min"
     // solto em janela (TituloJanela.qml): lugar e tamanho proprios
     property bool eraSolto: false    // guardado enquanto era janela: continua janela ate terminar de encolher
     readonly property bool solto: lugar === "janela" || (lugar === "min" && eraSolto && f > 0)
     readonly property var g: raiz.soltas[uid] || ({ x: 0, y: 0, w: raiz.width, h: raiz.height })
-    readonly property int titulo: solto ? 46 : 0
+    // site aberto pela busca (pesquisa/Buscador.qml): nasce no lugar dos resultados, cresce, e volta para la encolhendo
+    readonly property bool buscaE: ident === "busca"
+    readonly property var veio: raiz.vindos[uid] || null
+    property var vaiPara: null
+    property bool cresceu: !veio
+    readonly property bool redonda: buscaE && bw.mexendo && !solto
+    property real raioV: redonda && (!!vaiPara || !cresceu) ? 26 : 0; Behavior on raioV { NumberAnimation { duration: 300 } }
+    onVaiParaChanged: if (vaiPara) { fim.stop(); prazo.stop(); alvoX = vaiPara.x; alvoY = vaiPara.y - 52; alvoW = vaiPara.w; alvoH = vaiPara.h + 52; chegaLa.restart() }
+    Timer { id: chegaLa; interval: 320; onTriggered: bw.encolheu() }
+    readonly property int faixa: buscaE && (!cheio || vaiPara) ? 52 : 0      // a barra de endereco
+    readonly property int titulo: (solto ? 46 : 0) + faixa
     readonly property bool lado: raiz.paisagem && (lugar === "cima" || lugar === "baixo")      // tela deitada: as metades ficam lado a lado
     readonly property var parte: lado ? raiz.metade(lugar, raiz.corte) : null
     readonly property int larg: solto ? g.w : lado ? parte.w : raiz.width
@@ -27,39 +38,39 @@ Item {
     property bool seco: false        // fechado pela miniatura da barra: so apaga, sem voar para o icone
     property bool naTela: lugar !== "min" && !saindo
     property point origem: raiz.barraItem.centro(ident)
-    property real meta: lado ? raiz.areaH : lugar === "cima" ? raiz.corte - 7 : lugar === "baixo" ? raiz.areaH - raiz.corte - 7 : lugar === "janela" ? g.h - 46 : raiz.areaH
+    property real meta: (lado ? raiz.areaH : lugar === "cima" ? raiz.corte - 7 : lugar === "baixo" ? raiz.areaH - raiz.corte - 7 : lugar === "janela" ? g.h - 46 : raiz.areaH) - faixa
     property bool pronto: false      // o app desenhou, ou a tela da caixinha terminou de montar
     // o app e a janela trocam de tamanho em ordem, para nunca sobrar preto nem esticar:
     // encolher = a janela fecha por cima e so no fim o app muda; crescer = o app muda primeiro, depois a janela abre
     property bool cheio: false       // o app pediu tela cheia (video): vale dentro do espaco dele
-    property real alvoY: 0
-    property real alvoH: raiz.areaH
-    property real alvoX: 0
-    property real alvoW: raiz.width
+    property real alvoY: veio ? veio.y : 0
+    property real alvoH: veio ? veio.h : raiz.areaH
+    property real alvoX: veio ? veio.x : 0
+    property real alvoW: veio ? veio.w : raiz.width
     property bool esperaTam: false   // parada ate o app desenhar no tamanho certo
     property bool veu: false
     readonly property real supW: sup && sup.surface ? sup.surface.destinationSize.width : 0
     readonly property real supH: sup && sup.surface ? sup.surface.destinationSize.height : 0
     function serve() { return interno || (Math.abs(supH - meta) < 3 && Math.abs(supW - larg) < 3) }
     function obedece() { return !!topo && !!topo.toplevel && typeof topo.toplevel.sendConfigure === "function" }     // o app pode ter acabado de fechar
-    function configura() { if (naTela && obedece()) topo.toplevel.sendConfigure(Qt.size(larg, Math.round(meta)), [cheio ? 2 : 1, 4]) }
-    function posta() { alvoX = lado ? parte.x : 0; alvoW = larg; alvoY = lugar === "baixo" && !lado ? raiz.corte + 7 : 0; alvoH = meta + titulo }
+    function configura() { if (naTela && !vaiPara && obedece()) topo.toplevel.sendConfigure(Qt.size(larg, Math.round(meta)), [cheio ? 2 : 1, 4]) }
+    function posta() { cresceu = true; alvoX = lado ? parte.x : 0; alvoW = larg; alvoY = lugar === "baixo" && !lado ? raiz.corte + 7 : 0; alvoH = meta + titulo }
     function arruma() {
-        if (!naTela) return
+        if (!naTela || vaiPara || raiz.atras === uid) return
         fim.stop()
         if (interno) { posta(); return }
         if (raiz.mexeCorte || mexeTam) { veu = true; posta(); return }
         if (veu || f === 0 || coberta) { posta(); configura(); esperaTam = !serve(); if (esperaTam) prazo.restart(); else veu = false; return }
         if (solto && virando) { if (larg * meta > supW * supH) configura(); else fim.restart(); return }     // encolhendo: a moldura fecha por cima e so no fim o app muda
         if (solto) { posta(); configura(); return }
-        if (meta < height - 1 || larg < width - 1) { posta(); fim.restart(); return }
+        if (meta + faixa < height - 1 || larg < width - 1) { posta(); fim.restart(); return }
         configura()
         if (serve()) posta(); else { esperaTam = true; prazo.restart() } }
     function chegouTam() { if (esperaTam && serve()) { prazo.stop(); esperaTam = false; veu = false; if (naTela) posta() } }
     onSupWChanged: if (raiz.paisagem) chegouTam()
-    onSupHChanged: { chegouTam(); if (naTela && !interno && !serve()) insiste.restart(); else insiste.vezes = 0 }
+    onSupHChanged: { chegouTam(); if (naTela && !vaiPara && !interno && !serve()) insiste.restart(); else insiste.vezes = 0 }
     // o app mudou de tamanho por conta propria (video em tela cheia toma o tamanho da tela): volta para o espaco dele
-    Timer { id: insiste; property int vezes: 0; interval: 60; onTriggered: { if (!j.naTela || !j.obedece() || j.serve() || fim.running || raiz.mexeCorte || j.mexeTam || ++vezes > 4) return
+    Timer { id: insiste; property int vezes: 0; interval: 60; onTriggered: { if (!j.naTela || j.vaiPara || !j.obedece() || j.serve() || fim.running || raiz.mexeCorte || j.mexeTam || ++vezes > 4) return
         j.topo.toplevel.sendConfigure(Qt.size(j.larg, Math.round(j.meta) - 1), [j.cheio ? 2 : 1, 4]); j.configura(); restart() } }
     Timer { id: prazo; interval: 350; onTriggered: { j.esperaTam = false; j.veu = false; if (j.naTela) j.posta() } }   // app que nao obedece ao tamanho
     Timer { id: fim; interval: 310; onTriggered: j.configura() }
@@ -77,8 +88,8 @@ Item {
     Behavior on width { enabled: (!j.solto || j.virando) && !raiz.mexeCorte && !j.coberta && j.f > .5; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
     Behavior on y { enabled: (!j.solto || j.virando) && !raiz.mexeCorte && !j.coberta && j.f > .5; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
     Behavior on height { enabled: (!j.solto || j.virando) && !raiz.mexeCorte && !j.coberta && j.f > .5; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
-    property real f: naTela && pronto && (aberta || !esperaTam) ? 1 : 0           // 0 = no icone da barra, 1 = aberta
-    Behavior on f { enabled: !abertura.ativa && !j.coberta; NumberAnimation { duration: j.seco ? 130 : 290; easing.type: Easing.OutCubic } }
+    property real f: naTela && pronto && (aberta || !esperaTam || !!veio) ? 1 : 0           // 0 = no icone da barra, 1 = aberta
+    Behavior on f { enabled: !abertura.ativa && !j.coberta && !j.redonda; NumberAnimation { duration: j.seco ? 130 : 290; easing.type: Easing.OutCubic } }
     property bool aberta: false
     // embaixo da folha do Voo.qml: vai direto para o lugar, e a folha so some com o app ja no tamanho certo
     readonly property bool coberta: (voo.indo && voo.ident === ident) || (ident === "ajustes" && ajustesSolto.passa)      // ou embaixo do painel dos Ajustes, que encolhe e cresce por cima
@@ -98,16 +109,18 @@ Item {
     onProntoChanged: foca()
     function foca() { if (naTela && sup) sup.takeFocus() }
     property var sup: null
+    readonly property bool comMenu: { for (var i = 0, n = raiz.menusApps.count; i < n; i++) { var x = raiz.pops[raiz.menusApps.get(i).uid]; if (x && topo && raiz.popRaiz(x) === topo.surface) return true } return false }
     readonly property alias miolo: miolo      // a imagem do app, para o cartao de "Dividir com"
     Rectangle { visible: j.solto; anchors.fill: parent; radius: 18; color: "transparent"; border.width: 1; border.color: Qt.rgba(1, 1, 1, .28); z: 3 }
     PointHandler { enabled: j.solto; onActiveChanged: if (active && raiz.ehSolta(j.uid)) { raiz.traz(j.uid); j.foca() } }
     // solto: barra e app sao uma peca so, recortada nos quatro cantos (o app em si e sempre quadrado)
-    Rectangle { id: molde; anchors.fill: parent; radius: 18; visible: false; layer.enabled: j.solto; layer.smooth: true; layer.textureSize: peca.layer.textureSize }
+    Rectangle { id: molde; anchors.fill: parent; radius: j.solto ? 18 : j.raioV; visible: false; layer.enabled: j.solto || j.redonda; layer.smooth: true; layer.textureSize: peca.layer.textureSize }
     Item { id: peca; anchors.fill: parent
-        layer.enabled: j.solto; layer.smooth: true; layer.textureSize: Qt.size(Math.round(width * 1.5), Math.round(height * 1.5))
+        layer.enabled: j.solto || j.redonda; layer.smooth: true; layer.textureSize: Qt.size(Math.round(width * 1.5), Math.round(height * 1.5))
         layer.effect: MultiEffect { autoPaddingEnabled: false; maskEnabled: true; maskThresholdMin: .5; maskSpreadAtMin: 1; maskSource: molde }
         Rectangle { visible: j.solto; anchors.fill: parent; color: raiz.painel }
         TituloJanela { visible: j.solto; width: parent.width; uid: j.uid; ident: j.ident }
+        Loader { active: j.buscaE; visible: j.faixa > 0; y: j.solto ? 46 : 0; width: parent.width; opacity: j.vaiPara || !j.cresceu ? 0 : 1; Behavior on opacity { NumberAnimation { duration: 260 } } sourceComponent: Pq.BarraSite { width: j.width } }
     Item { id: miolo; anchors.fill: parent; anchors.topMargin: j.titulo; clip: true
         Rectangle { anchors.fill: parent; color: j.interno ? "transparent" : "#121214" }
         Fundo { visible: j.interno; anchors.fill: parent; liso: true }
@@ -115,14 +128,15 @@ Item {
         Loader { anchors.fill: parent; active: j.interno; asynchronous: true; source: ({ cameras: "cameras/Pagina.qml", relogio: "Relogio.qml", casa: "casa/Cheia.qml", links: "links/Pagina.qml", ajustes: "ajustes/Cheio.qml", arquivos: "arquivos/Pagina.qml", lixeira: "lixeira/Pagina.qml", video: "video/Pagina.qml", musicas: "musica/Pagina.qml", fotos: "fotos/Pagina.qml", monitor: "monitor/Pagina.qml" })[j.ident] || "Falta.qml"; onLoaded: { if (item.hasOwnProperty("ident")) item.ident = j.ident; if (item.hasOwnProperty("jan")) item.jan = j; j.pronto = true } } } }
     Repeater { model: j.interno ? 0 : raiz.menusApps
         Item { id: mp; required property int uid; property var x0: raiz.pops[uid]; property bool meu: !!x0 && !!j.topo && raiz.popRaiz(x0) === j.topo.surface
-            property point pos: meu ? raiz.popPos(x0) : Qt.point(0, 0)
+            property var pos: meu ? raiz.popPos(x0, Qt.rect(-j.x, -j.y - j.titulo, raiz.width, raiz.areaH)) : ({ x: 0, y: 0 })
             property rect g: x0 ? x0.s.windowGeometry : Qt.rect(0, 0, 0, 0)
-            visible: meu; x: Math.max(0, Math.min(pos.x, j.width - g.width)) - g.x; y: pos.y - g.y + j.titulo
-            Superficie { id: ms
+            visible: meu; x: pos.x - g.x; y: pos.y - g.y + j.titulo
+            Superficie { id: ms; focusOnClick: false      // o teclado fica na janela: ao perder, o Chromium fecha o menu antes de o clique valer
                 Component.onCompleted: if (mp.meu) shellSurface = mp.x0.s
                 onSurfaceDestroyed: raiz.popSome(mp.uid) } } }
-    // entrar / sair da tela cheia: preto por um instante enquanto o app se acerta
-    Rectangle { id: tampa; radius: j.solto ? 18 : 0; anchors.fill: parent; color: "black"; opacity: 0; visible: opacity > 0
+    // entrar / sair da tela cheia: a ultima imagem do app fica parada enquanto ele se acerta, e a nova aparece por cima
+    Rectangle { id: tampa; radius: j.solto ? 18 : 0; anchors.fill: parent; color: "black"; opacity: 0; visible: opacity > 0; clip: true
+        Loader { y: j.titulo; active: tampa.visible && !j.interno; sourceComponent: ShaderEffectSource { sourceItem: miolo; live: false; Component.onCompleted: { width = miolo.width; height = miolo.height } } }
         NumberAnimation on opacity { id: some1; running: false; to: 0; duration: 160 } Timer { id: destampa; interval: 260; onTriggered: some1.start() } }
     // veu: enquanto a divisoria anda (e ate o app se ajustar) aparece so o icone dele
     Rectangle { visible: opacity > 0; opacity: j.veu ? 1 : 0; radius: j.solto ? 18 : 0; anchors.fill: parent; color: raiz.painel; Behavior on opacity { NumberAnimation { duration: 140 } }

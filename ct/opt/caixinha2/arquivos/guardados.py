@@ -43,7 +43,7 @@ class Guardados(QObject):
                 vindo.append({"p": f["p"], "n": "Arquivo novo" if n.startswith(("Unconfirmed", "Não confirmado")) else n, "g": f["g"], "b": f["b"]})
         fixos = [f for f in map(disco.ficha, self.arq._pref["fixos"]) if f]
         d = {"fixos": fixos[:6], "capturas": novos(disco.pasta("imagens"), 3, lambda p: disco.tipo(p) == "img" and captura(p)),
-             "baixados": novos(baixados, 5 if not vindo else 3, lambda p: not p.endswith(BAIXANDO)), "baixando": vindo[:2]}
+             "baixados": novos(baixados, 7, lambda p: not p.endswith(BAIXANDO)), "baixando": vindo[:4]}
         fotos, videos, rec, musicas = [], [], [], disco.pasta("musicas") + "/"
         for p, st in disco.anda():
             t = disco.tipo(p)

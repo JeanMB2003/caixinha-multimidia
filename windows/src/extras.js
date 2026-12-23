@@ -1,4 +1,5 @@
 // Funções das páginas Arquivos, IA local, Extensão e Ajustes. main.js liga cada uma no lugar.
+const ext = require('./extensao');
 const { app, dialog, shell, globalShortcut, BrowserWindow } = require('electron'), fs = require('node:fs'), path = require('node:path'), { execFile } = require('node:child_process');
 const REPO = 'JeanMB2003/caixinha-multimidia', RAMOS = ['main', 'caixinha-2.0-beta'], CRU = (r) => `https://raw.githubusercontent.com/${REPO}/${r}/`; // vale a versão mais nova entre a estável e a beta
 const VOZ = { volume: 'number.caixinha_voz_mic_volume', agc: 'number.caixinha_voz_mic_auto_gain', ruido: 'select.caixinha_voz_mic_noise_suppression', mudo: 'switch.caixinha_voz_mute', palavra: 'select.caixinha_voz_wake_word', sens: 'number.caixinha_voz_wake_word_1_sensitivity', fim: 'select.caixinha_voz_deteccao_de_fim_de_fala', pensa: 'switch.caixinha_voz_thinking_sound' };
@@ -69,6 +70,7 @@ module.exports = ({ trata, cx, ha, cfg, conta, guarda, ligaHA, avisa, estado, ab
   setInterval(ajustaNome, 2000); app.on('before-quit', () => nome.ajusta(false));
   trata('nomeAudio', (e, b) => { if (!nomeW || nomeW.isDestroyed() || e.sender !== nomeW.webContents) return; if (b === null) { nome.ajusta(false); nome.poe('sem microfone'); setTimeout(() => { if (nome.sit === 'sem microfone') nomeK = ''; }, 30000).unref(); return; } const x = Buffer.from(b); if (x.length > 65536) return; nome.audio(x); if (sessao && sessao.doNome) audio(x); });
   trata('nomeSit', () => nome.sit);
+  trata('nomeNivel', () => ({ v: Math.min(1, Math.sqrt((nome.nivel || 0) / 6000)), mudo: (nome.topo || 0) < 25, ult: nome.ult || '' }));
   trata('vozFecha', () => { paraVoz(); if (vozW && !vozW.isDestroyed()) vozW.hide(); });
 
   require('./miniaturas')({ trata, cx }); require('./ssh')({ trata, cx });
@@ -106,11 +108,11 @@ module.exports = ({ trata, cx, ha, cfg, conta, guarda, ligaHA, avisa, estado, ab
   trata('arqPara', () => { fila.length = 0; if (copia) copia.sinal.abort(); });
 
   // ---- extensão do navegador: pasta pronta, já com o endereço e a chave da caixinha
-  const DE = [path.join(__dirname, '..', 'extensao'), path.join(__dirname, '..', '..', 'caixinha-multimidia', 'repo-sync', 'extensao-caixinha')].find((p) => fs.existsSync(p)), PARA = () => path.join(app.getPath('userData'), 'extensao'), ARQS = ['manifest.json', 'background.js', 'content.js', 'content.css', 'opcoes.html', 'opcoes.js', 'pagina.js', 'popup.html', 'popup.js', 'popup.css', 'icone32.png', 'icone128.png'];
+  const DE = [path.join(__dirname, '..', 'extensao'), path.join(__dirname, '..', '..', 'caixinha-multimidia', 'repo-sync', 'extensao-caixinha')].find((p) => fs.existsSync(p)), PARA = () => path.join(app.getPath('userData'), 'extensao');
   const versao = (p) => { try { return JSON.parse(fs.readFileSync(path.join(p, 'manifest.json'), 'utf8')).version; } catch { return ''; } }, maior = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 4; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
   async function preparaExt() {
     const p = PARA(); fs.mkdirSync(p, { recursive: true });
-    if (DE && (!versao(p) || maior(versao(DE), versao(p)))) for (const f of ARQS) fs.copyFileSync(path.join(DE, f), path.join(p, f));
+    if (DE && (!versao(p) || maior(versao(DE), versao(p)) || (!ext.inteira(p) && !maior(versao(p), versao(DE))))) for (const f of ext.arquivos(ext.le(DE))) fs.copyFileSync(path.join(DE, f), path.join(p, f));
     const k = await cx.pede('GET', '/pc/ponte').catch(() => null); if (k && k.chave) fs.writeFileSync(path.join(p, 'config.json'), JSON.stringify({ ip: cfg().d.caixinha.host, chave: k.chave }));
     return { pasta: p, versao: versao(p), chave: !!(k && k.chave) || fs.existsSync(path.join(p, 'config.json')), vistos: (k && k.vistos) || [] };
   }
@@ -118,14 +120,15 @@ module.exports = ({ trata, cx, ha, cfg, conta, guarda, ligaHA, avisa, estado, ab
   trata('extAbre', (_e, qual) => new Promise((ok, erro) => { const exe = { edge: 'msedge', chrome: 'chrome' }[qual]; if (!exe) return erro(new Error('?')); execFile('cmd.exe', ['/c', 'start', '', exe, qual === 'edge' ? 'edge://extensions' : 'chrome://extensions'], { windowsHide: true }, (e) => (e ? erro(new Error('Não encontrei esse navegador')) : ok())); }));
   async function procuraExt() {
     const l = (await Promise.all(RAMOS.map(async (r) => { try { const x = await fetch(CRU(r) + 'extensao-caixinha/manifest.json', { signal: AbortSignal.timeout(10000) }); return x.ok ? { r, v: (await x.json()).version } : null; } catch { return null; } }))).filter((x) => x && /^[\d.]+$/.test(x.v)).sort((a, b) => (maior(a.v, b.v) ? -1 : 1)); if (!l.length) throw new Error('O GitHub não respondeu'); const nova = l[0].v, p = PARA(), tem = versao(p) || '0';
-    if (!/^[\d.]+$/.test(nova) || !maior(nova, tem)) return { versao: tem, mudou: false };
-    const b = await Promise.all(ARQS.map(async (f) => { const x = await fetch(CRU(l[0].r) + 'extensao-caixinha/' + f, { signal: AbortSignal.timeout(20000) }); if (!x.ok) throw new Error('O GitHub não mandou a extensão inteira'); return Buffer.from(await x.arrayBuffer()); })); // só troca quando veio tudo
-    fs.mkdirSync(p, { recursive: true }); ARQS.forEach((f, i) => fs.writeFileSync(path.join(p, f), b[i])); return { versao: nova, mudou: true };
+    if (!/^[\d.]+$/.test(nova) || (!maior(nova, tem) && (ext.inteira(p) || maior(tem, nova)))) return { versao: tem, mudou: false };
+    const pega = async (f) => { const x = await fetch(CRU(l[0].r) + 'extensao-caixinha/' + f, { signal: AbortSignal.timeout(20000) }); if (!x.ok) throw new Error('O GitHub não mandou a extensão inteira'); return Buffer.from(await x.arrayBuffer()); };
+    const arqs = ext.arquivos(JSON.parse((await pega('manifest.json')).toString('utf8'))), b = await Promise.all(arqs.map(pega)); // só troca quando veio tudo
+    fs.mkdirSync(p, { recursive: true }); arqs.forEach((f, i) => fs.writeFileSync(path.join(p, f), b[i])); return { versao: nova, mudou: true };
   }
   const marcaExt = async () => { const r = await procuraExt(); cfg().muda({ ext: { vista: Date.now() } }); avisa(); return r; };
   trata('extProcura', marcaExt);
   // ao abrir e uma vez por dia; só para quem já usa a extensão
-  const cuidaExt = () => { const f = async () => { if (cfg().d.semCaixinha || !cfg().d.ext.auto || !versao(PARA())) return; await preparaExt().catch(() => {}); if (Date.now() - cfg().d.ext.vista > 86400000) await marcaExt().catch(() => {}); }; setTimeout(f, 20000); setInterval(f, 3600000); };
+  const cuidaExt = () => { const f = async () => { if (cfg().d.semCaixinha || !cfg().d.ext.auto || !versao(PARA())) return; await preparaExt().catch(() => {}); if (Date.now() - cfg().d.ext.vista > 86400000 || !ext.inteira(PARA())) await marcaExt().catch(() => {}); }; setTimeout(f, 20000); setInterval(f, 3600000); };
 
   // ---- ajustes: cópia das configurações, app Casa, atualização e atalhos
   const dono = (e) => BrowserWindow.fromWebContents(e.sender), GUARDA = ['regras', 'pip', 'quieto', 'atraso', 'bandeja', 'camera', 'haRegras', 'fixados', 'controle', 'tema', 'nomes', 'links', 'deck', 'flut', 'kronos', 'semCaixinha', 'inicio', 'inicioCasa', 'flutInicio', 'cxBlocos', 'avisaQueda', 'ext', 'frigate', 'ha'];

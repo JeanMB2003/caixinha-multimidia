@@ -1,7 +1,6 @@
 import QtQuick
 import ".."
 import "../arquivos" as Ar
-import "../abrir" as Ab
 // painel da barra, como no ChromeOS: em cima os fixados, sozinhos; embaixo, juntos, capturas de tela e downloads
 Item { id: r0; readonly property var v: gd.v; readonly property real lc: (width - 32 - 10) / 2
     width: 452; height: co.height; x: raiz.width - width - 8; y: Math.max(8, (raiz.teclado ? tecladoItem.y : raiz.height - 74) - height - 12)
@@ -23,7 +22,5 @@ Item { id: r0; readonly property var v: gd.v; readonly property real lc: (width 
                 MouseArea { anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton; onClicked: e => { if (e.button === Qt.RightButton) { var q = mapToItem(raiz, e.x, e.y); painelGuardados.menu(mc.modelData, q.x, q.y) } else painelGuardados.abre(mc.modelData) } onPressAndHold: e => { var q = mapToItem(raiz, e.x, e.y); if (!ponteiro.visible) painelGuardados.menu(mc.modelData, q.x, q.y) } } } } }
             Nada { visible: !r0.v.capturas.length; text: "Nenhuma captura ainda" }
             Item { width: 1; height: 4 }
-            Cab { t: "Downloads recentes"; l: "baixados" }
-            Repeater { model: r0.v.baixando; Rectangle { id: bx; required property var modelData; width: r0.width - 32; height: 52; radius: 16; color: Qt.rgba(1, 1, 1, .09); Item { x: 9; width: 34; height: 34; anchors.verticalCenter: parent.verticalCenter; Icone { anchors.centerIn: parent; text: "download"; tam: 20 } Ab.Gira { anchors.fill: parent; traco: 3; vale: r0.visible } }
-                Column { x: 52; width: parent.width - 62; anchors.verticalCenter: parent.verticalCenter; Txt { width: parent.width; text: bx.modelData.n; tam: 14; font.weight: Font.DemiBold; elide: Text.ElideMiddle } Txt { tam: 13; opacity: .75; text: "Baixando, " + bx.modelData.g + " até agora" } } } }
-            Chips { visible: r0.v.baixados.length > 0; l: r0.v.baixados } Nada { visible: !r0.v.baixados.length && !r0.v.baixando.length; text: "Nada baixado ainda" } } } }
+            Item { width: parent.width; height: 34; Cab { t: "Downloads"; l: "baixados"; width: parent.width - (tu.visible ? tu.width + 8 : 0) } BotaoTexto { id: tu; visible: dl.v.ativos > 1; height: 34; anchors.right: parent.right; texto: dl.v.andando ? "Pausar tudo" : "Continuar tudo"; onTocou: dl.todos() } }
+            Baixas { width: parent.width; vista: r0.visible; onAbriu: f => r0.abre(f); onPasta: f => r0.lugar(f.p.substring(0, f.p.lastIndexOf("/"))); onMenu: (f, x, y) => r0.menu(f, x, y) } } } }

@@ -70,6 +70,7 @@
   async function le() {
     if (!Y.la) { base = null; toca = true; return; }
     const minha = ++vez, t0 = Date.now(), d = await Y.envia({ tipo: "pede", rota: "/estado" }), v = Y.video();
+    if (d && d.ok && Y.leu) Y.leu(d); // volume.js
     if (minha !== vez || !Y.la || !v || !d || !d.ok || !d.video) return;
     // no YT Music a mesma musica pode ter outro codigo la: a duracao igual confirma
     if (d.video !== S.enviado && !(serve(v) && Math.abs(d.dur - v.duration) <= 2)) {

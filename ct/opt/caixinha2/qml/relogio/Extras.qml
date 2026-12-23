@@ -7,6 +7,7 @@ import "Tempo.js" as T
 // Claro: mensagem mostra so o nome do app, 7 s. Escuro: mensagem so soma; pessoa na camera aparece fraquinha
 Item { id: ex; property bool escuro; property color cor: "white"; property var a: null; property bool vista: false; property int vindos: 0
     readonly property var t: T.primeiro(tp.tempos)
+    readonly property real alto: vista ? 54 + ct.height : 34      // quanto ocupa agora: o relogio abre espaco
     Connections { target: descansa; function onMudou() { if (!descansa.aberto) { ex.vista = false; ex.vindos = 0 } } }
     Connections { target: av; function onChega(id, renova) {
         if (!descansa.aberto) return

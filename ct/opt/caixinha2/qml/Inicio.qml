@@ -22,7 +22,7 @@ Item {
     readonly property var model: itens
     readonly property bool ocupado: editando || levado !== ""
     property bool presa: false         // mouse segurando um icone: a pagina nao passa
-    readonly property bool coberto: galeria.aberta || pers.aberta || pastaAb.aberta      // painel por cima: os widgets de baixo nao respondem
+    readonly property bool coberto: org.aberto || galeria.aberta || pers.aberta || pastaAb.aberta      // painel por cima: os widgets de baixo nao respondem
     property var marcados: []          // escolhidos com a caixa do mouse
 
     ListModel { id: itens; dynamicRoles: false }
@@ -30,12 +30,14 @@ Item {
 
     // ---- guardar e abrir
     function carrega() {
-        carregou = false; itens.clear(); sel = ""; levado = ""
-        for (var i of JSON.parse(wd.arrumacao(modo, cols, lins))) if (Cat.T[i.tipo]) itens.append(linha(i))
-        acertaPaginas(); carregou = true }
+        var eu = pgs.count && pagina >= 0 ? pgs.get(pagina).pid : "", t = JSON.parse(wd.arrumacao(modo, cols, lins))
+        carregou = false; itens.clear(); pgs.clear(); sel = ""; levado = ""; foras = []; casaPid = t.casa
+        for (var p of t.paginas) pgs.append(p)
+        for (var i of t.itens) if (Cat.T[i.tipo]) itens.append(linha(i))
+        acertaPaginas(); if (!casaPid) casaPid = pgs.get(0).pid; versao++; carregou = true; salta(eu && indiceDe(eu) >= 0 ? indiceDe(eu) : casaIndice) }
     function linha(i) { return { uid: i.uid, tipo: i.tipo, pag: i.pag | 0, col: i.col | 0, lin: i.lin | 0, lw: +i.lw, lh: +i.lh, fixo: !!i.fixo, livre: !!i.livre, dx: +i.dx || 0, dy: +i.dy || 0, cfgt: JSON.stringify(i.cfg || {}) } }
     function salva() { if (carregou) guarda.restart() }
-    function salvaJa() { guarda.stop(); var l = []; for (var i = 0; i < itens.count; i++) { var o = itens.get(i); l.push({ uid: o.uid, tipo: o.tipo, pag: o.pag, col: o.col, lin: o.lin, lw: o.lw, lh: o.lh, fixo: o.fixo, livre: o.livre, dx: o.dx, dy: o.dy, cfg: JSON.parse(o.cfgt) }) } wd.guarda(modo, JSON.stringify(l)) }
+    function salvaJa() { guarda.stop(); var l = []; for (var i = 0; i < itens.count; i++) { var o = itens.get(i); l.push({ uid: o.uid, tipo: o.tipo, pag: o.pag, col: o.col, lin: o.lin, lw: o.lw, lh: o.lh, fixo: o.fixo, livre: o.livre, dx: o.dx, dy: o.dy, cfg: JSON.parse(o.cfgt) }) } var q = []; for (i = 0; i < pgs.count; i++) { o = pgs.get(i); q.push({ pid: o.pid, app: o.app, fica: o.fica }) } wd.guarda(modo, JSON.stringify({ paginas: q, casa: casaPid, itens: l, fora: foras })); foras = [] }
     Timer { id: guarda; interval: 700; onTriggered: ini.salvaJa() }
     readonly property string casas: cols + "x" + lins
     onCasasChanged: if (carregou) Qt.callLater(() => { if (guarda.running) guarda.stop(); carrega() })
@@ -48,9 +50,10 @@ Item {
     function acha(uid) { for (var i = 0; i < itens.count; i++) if (itens.get(i).uid === uid) return i; return -1 }
     function temApp(id) { for (var i = 0; i < itens.count; i++) { var o = itens.get(i), c = o.tipo === "app" || o.tipo === "pasta" ? JSON.parse(o.cfgt) : {}; if (c.app === id || (c.apps || []).indexOf(id) >= 0) return true } return false }
     function pega(uid) { var i = acha(uid); return i < 0 ? null : itens.get(i) }
+    function ehLivre(uid) { var o = pega(uid); return !!o && o.livre }
     function poe(uid, d) { var i = acha(uid); if (i < 0) return; for (var k in d) itens.setProperty(i, k, d[k]); salva() }
     function ret(o) { return { uid: o.uid, col: o.col, lin: o.lin, cw: casasW(o.lw), ch: casasH(o.lh), fixo: o.fixo } }
-    function naPagina(pag, fora) { var l = [], junto = levado && marcados.indexOf(levado) >= 0; for (var i = 0; i < itens.count; i++) { var o = itens.get(i); if (o.pag === pag && o.uid !== fora && !(junto && marcados.indexOf(o.uid) >= 0)) l.push(ret(o)) } return l }
+    function naPagina(pag, fora) { if (appDa(pag)) return [{ uid: "", col: 0, lin: 0, cw: cols, ch: lins, fixo: true }]; var l = [], junto = levado && marcados.indexOf(levado) >= 0; for (var i = 0; i < itens.count; i++) { var o = itens.get(i); if (o.pag === pag && o.uid !== fora && !(junto && marcados.indexOf(o.uid) >= 0)) l.push(ret(o)) } return l }
     function bate(a, b) { return a.col < b.col + b.cw && b.col < a.col + a.cw && a.lin < b.lin + b.ch && b.lin < a.lin + a.ch }
     function vaga(l, cw, ch, c0, l0) {      // lugar livre mais perto de (c0, l0)
         var melhor = null, dm = 1e9
@@ -60,7 +63,7 @@ Item {
     // poe um bloco nesse lugar; quem estava ali abre caminho para a frente ou para tras. {col, lin, muda} ou null = nao cabe
     // preso: o bloco fica exatamente ali (mudando de tamanho); solto, ele se ajeita no lugar de quem empurrou
     function encaixe(uid, pag, col, lin, cw, ch, preso) {
-        var todos = naPagina(pag, uid).filter(o => !pega(o.uid).livre), r = { col: col, lin: lin, cw: cw, ch: ch }, sai = todos.filter(o => bate(o, r))
+        var todos = naPagina(pag, uid).filter(o => !ehLivre(o.uid)), r = { col: col, lin: lin, cw: cw, ch: ch }, sai = todos.filter(o => bate(o, r))
         var ordem = (a, b) => a.lin - b.lin || a.col - b.col
         var cobre = o => (Math.min(o.col + o.cw, r.col + cw) - Math.max(o.col, r.col)) * (Math.min(o.lin + o.ch, r.lin + ch) - Math.max(o.lin, r.lin)) / Math.min(cw * ch, o.cw * o.ch)
         if (!sai.length) return { col: col, lin: lin, muda: [] }
@@ -97,11 +100,45 @@ Item {
             return { muda: muda, custo: custo } }
         var bom = [corre(1), corre(-1), perto()].filter(x => x).sort((a, b) => a.custo - b.custo)[0]
         return bom ? { col: r.col, lin: r.lin, muda: bom.muda } : null }
-    function acertaPaginas() { var m = 0; for (var i = 0; i < itens.count; i++) m = Math.max(m, itens.get(i).pag); var n = m + (ocupado ? 2 : 1)
-        while (pgs.count < n) pgs.append({}); if (pgs.count > n) { if (pg.currentIndex >= n) pg.currentIndex = n - 1; pgs.remove(n, pgs.count - n) } }
-    function tiraVazias() { for (var p = pgs.count - 1; p >= 0; p--) { if (naPagina(p, "").length) continue; for (var i = 0; i < itens.count; i++) if (itens.get(i).pag > p) itens.setProperty(i, "pag", itens.get(i).pag - 1) } acertaPaginas(); salva() }
+    // ---- paginas (o resto em inicio/Organiza.qml). Um app ocupa a pagina inteira: nenhum widget entra nela
+    property string casaPid; property var foras: []; property int versao: 0
+    readonly property var pags: pgs
+    readonly property bool organizando: org.aberto
+    readonly property int casaIndice: { versao; return Math.max(0, indiceDe(casaPid)) }
+    readonly property var appsPagina: ["casa", "cameras", "links", "relogio", "musicas", "arquivos", "fotos", "monitor"]
+    function indiceDe(pid) { for (var i = 0; i < pgs.count; i++) if (pgs.get(i).pid === pid) return i; return -1 }
+    function paginaDoApp(id) { versao; for (var i = 0; i < pgs.count; i++) if (pgs.get(i).app === id) return i; return -1 }
+    function appDa(p) { return p >= 0 && p < pgs.count ? pgs.get(p).app : "" }
+    function temNa(p) { for (var i = 0; i < itens.count; i++) if (itens.get(i).pag === p) return true; return false }
+    function branca(fica) { return { pid: "p" + Date.now().toString(36) + pgs.count, app: "", fica: !!fica } }
+    function acertaPaginas() { var m = 0; for (var i = 0; i < itens.count; i++) m = Math.max(m, itens.get(i).pag)
+        while (pgs.count <= m) pgs.append(branca())
+        var sobra = () => !appDa(pgs.count - 1) && !temNa(pgs.count - 1)
+        if (ocupado) { if (!sobra()) pgs.append(branca()) }
+        else while (pgs.count > 1 && sobra() && !pgs.get(pgs.count - 1).fica) { if (pg.currentIndex >= pgs.count - 1) pg.currentIndex = pgs.count - 2; pgs.remove(pgs.count - 1) }
+        versao++ }
+    function some1(p) { for (var i = 0; i < itens.count; i++) if (itens.get(i).pag > p) itens.setProperty(i, "pag", itens.get(i).pag - 1); pgs.remove(p) }
+    function tiraVazias() { var eu = pagina >= 0 && pagina < pgs.count ? pgs.get(pagina).pid : "", era = pagina, n = pgs.count
+        for (var p = pgs.count - 1; p >= 0; p--) if (pgs.count > 1 && !appDa(p) && !pgs.get(p).fica && !temNa(p)) some1(p)
+        acertaPaginas(); if (pgs.count !== n) salta(indiceDe(eu) >= 0 ? indiceDe(eu) : Math.min(era, pgs.count - 1)); salva() }
+    function salta(i) { pg.highlightMoveDuration = 0; pg.forceLayout(); pg.currentIndex = i; pg.positionViewAtIndex(i, ListView.SnapPosition); pg.highlightMoveDuration = 280 }
+    function vaiPagina(i) { if (i >= 0 && i < pgs.count) pg.currentIndex = i }
+    // botao de inicio: vindo de um app ja mostra a pagina da casinha; estando aqui, desliza ate ela
+    function vaiCasa(desliza) { if (organizando) org.some(); if (desliza) vaiPagina(casaIndice); else if (pagina !== casaIndice) salta(casaIndice) }
+    function poeCasa(pid) { casaPid = pid; versao++; salva() }
+    function movePagina(a, b) { if (a === b || a < 0 || b < 0 || a >= pgs.count || b >= pgs.count) return; var eu = pgs.get(pagina).pid
+        for (var i = 0; i < itens.count; i++) { var q = itens.get(i).pag, n = q === a ? b : a < b && q > a && q <= b ? q - 1 : a > b && q >= b && q < a ? q + 1 : q; if (n !== q) itens.setProperty(i, "pag", n) }
+        pgs.move(a, b, 1); versao++; salta(indiceDe(eu)); salva() }
+    function novaPagina(app) { var i = app ? paginaDoApp(app) : -1; if (i >= 0) return i
+        var p = branca(true); if (app) { p.app = app; p.fica = false } pgs.append(p); versao++; salva(); return pgs.count - 1 }
+    function usaComoPagina(app) { var i = novaPagina(app); vaiPagina(i); cx.aviso(raiz.nomeApp(app) + " agora é uma página da tela inicial") }
+    function tiraPagina(i) { if (i < 0 || i >= pgs.count) return; if (pgs.count < 2) return cx.aviso("Precisa ficar pelo menos uma página")
+        var eu = pgs.get(pagina).pid, l = []; for (var k = 0; k < itens.count; k++) if (itens.get(k).pag === i) l.push(itens.get(k).uid)
+        foras = foras.concat([pgs.get(i).pid]); for (var u of l) { var o = pega(u), t = o.tipo === "grupo" ? Cat.uids(JSON.parse(o.cfgt).membros || []) : []; itens.remove(acha(u)); [u].concat(t).forEach(x => nativos.fecha(x)) }
+        some1(i); acertaPaginas(); salta(indiceDe(eu) >= 0 ? indiceDe(eu) : Math.min(i, pgs.count - 1)); salva() }
+    function organiza(sim) { if (sim === false) return org.fecha(); editando = false; levado = ""; org.abre() }
     onOcupadoChanged: if (carregou) { if (ocupado) acertaPaginas(); else tiraVazias() }
-    onVistaChanged: if (!vista && levado === "") { editando = false; sel = ""; marcados = []; pastaAb.aberta = false }
+    onVistaChanged: if (!vista && levado === "") { editando = false; sel = ""; marcados = []; pastaAb.aberta = false; org.some() }
     onEditandoChanged: { sel = ""; marcados = []; if (editando) { raiz.gaveta = false; raiz.mais = false; raiz.central = false } }
 
     // ---- por, tirar, agrupar
@@ -132,7 +169,7 @@ Item {
     function abrePastaDe(nome) { var q = raiz.simples(nome || ""); for (var i = 0; i < itens.count; i++) { var o = itens.get(i); if (o.tipo === "pasta" && raiz.simples(JSON.parse(o.cfgt).nome || "").indexOf(q) >= 0) { pg.currentIndex = o.pag; return pastaAb.abre(o.uid) } } cx.aviso("Não achei essa pasta") }
     // solta da grade ou prende de volta (no lugar mais perto, sem ficar por cima de ninguem)
     function solta1(uid, livre) { var o = pega(uid); if (!o || o.livre === livre) return; if (livre) return poe(uid, { livre: true, dx: 0, dy: 0 })
-        var cw = casasW(o.lw), ch = casasH(o.lh), c = Math.max(0, Math.min(o.col, cols - cw)), l = Math.max(0, Math.min(o.lin, lins - ch)), p = o.pag, v; for (; ; p++) { v = vaga(naPagina(p, uid).filter(x => !pega(x.uid).livre), cw, ch, c, l); if (v) break }
+        var cw = casasW(o.lw), ch = casasH(o.lh), c = Math.max(0, Math.min(o.col, cols - cw)), l = Math.max(0, Math.min(o.lin, lins - ch)), p = o.pag, v; for (; ; p++) { v = vaga(naPagina(p, uid).filter(x => !ehLivre(x.uid)), cw, ch, c, l); if (v) break }
         poe(uid, { livre: false, dx: 0, dy: 0, pag: p, col: v.col, lin: v.lin }) }
     // ---- marcados com a caixa do mouse
     function juntaMarcados() { var l = marcados.slice(); marcados = []; var t = l.map(u => pega(u)).filter(o => o), alvo = (t.find(o => o.tipo === "pasta" || o.tipo === "grupo") || t[0]).uid
@@ -180,7 +217,7 @@ Item {
     function cabeEm(uid, lw, lh, pag) { var o = pega(uid); if (o.livre) { poe(uid, { lw: lw, lh: lh }); return true }
         var cw = casasW(lw), ch = casasH(lh), c = Math.max(0, Math.min(o.col, cols - cw)), l = Math.max(0, Math.min(o.lin, lins - ch)), n = pag === o.pag ? encaixe(uid, pag, c, l, cw, ch, true) : null
         if (n) n.muda.forEach(x => poe(x.uid, { col: x.col, lin: x.lin }))
-        else { var v = vaga(naPagina(pag, uid).filter(x => !pega(x.uid).livre), cw, ch, c, l); if (!v) return false; c = v.col; l = v.lin }
+        else { var v = vaga(naPagina(pag, uid).filter(x => !ehLivre(x.uid)), cw, ch, c, l); if (!v) return false; c = v.col; l = v.lin }
         poe(uid, { lw: lw, lh: lh, pag: pag, col: c, lin: l }); return true }
     // cfg novo do grupo; quem saiu volta para a tela
     function soltaMembros(pag, ms, renomeia) { for (var m of ms) { var e = Cat.estilo(m.tipo, (m.cfg || {}).estilo), lw = Math.min(m.lw || e[3], cols * pw - 16), lh = Math.min(m.lh || e[4], lins * ph - 12), cw = casasW(lw), ch = casasH(lh); for (var p = pag; ; p++) { var v = vaga(naPagina(p, ""), cw, ch, 0, 0); if (v) break } itens.append(linha({ uid: renomeia ? novoUid() : m.uid, tipo: m.tipo, pag: p, col: v.col, lin: v.lin, lw: lw, lh: lh, cfg: m.cfg })) } acertaPaginas() }
@@ -222,9 +259,9 @@ Item {
 
     // ---- desenho
     ListView {
-        id: pg; anchors.fill: parent; orientation: ListView.Horizontal; snapMode: ListView.SnapOneItem; highlightRangeMode: ListView.StrictlyEnforceRange; highlightMoveDuration: 280; boundsBehavior: Flickable.DragOverBounds
+        id: pg; anchors.fill: parent; opacity: org.aberto ? 0 : 1; orientation: ListView.Horizontal; snapMode: ListView.SnapOneItem; highlightRangeMode: ListView.StrictlyEnforceRange; highlightMoveDuration: 280; boundsBehavior: Flickable.DragOverBounds
         interactive: ini.levado === "" && !alcas.mexendo && !ini.presa; model: pgs; cacheBuffer: 20000
-        delegate: Item { id: fp; required property int index; width: pg.width; height: pg.height
+        delegate: Item { id: fp; required property int index; required property string app; width: pg.width; height: pg.height
             // dedo: segurar edita. Mouse: arrastar no vazio marca, como no Windows, e o botao direito edita
             MouseArea { anchors.fill: parent; pressAndHoldInterval: 500; acceptedButtons: Qt.LeftButton | Qt.RightButton; property bool rato: false; preventStealing: rato
                 onPressed: e => { rato = e.source === Qt.MouseEventNotSynthesized && e.button === Qt.LeftButton && !ini.agrupando; if (rato) selec.comeca(e.x, e.y) }
@@ -232,17 +269,19 @@ Item {
                 onReleased: selec.solta(); onCanceled: selec.solta()
                 onPressAndHold: if (!rato) ini.editando = true
                 onClicked: e => { if (rato && ini.marcados.length) return; if (e.button === Qt.RightButton) { ini.editando = true; return } ini.sel = ""; ini.agrupando = "" } }
-            Loader { anchors.fill: parent; active: op > 0; property real op: ini.ocupado ? 1 : 0; opacity: op; Behavior on op { NumberAnimation { duration: 180 } }
+            Loader { anchors.fill: parent; active: op > 0 && !fp.app; property real op: ini.ocupado ? 1 : 0; opacity: op; Behavior on op { NumberAnimation { duration: 180 } }
                 sourceComponent: Item { Repeater { model: (ini.cols + 1) * (ini.lins + 1); Rectangle { required property int index; width: 4; height: 4; radius: 2; color: raiz.letra; opacity: .45; x: ini.mx + (index % (ini.cols + 1)) * ini.pw - 2; y: ini.my + Math.floor(index / (ini.cols + 1)) * ini.ph - 2 } } } } }
-        Item { id: chao; parent: pg.contentItem; z: 2; width: pg.width * pgs.count; height: pg.height
+        Item { id: chao; parent: pg.contentItem; z: 2; x: pg.originX; width: pg.width * pgs.count; height: pg.height
             Rectangle { id: sombra; visible: mao.ok && !mao.grupo && !(mao.o && mao.o.livre); radius: 24; color: "#38FFFFFF"; border.width: 3; border.color: "#D0FFFFFF"
                 x: mao.aPag * ini.width + ini.mx + mao.aCol * ini.pw + (mao.aCw * ini.pw - width) / 2; y: ini.my + mao.aLin * ini.ph + (mao.aCh * ini.ph - height) / 2; width: mao.w; height: mao.h
                 Behavior on x { enabled: sombra.visible; NumberAnimation { duration: 110 } } Behavior on y { enabled: sombra.visible; NumberAnimation { duration: 110 } } }
+            // as paginas de app moram no chao, e nao na pagina: a lista nao desenha a que esta longe, e o organizador precisa da imagem dela
+            Repeater { model: pgs; Loader { id: la; required property int index; required property string app; active: !!app; x: index * pg.width; width: pg.width; height: pg.height - (ini.deitada ? 104 : 122); sourceComponent: PaginaApp { app: la.app; perto: org.aberto || Math.abs(la.x - ini.rolou) < pg.width - 4 } } }
             Repeater { id: reps; model: itens; ItemGrade {} }
             Alcas { id: alcas; z: 8 } } }
     Selecao { id: selec }
     // roda do mouse: uma pagina por vez (lista que rola dentro de um widget rola antes)
-    WheelHandler { acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; enabled: ini.levado === "" && !galeria.aberta && !pers.aberta
+    WheelHandler { acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; enabled: ini.levado === "" && !org.aberto && !galeria.aberta && !pers.aberta
         property double ate: 0
         onWheel: e => { var d = e.angleDelta.y || e.angleDelta.x; if (!d || Date.now() < ate) return; ate = Date.now() + 280; pg.currentIndex = Math.max(0, Math.min(pg.count - 1, pg.currentIndex + (d < 0 ? 1 : -1))) } }
     Mao { id: mao }
@@ -251,9 +290,10 @@ Item {
     readonly property var maoItem: mao
     readonly property var chaoItem: chao
     readonly property var listaPg: pg
+    readonly property real rolou: pg.contentX - pg.originX      // o Qt muda o ponto zero da lista quando ela e refeita: nunca usar o contentX sozinho
 
-    Row { anchors.horizontalCenter: parent.horizontalCenter; y: ini.height - (ini.deitada ? 92 : 108); spacing: 8; visible: pgs.count > 1 && !barraEd.visible
-        Repeater { model: pgs.count; Rectangle { required property int index; width: pg.currentIndex === index ? 24 : 8; height: 8; radius: 4; color: raiz.letra; opacity: pg.currentIndex === index ? 1 : .45; Behavior on width { NumberAnimation { duration: 180 } } } } }
+    Pontos { anchors.horizontalCenter: parent.horizontalCenter; y: ini.height - (ini.deitada ? 102 : 118); visible: pgs.count > 1 && !barraEd.visible && !org.aberto }
+    Organiza { id: org }
     BarraEdicao { id: barraEd }
     PastaAberta { id: pastaAb; z: 19 }
     Galeria { id: galeria; z: 20 }

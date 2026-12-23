@@ -1,0 +1,9 @@
+{
+  "name": "br.caixinha.navegador",
+  "description": "Ponte entre o Chromium e a caixinha",
+  "path": "/usr/local/bin/caixinha-navegador",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://locnbfgdolknlemcjgenkdodbgdnecjb/"
+  ]
+}

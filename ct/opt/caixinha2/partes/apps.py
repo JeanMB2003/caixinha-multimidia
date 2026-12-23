@@ -10,7 +10,8 @@ from partes.arquivos import le
 
 _FP = os.path.expanduser("~/.local/share/flatpak/exports/share")
 SOQUETE = "caixinha2-0"
-COMANDOS = {"radio": ["shortwave"], "chromium": ["/usr/bin/chromium", "--ozone-platform=wayland"],
+COMANDOS = {"radio": ["shortwave"],
+            "chromium": ["/usr/bin/chromium", "--ozone-platform=wayland"] + os.environ.get("CX_CHROMIUM", "").split(),      # CX_CHROMIUM: os testes usam outro perfil
             "ytmusic": ["youtube-music", "--ozone-platform=wayland", "--enable-features=UseOzonePlatform", "--remote-debugging-port=26539"]}      # a porta e para a velocidade (nucleo/ytm_vel.py)
 JANELAS = [(r"youtube.music", "ytmusic"), (r"shortwave", "radio"), (r"chromium", "chromium")]
 # telas da propria caixinha que podem ainda nao estar no apps.json

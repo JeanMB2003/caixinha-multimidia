@@ -10,7 +10,7 @@ Rectangle { id: m
     property int tentou: 0
     property int falta: 0
     readonly property bool conta: !!pedido && falta > 0
-    function pega() { var q = raiz.momentoCam; if (!q) return; raiz.momentoCam = null; if (pag.modo !== "vivo") pag.vivo(); pedido = q; voltas = 0; tentou = 0; passo() }
+    function pega() { var q = raiz.momentoCam; if (!q || pag.noInicio) return; raiz.momentoCam = null; if (pag.modo !== "vivo") pag.vivo(); pedido = q; voltas = 0; tentou = 0; passo() }
     Connections { target: raiz; function onMomentoCamChanged() { m.pega() } }
     Component.onCompleted: Qt.callLater(pega)
     Connections { target: m.pag; function onAbertoChanged() { if (m.pag.aberto && m.pedido && !m.tentou) m.pedido = null } }     // a pessoa escolheu outro evento

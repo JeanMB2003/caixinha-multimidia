@@ -9,7 +9,7 @@ from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 from partes.arquivos import le
 
 MINUTO = float(os.environ.get("CX_MINUTO", "60"))   # os testes usam um minuto mais curto
-PADRAO = {"ativo": True, "minutos": 5, "escurecer": True, "escuro_min": 5, "antiburn": True, "dois_toques": True, "musica_sai": True}
+PADRAO = {"ativo": True, "minutos": 5, "escurecer": True, "escuro_min": 5, "antiburn": True, "dois_toques": True, "musica_sai": True, "player": True}
 
 
 def prefs():
@@ -33,6 +33,7 @@ class Descanso(QObject):
         self.cx, self._parado = cx, parado
         self._aberto = self._escuro = self._impedido = False
         self._antiburn = True
+        self._player = self._junto = False       # junto: a pessoa ligou o descanso com musica tocando; ela nao tira do descanso
         self._ocupado = self._entrou = time.monotonic()
         self._tocava = self._tocando()
         cx.musicaMudou.connect(self._musica)
@@ -67,13 +68,17 @@ class Descanso(QObject):
     def _musica(self):
         """Musica que comeca a tocar tira do descanso."""
         toca = self._tocando()
-        if toca and not self._tocava and self._aberto and prefs()["musica_sai"] and not self._tranca():
+        if toca and not self._tocava and self._aberto and not self._junto and prefs()["musica_sai"] and not self._tranca():
             self.fecha()
         self._tocava = toca
+        if toca and self._aberto and not self._player and prefs()["player"]:
+            self._player = True
+            self.mudou.emit()
 
     @Slot()
     def abre(self):
-        self._antiburn = bool(prefs()["antiburn"])
+        p, toca = prefs(), self._tocando()
+        self._antiburn, self._junto, self._player = bool(p["antiburn"]), toca, toca and bool(p["player"])
         self._entrou = time.monotonic()
         self._poe(True, False)
 
@@ -103,7 +108,14 @@ class Descanso(QObject):
 
     @Slot()
     def escurece(self):
+        if not self._aberto:
+            self.abre()
         self._poe(True, True)
+
+    @Slot()
+    def mexeu(self):
+        """Mexeu no player: conta de novo o tempo para escurecer."""
+        self._entrou = time.monotonic()
 
     @Slot()
     def toca(self):
@@ -121,5 +133,6 @@ class Descanso(QObject):
 
     aberto = Property(bool, lambda s: s._aberto, notify=mudou)
     escuro = Property(bool, lambda s: s._escuro, notify=mudou)
+    player = Property(bool, lambda s: s._player, notify=mudou)          # a musica aparece embaixo do relogio
     antiburn = Property(bool, lambda s: s._antiburn, notify=mudou)
     impedido = Property(bool, lambda s: s._impedido, _poe_impedido, notify=impedidoMudou)   # a tela diz: camera aberta, editando...

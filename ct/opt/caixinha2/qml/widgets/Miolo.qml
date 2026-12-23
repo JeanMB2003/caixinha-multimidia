@@ -1,4 +1,5 @@
 import QtQuick
+import "Listas.js" as Listas
 import "Catalogo.js" as Cat
 // O que ha dentro de um widget. Nao sabe da grade: quem usa (tela inicial, grupo, galeria, personalizar) da o tamanho.
 // Os arquivos dos widgets enxergam este item pelo nome "w".
@@ -44,11 +45,7 @@ Item {
     // aparelho ligado, direto no papel de parede: a transparencia vale para ele tambem
     readonly property color aceso: semFundo ? ac : Qt.alpha(ac, .3 + .7 * cheiura)
     // ha uma lista que rola nesse ponto? (x, y contados em "de")
-    function temLista(o, de, x, y) {
-        if (!o || !o.visible) return false
-        if (o.contentHeight !== undefined && o.flickableDirection !== undefined && o.contentHeight > o.height + 2 && o.orientation !== ListView.Horizontal && o.contains(o.mapFromItem(de, x, y))) return true
-        for (var c of o.children) if (temLista(c, de, x, y)) return true
-        return false }
+    function temLista(o, de, x, y) { return Listas.sob(o, de, x, y) }
     function muda(k, v) { if (grava) grava(k, v) }
     readonly property alias item: dentro.item      // o desenho carregado (o grupo em volta fala com ele)
     Loader { id: dentro; anchors.centerIn: parent; width: Math.min(w.lim[2], w.width / w.encolhe); height: Math.min(w.lim[3], w.height / w.encolhe); scale: w.encolhe

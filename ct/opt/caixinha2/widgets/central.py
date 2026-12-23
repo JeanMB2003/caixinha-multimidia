@@ -8,7 +8,7 @@ from PySide6.QtCore import Property, QObject, Qt, QTimer, Signal, Slot
 
 from acoes.lista import limpa
 from partes.arquivos import le
-from widgets import alertas, arrumacao, casa, maquinas, nativos, redes
+from widgets import alertas, arrumacao, casa, maquinas, nativos, paginas, redes
 from widgets.fonte import Fonte, anota, lembra
 
 
@@ -171,11 +171,11 @@ class Widgets(QObject):
     # -- arrumacao da tela
     @Slot(str, int, int, result=str)
     def arrumacao(self, modo, cols, lins):
-        return json.dumps(arrumacao.abre(modo, set(self.cx._ids()), cols, lins))
+        return json.dumps(paginas.tela(modo, set(self.cx._ids()), cols, lins))
 
     @Slot(str, str)
-    def guarda(self, modo, itens):
-        arrumacao.guarda(modo, json.loads(itens))
+    def guarda(self, modo, d):
+        paginas.guarda(modo, json.loads(d))
 
     @Slot(result="QVariantList")
     def links(self):

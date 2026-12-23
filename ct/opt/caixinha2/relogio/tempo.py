@@ -24,6 +24,7 @@ class Tempo(QObject):
         self.cx, self.wd, self.ds = cx, wd, descanso
         self.al, self.te, self.cr, self.mu, self.som = Alarmes(), Temporizadores(), Cronometro(), Mundo(), Toque()
         self._toca, self._fila, self._vol, self._soneca, self._ate = {}, [], None, None, 0
+        self._pausei = False
         self._visto, self._min = datetime.now(), -1
         self._t = QTimer(self)
         self._t.timeout.connect(self._passa)
@@ -55,6 +56,9 @@ class Tempo(QObject):
         self.ds.acende()
         if x.get("luz"):
             self.wd.casa.liga(x["luz"], True)
+        if any(p.get("estado") == "Playing" for p in self.cx.mpris.players.values()):      # a musica espera o alarme
+            self._pausei = True
+            self.cx.musica("Pause")
         if self.cx._vol < VOLUME_MIN:
             self._vol = self.cx._vol
             self.cx.mudaVolume(VOLUME_MIN)
@@ -70,6 +74,9 @@ class Tempo(QObject):
             self.cx.mudaVolume(self._vol)
             self._vol = None
         self._toca = {}
+        if self._pausei:
+            self._pausei = False
+            QTimer.singleShot(400, lambda: self._toca or self.cx.musica("Play"))
         self.mudou.emit()
 
     @Slot(int)
