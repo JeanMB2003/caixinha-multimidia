@@ -2,8 +2,8 @@ import QtQuick
 import ".."
 import "../pecas"
 // a pesquisa por cima da tela inicial: a barra do proprio widget voa ate o topo e abre as sugestoes. Google ou YouTube
-Item { id: o; property bool aberta: false; property string qual: "g"; property string aba: "tudo"; property string tipo: "musica"; property bool res: false; property bool semPressa: false
-    property real v: aberta ? 1 : 0; property var de: null; Behavior on v { enabled: !o.semPressa; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+Item { id: o; property bool aberta: false; property string qual: "g"; property string aba: "tudo"; property string tipo: "musica"; property bool res: false;
+    property real v: aberta ? 1 : 0; property var de: null; Behavior on v { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
     anchors.fill: parent; visible: v > 0
     readonly property real larg: width - 48
     // item: de onde a barra sai. q: ja pesquisa isso
@@ -14,8 +14,8 @@ Item { id: o; property bool aberta: false; property string qual: "g"; property s
     function fecha() { if (!aberta) return; aberta = false; br.para(); br.campo.larga() }
     function busca(q) { br.texto = q; br.campo.larga(); res = true; if (qual === "g") bw.pesquisa(q, aba, rg); else { if (tipo === "musica") { pq.lembraMusica(q); mus.busca(q) } else pq.buscaVideos(q) } }
     function troca(q1) { qual = q1; res = false; pq.sugere(br.texto, qual); br.campo.foca() }
-    Connections { target: raiz; function onVersaoChanged() { if (o.aberta && !bw.mexendo) o.fecha() } function onGuardadosChanged() { if (raiz.guardados) o.fecha() } function onCentralChanged() { if (raiz.central) o.fecha() } function onGavetaChanged() { if (raiz.gaveta) o.fecha() } function onBandejaChanged() { if (raiz.bandeja) o.fecha() } }
-    Connections { target: bw; function onEstadoChanged() { if (!bw.estado && o.qual === "g" && o.res) o.res = false } function onMexendoChanged() { if (!bw.mexendo && bw.uid && bw.dono === rg) { br.para(); if (br.ativo) br.campo.larga(); o.semPressa = true; o.aberta = false; o.semPressa = false } } }      // o site ja cobriu tudo
+    Connections { target: raiz; function onVersaoChanged() { if (o.aberta) o.fecha() } function onGuardadosChanged() { if (raiz.guardados) o.fecha() } function onCentralChanged() { if (raiz.central) o.fecha() } function onGavetaChanged() { if (raiz.gaveta) o.fecha() } function onBandejaChanged() { if (raiz.bandeja) o.fecha() } }
+    Connections { target: bw; function onEstadoChanged() { if (!bw.estado && o.qual === "g" && o.res) o.res = false } }
     Rectangle { anchors.fill: parent; color: Qt.alpha(raiz.barraCor, .9); opacity: o.v }
     MouseArea { anchors.fill: parent; onClicked: o.fecha(); onWheel: {} }
     Rectangle { id: fu; readonly property var a: o.de || ({ x: 24, y: 24, w: o.larg, h: 68, r: 34 }); function lp(p, q) { return p + (q - p) * o.v }
@@ -30,4 +30,4 @@ Item { id: o; property bool aberta: false; property string qual: "g"; property s
             onMudou: v => { if (o.qual === "g") o.aba = v; else o.tipo = v; if (o.res) o.busca(br.texto) } }
         Sugestoes { visible: !o.res; y: 60; width: parent.width; height: parent.height - 60; links: o.qual === "g"; onBusca: q => o.busca(q); onAbriu: o.fecha(); onCompleta: q => { br.texto = q; pq.sugere(q, o.qual); br.campo.foca() } onGuarda: u => { lk.poe({ url: u }); raiz.avisa("Guardado no Links"); o.fecha() } }
         Videos { visible: o.res && o.qual === "y"; y: 60; width: parent.width; height: parent.height - 60; tipo: o.tipo; onAbriu: o.fecha() }
-        Resultado { id: rg; visible: o.res && o.qual === "g"; vista: visible && o.visible; y: 60; width: parent.width; height: o.height - 106 - 60 - 14; onMostra: { o.semPressa = true; o.aberta = true; o.semPressa = false } } } }
+        Resultado { id: rg; visible: o.res && o.qual === "g"; vista: visible && o.visible; y: 60; width: parent.width; height: o.height - 106 - 60 - 14 } } }

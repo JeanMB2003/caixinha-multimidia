@@ -44,7 +44,7 @@ Item {
     function abre(id, f) {
         larga()
         var o = deOnde(id)
-        origens[id] = o; pend = f; jan = f ? raiz.janelaDe(id) : null
+        origens[id] = o; pend = f; jan = f ? raiz.janelaDe(id) : null; if (jan) jan.prepara(raiz.width, raiz.areaH)
         t = 0; prepara(id, o); cobre = 1; fase = "cresce"; corre(0, E.DUR[c.de][efeito], 1); limite.restart() }
     function depois(f) { pend = f; if (fase === "espera") solta() }
     function solta() { if (!pend) return; var f = pend; pend = null; socorro.restart(); f() }
@@ -66,7 +66,7 @@ Item {
     Timer { id: socorro; interval: 6000; onTriggered: if (ab.fase === "espera") ab.mostrou(ab.ident) }     // ja foi para a tela e nao desenhou: mostra como estiver
 
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; preventStealing: true; onWheel: e => e.accepted = true }
-    ImagemApp { visible: !!ab.jan; janela: ab.jan; viva: ab.fase === "cobre" || acorda; acorda: ab.indo && !!ab.jan && ab.jan.interno; x: ab.fj ? ab.fj.x : 0; y: ab.fj ? ab.fj.y : 0; width: ab.fj ? ab.fj.w : 1; height: ab.fj ? ab.fj.h : 1
+    ImagemApp { visible: !!ab.jan; janela: ab.jan; viva: true; acorda: ab.indo && !!ab.jan && ab.jan.interno; x: ab.fj ? ab.fj.x : 0; y: ab.fj ? ab.fj.y : 0; width: ab.fj ? ab.fj.w : 1; height: ab.fj ? ab.fj.h : 1
         raio: ab.fj ? Math.min(ab.fj.w / 2, 18 + 70 * (1 - ab.fj.w / ab.width)) : 18; opacity: ab.cobre * Math.min(1, ab.fj ? Math.max(0, ab.fj.w - ab.c.r.w * 1.05) / 90 : 0) }
     Rectangle { x: ab.q.f.x; y: ab.q.f.y; width: ab.q.f.w; height: ab.q.f.h; radius: ab.q.q; opacity: ab.q.op * ab.cobre; visible: opacity > 0 && !ab.jan
         color: Qt.rgba(raiz.painel.r + (ab.cor.r - raiz.painel.r) * ab.q.cm, raiz.painel.g + (ab.cor.g - raiz.painel.g) * ab.q.cm, raiz.painel.b + (ab.cor.b - raiz.painel.b) * ab.q.cm, 1) }

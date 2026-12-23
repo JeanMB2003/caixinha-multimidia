@@ -7,6 +7,7 @@
 
 #define LV_COLOR_DEPTH 16
 #define LV_COLOR_16_SWAP 0            /* a troca de bytes e feita no envio ao TFT */
+#define LV_ATTRIBUTE_FAST_MEM __attribute__((section(".iram1.lvgl")))   /* o miolo do desenho roda da memoria rapida, nao da flash */
 
 /* memoria do LVGL no heap geral (malloc), nao num bloco fixo de 56 KB: o bloco fixo enchia com as telas da
    Casa + teclado + listas e o LVGL travava (a placa reiniciava). No heap ele cresce conforme precisa. */

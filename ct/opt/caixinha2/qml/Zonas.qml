@@ -1,69 +1,71 @@
 import QtQuick
-// previa de onde o app vai abrir: nasce no dedo e corre ate a area. E os botoes de desistir / desafixar
+// previa de onde o app vai abrir. Nasce no dedo e corre ate o lugar de verdade: com a tela dividida (ou um par guardado) as placas
+// seguem a divisoria onde ela esta, nao o meio. A outra placa mostra quem fica do outro lado
 Item {
     id: zn
     readonly property string zona: arrasto.ativo ? arrasto.zona : ""
-    readonly property bool area: zona === "cima" || zona === "baixo" || zona === "cheia"
-    property real rx; property real ry; property real rw; property real rh
-    property real op: 0
-    property string nome
+    readonly property bool metade: zona === "cima" || zona === "baixo"
+    readonly property bool area: metade || zona === "cheia"
+    readonly property int uid: arrasto.ident ? raiz.uidDe(arrasto.ident) : 0
+    readonly property int outro: metade ? raiz.outroDe(uid, zona) : 0
+    property real op: 0              // placas a vista
+    property real op2: 0             // a do outro app
+    property string nome; property string sub; property string ic
+    property string quemFica; property bool vaga: false
+    property string lado: "baixo"    // de que lado a placa do outro app esta
     anchors.fill: parent
-    visible: op > 0 || zona !== "" || bc.opacity > 0
+    visible: op > 0 || zona !== ""
+
+    component Lugar: QtObject { property real x; property real y; property real w; property real h
+        function poe(r) { x = r.x; y = r.y; w = r.w; h = r.h }
+        function anda(r, k) { x += (r.x - x) * k; y += (r.y - y) * k; w += (r.w - w) * k; h += (r.h - h) * k } }
+    Lugar { id: p1 } Lugar { id: p2 }
+
+    function folga(r) { var m = 10; return { x: r.x + (r.x < 2 ? m : 0), y: r.y + (r.y < 2 ? m : 0), w: r.w - (r.x < 2 ? m : 0) - (r.x + r.w > raiz.width - 2 ? m : 0), h: r.h - (r.y < 2 ? m : 0) - (r.y + r.h > raiz.areaH - 2 ? m : 0) } }
+    function parte(l) { return folga(raiz.metade(l, raiz.corteDe(uid))) }
+    function some(l) { var r = parte(l), pe = !raiz.paisagem; return pe ? { x: r.x, y: l === "cima" ? r.y : r.y + r.h - 2, w: r.w, h: 2 } : { x: l === "cima" ? r.x : r.x + r.w - 2, y: r.y, w: 2, h: r.h } }      // encostada na borda, fina
+    function previa() { return { x: p1.x, y: p1.y, w: Math.max(80, p1.w), h: Math.max(80, p1.h), q: 22 } }
+    function alvo() {
+        if (metade) return parte(zona)
+        if (zona === "cheia") return folga({ x: 0, y: 0, w: raiz.width, h: raiz.areaH })
+        if (destinos.eh(zona)) { var c = destinos.centro(zona); return { x: c.x - 20, y: c.y, w: 40, h: 2 } }
+        return { x: arrasto.fx - 20, y: arrasto.fy, w: 40, h: 2 } }
+    function alvo2() { return metade ? parte(lado) : some(lado) }
 
     onZonaChanged: {
-        var n = { cima: raiz.nomeMetade("cima"), cheia: "Tela cheia", baixo: raiz.nomeMetade("baixo") }[zona]
-        if (!n) return
-        if (op <= 0) { rx = arrasto.fx - 40; ry = arrasto.fy - 40; rw = 80; rh = 80 }
-        nome = n
-    }
-    function alvo() {
-        var w = raiz.width, h = raiz.areaH
-        if (raiz.paisagem && zona === "cima") return [10, 10, w / 2 - 15, h - 20]
-        if (raiz.paisagem && zona === "baixo") return [w / 2 + 5, 10, w / 2 - 15, h - 20]
-        if (zona === "cima") return [10, 10, w - 20, h / 2 - 15]
-        if (zona === "baixo") return [10, h / 2 + 5, w - 20, h / 2 - 15]
-        if (zona === "cheia") return [10, 10, w - 20, h - 20]
-        if (zona === "cancela") return [bc.x + bc.width / 2 - 20, bc.y + 20, 40, 1]
-        if (zona === "tira") return [bt.x + bt.width / 2 - 20, bt.y + 20, 40, 1]
-        if (zona === "barra") return [arrasto.fx - 20, arrasto.fy, 40, 1]
-        return [rx, ry, rw, rh]
+        var z = zona, meia = z === "cima" || z === "baixo"      // aqui as contas de cima (metade, outro) ainda sao as da zona anterior
+        if (!meia && z !== "cheia") return
+        if (op <= 0) { p1.poe({ x: arrasto.fx - 40, y: arrasto.fy - 40, w: 80, h: 80 }); op2 = 0 }
+        if (meia) { var l = z === "cima" ? "baixo" : "cima", fica = raiz.outroDe(uid, z); if (l !== lado || op2 <= 0) { lado = l; if (op2 <= .05) p2.poe(some(l)) }
+            var sai = raiz.dividida ? (zona === "cima" ? raiz.a : raiz.b) : 0
+            nome = raiz.nomeMetade(zona); ic = raiz.paisagem ? (zona === "cima" ? "align_horizontal_left" : "align_horizontal_right") : zona === "cima" ? "vertical_align_top" : "vertical_align_bottom"
+            sub = sai && sai !== uid ? (fica === sai ? "troca de lado com " : "no lugar de ") + raiz.nomeDe(sai) : ""
+            vaga = !fica; quemFica = fica ? raiz.identDe(fica) : "" }
+        else { nome = "Tela cheia"; ic = "fullscreen"; sub = raiz.dividida ? "os outros saem da tela" : "" }
     }
     FrameAnimation {
         running: zn.visible
         onTriggered: {
-            var dt = Math.min(.05, frameTime), k = 1 - Math.pow(.0005, dt), a = zn.alvo()   // rapido e macio (~90% em 0,3 s)
-            zn.rx += (a[0] - zn.rx) * k; zn.ry += (a[1] - zn.ry) * k; zn.rw += (a[2] - zn.rw) * k; zn.rh += (a[3] - zn.rh) * k
-            zn.op = Math.max(0, Math.min(1, zn.op + dt * (zn.area ? 6 : -6)))
+            var dt = Math.min(.05, frameTime), k = 1 - Math.pow(.0004, dt)   // rapido e macio (~90% em 0,3 s)
+            if (arrasto.ativo) { p1.anda(zn.alvo(), k); p2.anda(zn.alvo2(), k) }      // soltou: as placas so se apagam, no lugar, enquanto o app cresce por cima
+            zn.op = Math.max(0, Math.min(1, zn.op + dt * (zn.area ? 6 : -6))); zn.op2 = Math.max(0, Math.min(1, zn.op2 + dt * (zn.metade ? 5 : -7)))
         }
     }
-    Rectangle {
-        x: zn.rx; y: zn.ry; width: Math.max(1, zn.rw); height: Math.max(1, zn.rh); radius: Math.min(22, height / 2); opacity: zn.op
-        color: Qt.rgba(1, 1, 1, .16); border.width: 2; border.color: Qt.rgba(1, 1, 1, .6)
-        Rectangle {
-            anchors.horizontalCenter: parent.horizontalCenter; y: 22; width: rt.implicitWidth + 36; height: 38; radius: 19
-            visible: parent.width > width; color: Qt.alpha(raiz.painel, .94)
-            Txt { id: rt; anchors.centerIn: parent; text: zn.nome; tam: 15; font.weight: Font.Medium }
-        }
-    }
-
-    component Botao: Rectangle {
-        id: q
-        property string ic
-        property string t
-        property bool ver: false
-        property bool aceso: false
-        width: qr.width + 44; height: 46; radius: 23; y: raiz.height - (raiz.paisagem ? 132 : 152)
-        color: aceso ? "#d6453d" : Qt.alpha(raiz.painel, .94); border.width: 1; border.color: Qt.rgba(1, 1, 1, aceso ? 0 : .18)
-        scale: aceso ? 1.1 : 1; opacity: ver ? 1 : 0
-        Behavior on color { ColorAnimation { duration: 150 } }
-        Behavior on scale { NumberAnimation { duration: 150 } }
-        Behavior on opacity { NumberAnimation { duration: 160 } }
-        Row {
-            id: qr; anchors.centerIn: parent; spacing: 8
-            Icone { text: q.ic; tam: 20; height: 24 }
-            Txt { text: q.t; tam: 15; font.weight: Font.Medium; height: 24; verticalAlignment: Text.AlignVCenter }
-        }
-    }
-    Botao { id: bc; ver: zn.zona !== ""; ic: "close"; t: arrasto.podeTirar || raiz.gaveta ? "Cancelar" : "Soltar aqui para cancelar"; x: (raiz.gaveta ? (gavetaItem.x + gavetaItem.width + raiz.width) / 2 : arrasto.podeTirar ? raiz.width / 4 : raiz.width / 2) - width / 2; aceso: zn.zona === "cancela" }   // com a gaveta aberta fica ao lado dela
-    Botao { id: bt; ic: "push_pin"; t: "Desafixar da barra"; ver: zn.zona !== "" && arrasto.podeTirar; x: raiz.width * .736 - width / 2; aceso: zn.zona === "tira" }
+    Rectangle { anchors.fill: parent; color: "black"; opacity: .42 * zn.op }      // o que esta atras recua
+    component Placa: Rectangle { property var l; x: l.x; y: l.y; width: Math.max(1, l.w); height: Math.max(1, l.h); radius: Math.min(22, height / 2, width / 2) }
+    // quem fica do outro lado
+    Placa { l: p2; opacity: zn.op2; color: Qt.alpha(raiz.painel, .72); border.width: 1; border.color: Qt.rgba(1, 1, 1, .28); clip: true
+        Column { anchors.centerIn: parent; spacing: 10; visible: parent.height > 150 && parent.width > 170; opacity: Math.max(0, zn.op2 * 2 - 1)
+            Bolinha { visible: !zn.vaga; ident: zn.quemFica; tam: 64; anchors.horizontalCenter: parent.horizontalCenter }
+            Rectangle { visible: zn.vaga; width: 64; height: 64; radius: 32; color: "transparent"; border.width: 2; border.color: Qt.rgba(1, 1, 1, .5); anchors.horizontalCenter: parent.horizontalCenter; Icone { anchors.centerIn: parent; text: "add"; tam: 30 } }
+            Txt { anchors.horizontalCenter: parent.horizontalCenter; tam: 15; opacity: .85; text: zn.vaga ? "Escolha o outro app depois" : raiz.nomeApp(zn.quemFica) + " fica aqui" } } }
+    // o lugar do app que esta no dedo
+    Placa { l: p1; opacity: zn.op; color: Qt.alpha(raiz.realce, .26); border.width: 2; border.color: raiz.realce
+        Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: Math.min(22, parent.height / 2 - height / 2); width: rt.width + 40; height: zn.sub ? 58 : 42; radius: height / 2; visible: parent.width > width && parent.height > height + 12; color: raiz.realce
+            Row { id: rt; anchors.centerIn: parent; spacing: 9
+                Icone { text: zn.ic; tam: 21; color: raiz.sobreRealce; anchors.verticalCenter: parent.verticalCenter }
+                Column { anchors.verticalCenter: parent.verticalCenter; Txt { text: zn.nome; tam: 15; font.weight: Font.DemiBold; color: raiz.sobreRealce } Txt { visible: !!text; text: zn.sub; tam: 12.5; opacity: .8; color: raiz.sobreRealce } } } } }
+    // a divisoria, no ponto exato em que ela vai ficar
+    Rectangle { id: dv; readonly property bool pe: !raiz.paisagem; property real c: raiz.corteDe(zn.uid); Behavior on c { enabled: zn.op2 > .1; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        opacity: zn.op2; width: pe ? 92 : 6; height: pe ? 6 : 92; radius: 3; color: "white"; x: pe ? (raiz.width - width) / 2 : c - 3; y: pe ? c - 3 : (raiz.areaH - height) / 2 }
 }

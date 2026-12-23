@@ -11,10 +11,10 @@ PADRAO = {
     "dnd_limitar": True, "dnd_limite": 30, "dnd_cam_urgente": True, "dnd_relogio": True,
     "vol_max": 100, "escala": 1.0,
     "notif_pessoa": True, "notif_carro": True, "notif_moto": True, "notif_outros": False, "notif_ha": True, "notif_pip": True,
-    "notif_segundos": 12, "notif_tam": "m", "notif_lugar": "bd", "notif_repete": True, "notif_apps": {}, "notif_descanso": "urgentes", "notif_privado": True, "notif_luz": {},
+    "notif_segundos": 12, "notif_tam": "m", "notif_lugar": "bd", "notif_repete": True, "notif_apps": {}, "notif_descanso": "urgentes", "notif_descanso_tam": "", "notif_privado": True, "notif_luz": {},
     "pin": "", "pin_descanso": False, "pin_conexoes": False, "pin_apps": [],
     "teclado_virtual": True, "teclado_com_fisico": False, "teclado_tam": 1.25,
-    "navegador": "", "min_par": "juntos", "mini_barra": True, "tela_lado": "pe", "tela_escala": {"pe": 100, "deitada": 80}, "rede_grafico": True, "seg_app": "cartoes", "pip_tam": "m", "pip_lugar": [], "casa_fixos": None, "deck": None, "flut_fixo": True, "roda": 1.0,
+    "navegador": "", "min_par": "juntos", "mini_barra": True, "tela_lado": "pe", "tela_escala": {"pe": 100, "deitada": 80}, "rede_grafico": True, "seg_app": "cartoes", "pip_tam": "m", "pip_larg": 0, "pip_lugar": [], "casa_fixos": None, "deck": None, "flut_fixo": True, "roda": 1.0,
     "ef_ini": "cresce", "ef_bar": "vira", "ef_gav": "vira", "ef_fundo": "app",   # como os apps abrem (qml/abrir)
     "central": {"largos": ["wifi", "bt", "som", "casa"], "redondos": ["dnd", "noite", "descanso", "kronos"], "camera": False},
 }

@@ -7,7 +7,7 @@ function liga() {
   if (porta) return;
   try {
     porta = chrome.runtime.connectNative('br.caixinha.navegador');
-    porta.onMessage.addListener((m) => { const f = faz[m.f]; if (f) Promise.resolve(f(m)).catch(() => fala({ t: 'falha', f: m.f, id: m.id })); });
+    porta.onMessage.addListener((m) => { const f = faz[m.f]; if (f) Promise.resolve(f(m)).catch(() => fala({ t: 'falha', f: m.f, id: m.id, u: m.u })); });
     porta.onDisconnect.addListener(() => { void chrome.runtime.lastError; porta = null; });
     conta(); ondeBusca();
   } catch { porta = null; }
@@ -66,6 +66,12 @@ const faz = {
       if (ehBusca(u)) return ondeBusca();
     }
     await chrome.tabs.update(g.aba, { url: m.u });
+  },
+  // link pedido pela caixinha: aba nova na janela de sempre (nunca na da busca, que não tem abas)
+  abre: async (m) => {
+    const l = await chrome.windows.getAll({ windowTypes: ['normal'] }), w = l.find((x) => x.focused) || l[l.length - 1];
+    if (!w) return chrome.windows.create({ url: m.u });
+    await chrome.tabs.create({ windowId: w.id, url: m.u, active: true }); await chrome.windows.update(w.id, { focused: true });
   },
   volta: async () => { const g = await guardada(); if (g) await chrome.tabs.goBack(g.aba); },
 };

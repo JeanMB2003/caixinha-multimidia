@@ -48,3 +48,12 @@ As fontes embutidas do LVGL só têm ASCII. Por isso `src/fontes/` é gerado a p
   Os dados vêm de `telinha_agora.py`, em `telinha/agora`.
 - `pio run -e telinha-teste`: versão com print da tela e toque simulado por MQTT, só para testes.
 - Medido: 95 KB livres, mínimo de 83 KB depois de 10 trocas de tema seguidas.
+
+## Visual de 22/12/2026 (igual ao app e à caixinha novos)
+
+- Cartões de vidro com cantos mais redondos, barra de baixo como a da caixinha, marca que desliza entre Início e Casa,
+  volume que enche a barra, títulos maiores.
+- Passagens: páginas e grupos deslizam, a capa e o título trocam com movimento, a luz da tela baixa devagar antes do descanso.
+- O toque que acorda a tela do descanso só acorda: não aperta o que está embaixo.
+- O miolo do desenho roda da memória rápida (`LV_ATTRIBUTE_FAST_MEM`): de 94 para 79 ms por quadro grande. Passagens de tela
+  cheia duram 320 ms, para terem quadros suficientes.

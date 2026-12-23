@@ -8,11 +8,18 @@ Item { id: a
     property string pag: ""
     property bool aberto: false       // o PIN ja foi digitado nesta vez
     signal fechou(); signal paraCentral(); signal muda()     // muda: solto <-> tela cheia
-    readonly property bool pronta: !pag || !naLista
+    readonly property bool pronta: !pag || (!naLista && (tranca || naVista === pag))
+    property string naVista         // a pagina que aparece agora; pag e a que foi pedida
+    property int vez: 0
     property bool naLista: true       // a lista so sai quando a pagina esta montada: sem buraco no meio
-    onPagChanged: if (!pag) naLista = true
+    property string vinha           // a pagina que estava a vista: diz de que lado a nova entra
+    function funda(p) { var n = 0; while (p && n < 5) { n++; p = I.de(p) ? I.de(p)[4] : "" } return n }
+    Entra { id: et; alvo: rolo }
+    onPagChanged: { var x = vagas.itemAt(vez), y = vagas.itemAt(1 - vez)
+        if (!pag) { if (vinha) et.vai(-1); vinha = ""; naVista = ""; naLista = true; x.quem = ""; y.quem = "" } else if (x.quem === pag) y.quem = ""; else y.quem = pag }
+    function montou(i) { if (vagas.itemAt(i).quem !== pag) return; var l = funda(vinha) > funda(pag) ? -1 : 1, o = vagas.itemAt(1 - i); vinha = pag; naVista = pag; vez = i; naLista = false; rolo.contentY = 0; et.vai(l); Qt.callLater(() => { if (o.quem !== pag) o.quem = "" }) }
     onTrancaChanged: if (tranca) naLista = false
-    readonly property var info: pag && !naLista ? I.de(pag) : null      // o cabecalho troca junto com o conteudo, nunca antes
+    readonly property var info: tranca ? I.de(pag) : pag && !naLista ? I.de(naVista) : null      // o cabecalho troca junto com o conteudo, nunca antes
     function vai(p) { if (!I.de(p)) p = ""; pag = p }
     onNaListaChanged: { rolo.contentY = 0; if (!naLista) busca.texto = "" }
     function volta() { if (!pag) { if (solto) paraCentral(); else fechou() } else vai(I.de(pag)[4]) }
@@ -50,7 +57,10 @@ Item { id: a
         Row { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 8; Redondo { icone: a.solto ? "open_in_full" : "picture_in_picture_alt"; tam: 46; onTocou: a.muda() } Redondo { icone: "close"; tam: 46; onTocou: a.fechou() } } }
     Campo { id: busca; visible: a.naLista; x: cab.x; y: cab.y + 60; width: cab.width; icone: "search"; dica: "Buscar nos ajustes" }
     Rola { id: rolo; x: cab.x; y: cab.y + (a.naLista ? 122 : 62); width: cab.width; height: a.height - y - (a.solto ? 12 : 30); visible: !a.tranca
-        Loader { id: pg; width: parent.width; active: !!a.pag && !a.tranca; visible: active && status === Loader.Ready; asynchronous: true; onLoaded: { a.naLista = false; rolo.contentY = 0 } source: a.pag ? "Pg_" + a.pag + ".qml" : "" }
+        // duas vagas: a pagina que esta a vista so sai quando a nova terminou de ser montada na outra
+        Repeater { id: vagas; model: 2
+            Loader { id: pg; required property int index; property string quem; width: parent.width; active: !!quem && !a.tranca; asynchronous: true; source: quem ? "Pg_" + quem + ".qml" : ""
+                visible: a.vez === index && !a.naLista && status === Loader.Ready; onLoaded: a.montou(index) } }
         Repeater { model: busca.texto ? [0] : 7
             Caixa { id: g; required property int index; visible: a.naLista && rl.count > 0
                 Repeater { id: rl; model: { if (busca.texto) { var q = raiz.simples(busca.texto); return I.P.filter(x => x && x[5] && raiz.simples(x[3] + " " + x[5]).indexOf(q) >= 0) } var k = 0, l = []; for (var x of I.P) { if (!x) k++; else if (k === g.index && !x[4]) l.push(x) } return l }

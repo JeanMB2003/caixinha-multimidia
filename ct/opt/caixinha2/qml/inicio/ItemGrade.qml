@@ -29,14 +29,18 @@ Item {
     readonly property real casaY: ini.my + (pv ? pv.lin : lin) * ini.ph + (ini.casasH(lh) * ini.ph - lh) / 2 + (livre ? dy : 0)
     property bool anima: false
     Timer { running: true; interval: 60; onTriggered: it.anima = true }
-    x: levado ? mao.x0 : medindo ? alcas.rx : vaiJunto ? casaX + mao.x0 - mao.x00 : casaX
-    y: levado ? mao.y0 : medindo ? alcas.ry : vaiJunto ? casaY + mao.y0 - mao.y00 : casaY
+    // removido: encolhe ali mesmo, ou e engolido pela lixeira onde foi solto
+    property bool saindo: false; property real ix; property real iy; property real s0: 1; property real o0: 1; property real apaga: 1
+    function sai(px, py) { if (saindo) return; s0 = scale; o0 = opacity; ix = x; iy = y; saindo = true; if (px !== undefined) { ax.to = px + ini.rolou - width / 2; ay.to = py - height / 2 } else { ax.to = ix; ay.to = iy } engole.start() }
+    ParallelAnimation { id: engole; NumberAnimation { id: ax; target: it; property: "ix"; duration: 230; easing.type: Easing.OutCubic } NumberAnimation { id: ay; target: it; property: "iy"; duration: 230; easing.type: Easing.OutCubic } NumberAnimation { target: it; property: "apaga"; to: 0; duration: 230; easing.type: Easing.InCubic } onFinished: ini.remove1(it.uid) }
+    x: saindo ? ix : levado ? mao.x0 : medindo ? alcas.rx : vaiJunto ? casaX + mao.x0 - mao.x00 : casaX
+    y: saindo ? iy : levado ? mao.y0 : medindo ? alcas.ry : vaiJunto ? casaY + mao.y0 - mao.y00 : casaY
     width: medindo ? alcas.rw : lw; height: medindo ? alcas.rh : lh
-    Behavior on x { enabled: it.anima && !it.levado && !it.vaiJunto && !it.medindo; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-    Behavior on y { enabled: it.anima && !it.levado && !it.vaiJunto && !it.medindo; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-    z: levado ? 9 : vaiJunto ? 8 : ini.sel === uid ? 5 : livre ? 2 : 1
-    scale: levado ? (mao.fora ? .5 : 1.04) : 1; rotation: levado && mao.andou && !solto ? -1.5 : 0; opacity: levado && mao.fora ? .6 : 1
-    Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } } Behavior on rotation { NumberAnimation { duration: 150 } }
+    Behavior on x { enabled: it.anima && !it.saindo && !it.levado && !it.vaiJunto && !it.medindo; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+    Behavior on y { enabled: it.anima && !it.saindo && !it.levado && !it.vaiJunto && !it.medindo; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+    z: levado || saindo ? 9 : vaiJunto ? 8 : ini.sel === uid ? 5 : livre ? 2 : 1
+    scale: saindo ? s0 * apaga : levado ? (mao.fora ? .5 : 1.04) : mao.lixeira === uid ? 1.18 : 1; rotation: levado && mao.andou && !solto ? -1.5 : 0; opacity: saindo ? o0 * Math.min(1, apaga * 2) : levado && mao.fora ? .8 : 1
+    Behavior on scale { enabled: !it.saindo; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } } Behavior on rotation { NumberAnimation { duration: 150 } }
     readonly property bool perto: ini.organizando || Math.abs(x + width / 2 - ini.rolou - ini.width / 2) < ini.width / 2 + width / 2 - 4
 
     // so acorda (video, leituras) quando a pagina parou: ligar tudo no meio do movimento engasgava

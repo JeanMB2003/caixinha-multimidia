@@ -32,6 +32,7 @@ class Descanso(QObject):
         super().__init__(cx)
         self.cx, self._parado = cx, parado
         self._aberto = self._escuro = self._impedido = False
+        self._visita = False       # acendeu so para mostrar um aviso: depois dele volta a apagar
         self._antiburn = True
         self._player = self._junto = False       # junto: a pessoa ligou o descanso com musica tocando; ela nao tira do descanso
         self._ocupado = self._entrou = time.monotonic()
@@ -50,6 +51,7 @@ class Descanso(QObject):
     def _poe(self, aberto, escuro):
         if (aberto, escuro) != (self._aberto, self._escuro):
             self._aberto, self._escuro = aberto, escuro
+            self._visita = False
             self.mudou.emit()
 
     def _vigia(self):
@@ -82,6 +84,20 @@ class Descanso(QObject):
         self._entrou = time.monotonic()
         self._poe(True, False)
 
+    @Slot()
+    def desperta(self):
+        """Chegou aviso com a tela apagada: primeiro acende, e so entao o aviso aparece."""
+        if self._aberto and self._escuro:
+            self._entrou = time.monotonic()
+            self._poe(True, False)
+            self._visita = True
+
+    @Slot()
+    def avisoSaiu(self):
+        """O aviso foi embora e ninguem tocou na tela: apaga de novo, se foi ele que acendeu."""
+        if self._visita and self._aberto and not self._escuro and not self._conversando():
+            self._poe(True, True)
+
     def _tranca(self):
         p = self.cx.prefs.p
         return self._aberto and bool(p["pin"]) and bool(p["pin_descanso"])
@@ -92,6 +108,7 @@ class Descanso(QObject):
         if self._aberto:
             self._entrou = time.monotonic()
             self._poe(True, False)
+            self._visita = False
 
     @Slot()
     def fecha(self):
@@ -115,6 +132,7 @@ class Descanso(QObject):
     @Slot()
     def mexeu(self):
         """Mexeu no player: conta de novo o tempo para escurecer."""
+        self._visita = False
         self._entrou = time.monotonic()
 
     @Slot()

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Caixinha",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Liga o navegador à caixinha: downloads na barra e a busca do Links.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqZdrovEkLvauYYCcq4XHQY4b8n5Mu1K+TljCf7DbNj81UwdFGpkI2lxx8sx1qHAG8pXNrw/xPy0gmGteV/CKQ//dMOPIWIfC8tveuKVbh7jXfvzW7QmaJipYSTpOKhUu/TOXY0DLkU03eGzXM5RI+iYetrnAyJOEMS9rYAFF9fsP4GOUaSqhFDLDgPJ6jMRbJSgKJWgBUVQ1sshWnejF55O/77tv9cqnNdONp/2Po50Tl5OQ3CQ1jMMfH5D4/ns6todTrTFAeRE1n1ggSGLwpu9t14zhTVzrw0c9eEc22D3Hisk5u1awzy9TVCGxTdKVb2SUjmiOry2Pl9sZFK7nmwIDAQAB",
   "minimum_chrome_version": "116",

@@ -32,5 +32,5 @@ Item {
             if (c === "fps") { medidor.so = a === "mexendo"; cx.responde(medidor.conta()); return }
             if (c === "abre") { var p = a.split(" "); raiz.abre(p[0], p[1] || "cheia", 0, 0) } else if (c === "gaveta") raiz.gaveta = !raiz.gaveta; else if (c === "central") raiz.central = !raiz.central
             else if (c === "barra") raiz.docaSubiu = !raiz.docaSubiu; else if (c === "inicio") raiz.vaiInicio(); else if (c === "teclado") raiz.teclado = !raiz.teclado; else if (c === "corte") raiz.corte = +a; 
-            else if (c === "menu") menu.visible = true; else if (c === "fecha") { var k = raiz.acha(a); if (k >= 0) raiz.fecha(lista.get(k).uid) } else if (c === "digita") for (var z of a) raiz.tecla(z) } }
+            else if (c === "menu") menu.aberto = true; else if (c === "fecha") { var k = raiz.acha(a); if (k >= 0) raiz.fecha(lista.get(k).uid) } else if (c === "digita") for (var z of a) raiz.tecla(z) } }
 }

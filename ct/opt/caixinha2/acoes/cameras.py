@@ -48,6 +48,6 @@ def mapa(cx, gr, prefs):
     def tamanho(v):
         if limpa(v) not in TAM:
             return "opcoes: pequena, media, grande"
-        prefs.poe(pip_tam=TAM[limpa(v)])
+        prefs.poe(pip_larg={"p": 340, "m": 440, "g": 580}[TAM[limpa(v)]])
     return {"camera": camera, "pip": pip, "camera_mexe": mexe, "camera_hora": hora, "camera_evento": evento, "pip_tamanho": tamanho,
             "camera_foto": lambda v: gr.pede.emit("foto", qual(v)), "camera_grava": lambda v: gr.pede.emit("grava", qual(v))}

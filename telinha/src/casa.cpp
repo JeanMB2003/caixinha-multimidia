@@ -517,7 +517,8 @@ static lv_obj_t *pilula(lv_obj_t *pai, const char *txt, lv_color_t fundo, lv_opa
 
 static lv_obj_t *botaoVoltar(lv_obj_t *pai, lv_event_cb_t cb) {
   lv_obj_t *b = pilula(pai, IC_VOLTAR, T.c, LV_OPA_COVER, BRANCO, cb);
-  lv_obj_set_size(b, 46, 32);
+  lv_obj_set_size(b, 32, 32);
+  lv_obj_set_style_pad_hor(b, 0, 0);
   lv_obj_set_style_radius(b, 16, 0);
   lv_obj_set_ext_click_area(b, 8);  // o toque resistivo e impreciso
   lv_obj_set_style_text_font(lv_obj_get_child(b, 0), &icones_tela, 0);
@@ -527,7 +528,7 @@ static lv_obj_t *botaoVoltar(lv_obj_t *pai, lv_event_cb_t cb) {
 static lv_obj_t *cabecalho(lv_obj_t *t, lv_event_cb_t voltar) {
   lv_obj_t *h = lv_obj_create(t);
   lv_obj_remove_style_all(h);
-  lv_obj_set_size(h, 320, 38);
+  lv_obj_set_size(h, 320, 40);
   lv_obj_set_style_pad_hor(h, 8, 0);
   lv_obj_set_flex_flow(h, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(h, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -541,6 +542,7 @@ static void mostra(lv_obj_t *t) {
   for (lv_obj_t *x : {telaGrade, telaBusca, telaLuz})
     if (x != t) lv_obj_add_flag(x, LV_OBJ_FLAG_HIDDEN);
   if (t) {
+    if (lv_obj_has_flag(t, LV_OBJ_FLAG_HIDDEN)) uiEntra(t == telaGrade ? grade : t, 0, 46, 320);
     lv_obj_clear_flag(t, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(t);
     if (t == telaGrade) uiBarraNaFrente();  // na Casa a barra de baixo continua
@@ -595,6 +597,7 @@ static void eventoTile(lv_event_t *e) {
     removerIdx = i;
     lv_label_set_text(lblConfirma, nome.c_str());
     (luz ? lv_obj_clear_flag : lv_obj_add_flag)(btMenuCor, LV_OBJ_FLAG_HIDDEN);
+    if (lv_obj_has_flag(fundoConfirma, LV_OBJ_FLAG_HIDDEN)) uiEntra(lv_obj_get_child(fundoConfirma, 0), 0, 60, 240);
     lv_obj_clear_flag(fundoConfirma, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(fundoConfirma);
   }
@@ -648,20 +651,21 @@ static void desenhaGrade() {
 static void criaGrade(lv_obj_t *pai) {
   telaGrade = tela(pai);
   lv_obj_t *h = cabecalho(telaGrade, [](lv_event_t *) { mostra(nullptr); });
-  rotulo(h, &fonte_14, BRANCO, "Casa");
+  rotulo(h, &fonte_18, BRANCO, "Casa");
   lblErro = rotulo(h, &fonte_11, lv_color_hex(0xFFB4A8), "");
   lv_obj_set_flex_grow(lblErro, 1);
   lv_label_set_long_mode(lblErro, LV_LABEL_LONG_DOT);
   lblPagina = rotulo(h, &fonte_11, T.t, "");
   lv_obj_t *cam = pilula(h, IC_CAMERA, T.c, LV_OPA_COVER, BRANCO, [](lv_event_t *) { uiCamera(); });
-  lv_obj_set_size(cam, 46, 32);
+  lv_obj_set_size(cam, 32, 32);
+  lv_obj_set_style_pad_hor(cam, 0, 0);
   lv_obj_set_style_radius(cam, 16, 0);
   lv_obj_set_style_text_font(lv_obj_get_child(cam, 0), &icones_tela, 0);
 
   grade = lv_obj_create(telaGrade);
   lv_obj_remove_style_all(grade);
-  lv_obj_set_pos(grade, 8, 38);
-  lv_obj_set_size(grade, 304, 150);
+  lv_obj_set_pos(grade, 8, 40);
+  lv_obj_set_size(grade, 304, 149);
   lv_obj_clear_flag(grade, LV_OBJ_FLAG_SCROLLABLE);
   static lv_coord_t col[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
   static lv_coord_t lin[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
@@ -673,20 +677,23 @@ static void criaGrade(lv_obj_t *pai) {
       [](lv_event_t *) {
         lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_get_act());
         int paginas = max(1, min(MAX_BOTOES / POR_PAGINA, ((int)ids.size() + POR_PAGINA) / POR_PAGINA));
+        int era = pagina;
         if (d == LV_DIR_LEFT && pagina < paginas - 1) pagina++;
         else if (d == LV_DIR_RIGHT && pagina > 0) pagina--;
         else return;
         desenhaGrade();
+        uiEntra(grade, pagina > era ? 150 : -150, 0, 340);
       },
       LV_EVENT_GESTURE, nullptr);
   for (int s = 0; s < POR_PAGINA; s++) {
     lv_obj_t *t = lv_obj_create(grade);
     lv_obj_remove_style_all(t);
     lv_obj_set_grid_cell(t, LV_GRID_ALIGN_STRETCH, s % 3, 1, LV_GRID_ALIGN_STRETCH, s / 3, 1);
-    lv_obj_set_style_radius(t, 12, 0);
+    lv_obj_set_style_radius(t, 18, 0);
+    uiAperta(t, 3);
     lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(t, T.c, 0);
-    lv_obj_set_style_bg_opa(t, 150, LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(t, 200, LV_STATE_PRESSED);
     lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
     lv_obj_clear_flag(t, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t *ic = rotulo(t, &icones_mdi, BRANCO, "");
@@ -722,11 +729,11 @@ static void criaGrade(lv_obj_t *pai) {
       },
       LV_EVENT_CLICKED, nullptr);
   lv_obj_t *c = lv_obj_create(fundoConfirma);
-  lv_obj_set_size(c, 280, 110);
+  lv_obj_set_size(c, 284, 100);
   lv_obj_center(c);
   lv_obj_set_style_bg_color(c, T.c, 0);
   lv_obj_set_style_border_width(c, 0, 0);
-  lv_obj_set_style_radius(c, 16, 0);
+  lv_obj_set_style_radius(c, 24, 0);
   lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE);
   lblConfirma = rotulo(c, &fonte_14, BRANCO, "");
   lv_obj_set_width(lblConfirma, 230);

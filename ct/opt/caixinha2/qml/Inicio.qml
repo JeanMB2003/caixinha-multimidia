@@ -149,7 +149,8 @@ Item {
         var u = novoUid(); itens.append(linha({ uid: u, tipo: tipo, pag: p, col: v.col, lin: v.lin, lw: wq, lh: hq, fixo: false, cfg: cfg || {} }))
         acertaPaginas(); salva(); pg.currentIndex = p
         cx.aviso(p === 0 ? "Está na tela inicial" : "Está na página " + (p + 1)); return u }
-    function remove(uid) { var o = pega(uid); if (!o) return; var t = [uid]; if (o.tipo === "grupo") t = t.concat(Cat.uids(JSON.parse(o.cfgt).membros || [])); itens.remove(acha(uid)); if (sel === uid) sel = ""; t.forEach(u => nativos.fecha(u)); if (!ocupado) tiraVazias(); salva() }
+    function remove(uid, px, py) { var w = itemDe(uid); if (w && w.sai && w.perto) w.sai(px, py); else remove1(uid) }
+    function remove1(uid) { var o = pega(uid); if (!o) return; var t = [uid]; if (o.tipo === "grupo") t = t.concat(Cat.uids(JSON.parse(o.cfgt).membros || [])); itens.remove(acha(uid)); if (sel === uid) sel = ""; t.forEach(u => nativos.fecha(u)); if (!ocupado) tiraVazias(); salva() }
     function agrupavel(t) { return !!Cat.T[t] && !Cat.solto(t) }
     function podeAgrupar(a, b) { if (!a || !b || a.uid === b.uid) return false; if (a.tipo === "app") return b.tipo === "app" || b.tipo === "pasta"; return agrupavel(a.tipo) && agrupavel(b.tipo) }
     function fundo(o) { return o.tipo === "grupo" ? Cat.fundura({ tipo: "grupo", cfg: JSON.parse(o.cfgt) }) : 0 }

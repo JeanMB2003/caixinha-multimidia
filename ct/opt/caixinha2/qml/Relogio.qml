@@ -5,23 +5,30 @@ Item {
     id: p
     property var jan: null           // a janela dele: decide pelo tamanho para onde vai, nao pelo do meio da animacao
     readonly property bool dividindo: !!jan && raiz.dividida && (raiz.a === jan.uid || raiz.b === jan.uid)   // dividindo e sempre o card, mesmo com muito espaco
-    property bool metade: height < 900
-    Binding { target: p; property: "metade"; when: !p.jan || p.jan.naTela; value: p.dividindo || (p.jan ? p.jan.meta : p.height) < 900; restoreMode: Binding.RestoreNone }
+    property bool metade: false
+    function decide() { if (jan && !jan.naTela) { if (jan.f === 0 && raiz.par.indexOf(jan.uid) < 0 && !raiz.soltas[jan.uid]) metade = false; return } metade = dividindo || (jan ? jan.meta : height) < 900 }
+    onDividindoChanged: Qt.callLater(decide)
+    onHeightChanged: if (!jan) Qt.callLater(decide)
+    onJanChanged: decide()
+    Connections { target: p.jan; function onMetaChanged() { Qt.callLater(p.decide) } function onNaTelaChanged() { Qt.callLater(p.decide) } function onFChanged() { if (p.jan.f === 0) Qt.callLater(p.decide) } }
     property bool card: cx.relogio.card
-    Loader { anchors.fill: parent; active: !p.metade; source: "relogio/App.qml" }
+    // trocando de forma a vista, a nova aparece em vez de pular
+    property real surge: 1; NumberAnimation { id: anS; target: p; property: "surge"; from: .15; to: 1; duration: 220; easing.type: Easing.OutCubic }
+    onMetadeChanged: if (jan && jan.naTela && jan.f === 1) anS.restart(); else { anS.stop(); surge = 1 }
+    Loader { anchors.fill: parent; opacity: p.surge; active: !p.metade; source: "relogio/App.qml" }
     component Botoes: Row { spacing: 8
         Redondo { icone: "bedtime"; tam: 44; onTocou: descansa.abre() }
         Redondo { icone: "autorenew"; tam: 44; destaque: cx.relogio.auto; onTocou: { cx.poeRelogio("auto", !cx.relogio.auto); cx.aviso(cx.relogio.auto ? "Troca automática ligada" : "Troca automática desligada") } }
         Redondo { icone: p.card ? "visibility" : "visibility_off"; tam: 44; onTocou: cx.poeRelogio("card", !p.card) } }
 
     // card escondido: so o relogio
-    Item { anchors.fill: parent; visible: p.metade && !p.card
+    Item { anchors.fill: parent; opacity: p.surge; visible: p.metade && !p.card
         Botoes { anchors.right: parent.right; anchors.rightMargin: 16; y: 14 }
         Column { anchors.centerIn: parent
             Txt { text: raiz.hora; tam: Math.min(170, p.height * .36); font.weight: Font.ExtraLight; anchors.horizontalCenter: parent.horizontalCenter }
             Txt { text: raiz.dia; tam: 22; font.weight: Font.Light; anchors.horizontalCenter: parent.horizontalCenter } } }
 
-    Cartao { id: cc; visible: p.metade && p.card; radius: 28; width: p.width - 44; height: Math.min(p.height - 28, 500); anchors.centerIn: parent
+    Cartao { id: cc; opacity: p.surge; visible: p.metade && p.card; radius: 28; width: p.width - 44; height: Math.min(p.height - 28, 500); anchors.centerIn: parent
         property real e: Math.min(1, height / 480)
         Botoes { x: 16; y: 16; scale: cc.e; transformOrigin: Item.TopLeft }
         Column { x: 0; width: cc.width / 2; anchors.verticalCenter: parent.verticalCenter; spacing: 4

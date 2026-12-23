@@ -20,4 +20,6 @@ void casaReconecta();  // derruba a conexao com o HA e busca os estados de novo
 void casaFecha();
 
 void uiBarraNaFrente();  // main.cpp: barra de baixo por cima da Casa
+void uiEntra(lv_obj_t *o, int dx, int dy, int ms = 230);  // main.cpp: a peca chega deslizando de (dx, dy) ate o lugar dela
+void uiAperta(lv_obj_t *o, int quanto = 2);               // main.cpp: encolhe um pouco enquanto o dedo esta em cima
 void uiCamera();         // main.cpp: abre a camera

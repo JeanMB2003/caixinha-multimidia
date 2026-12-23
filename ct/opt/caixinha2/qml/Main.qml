@@ -81,8 +81,6 @@ WaylandCompositor {
                 property bool mexeCorte: false
                 readonly property int areaH: height   // os apps usam a tela toda; a barra flutua por cima
                 property int seq: 0
-                property var vindos: ({})       // busca: uid -> de onde a janela cresce
-                property int atras: 0           // busca: o app que fica desenhado atras do site, para onde ele volta
                 property int versao: 0
                 property var tops: ({})
                 property var espera: ({})       // app -> onde a janela dele deve nascer
@@ -107,7 +105,7 @@ WaylandCompositor {
                 readonly property bool docaPresa: voo.naBarra || gaveta || central || ajustesSolto.aberto || mais || bandeja || guardados || arrasto.ativo || (menuApp.aberto && (menuApp.de === "barra" || menuApp.de === "mais"))
                 readonly property bool docaVista: (livre && !abertura.indo && !inicioItem.editando && !inicioItem.organizando && !inicioItem.galeriaItem.aberta && !inicioItem.persItem.aberta) || docaSubiu || docaPresa
                 onDocaPresaChanged: if (!livre && docaPresa) docaSubiu = true
-                onVersaoChanged: { if (atras && a !== bw.uid) atras = 0; anota(); docaSubiu = false; pilula.lembra() }
+                onVersaoChanged: { anota(); docaSubiu = false; pilula.lembra() }
                 onDocaVistaChanged: pilula.lembra()
                 ListModel { id: lista }
                 readonly property var janelas: lista
@@ -128,11 +126,11 @@ WaylandCompositor {
                 property Item sobMouse: null      // botao embaixo do mouse (passa.cpp)
                 readonly property var telas: ["relogio", "cameras", "casa", "links", "ajustes", "arquivos", "lixeira", "video", "musicas", "fotos", "monitor"]      // paginas da propria caixinha
                 function guarda(id) { if (visivel(id)) minimiza(uidDe(id)) }
-                function app(id) { return appPorId[id] || (id === "busca" && appPorId.chromium ? Object.assign({}, appPorId.chromium, { id: id, nome: "Pesquisa" }) : null) }
+                function app(id) { return appPorId[id] || null }
                 function simples(s) { return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() }
                 function acha(id) { for (var i = 0; i < lista.count; i++) if (lista.get(i).ident === id) return i; return -1 }
                 property string appInfo: ""        // app da pagina "Informacoes do app"
-                function doSistema(id) { return id !== "busca" && !cx.temJanela(id) }     // telas da propria caixinha: nunca fecham, so saem da tela
+                function doSistema(id) { return !cx.temJanela(id) }     // telas da propria caixinha: nunca fecham, so saem da tela
                 // telas da caixinha minimizadas continuam na barra, ate a pessoa tirar (fecha): por dentro elas nunca encerram
                 property var naBarra: ({}); property string recolhe: ""
                 function anota() { for (var i = 0; i < lista.count; i++) { var j = lista.get(i); if (!j.interno) continue; if (visivel(j.ident)) { if (recolhe !== j.ident) naBarra[j.ident] = true } else if (recolhe === j.ident) recolhe = "" } }
@@ -142,17 +140,24 @@ WaylandCompositor {
                 function nomeApp(id) { var x = app(id); return x ? x.nome : "" }
                 function nomeDe(u) { var x = app(identDe(u)); return x ? x.nome : identDe(u) }
                 function poe(u, onde) {
-                    desprende(u); foco = u; if (par.indexOf(u) >= 0) par = []
+                    desprende(u); foco = u
+                    var c0 = corteDe(u), o0 = onde === "cheia" ? 0 : outroDe(u, onde); if (par.indexOf(u) >= 0) par = []
                     if (onde === "cheia") { if (dividida && (a === u || b === u)) { a = u; b = 0; dividida = false } else { a = u; b = 0; dividida = false } }
                     else {
-                        var outro = dividida ? (onde === "cima" ? b : a) : a
-                        if (outro === u) outro = 0
-                        corte = vao / 2; dividida = true; encaixe.esquece()
-                        if (onde === "cima") { a = u; b = outro } else { b = u; a = outro } }
+                        if (!dividida) { corte = c0; encaixe.esquece() }
+                        dividida = true
+                        if (onde === "cima") { a = u; b = o0 } else { b = u; a = o0 } }
                     versao++ }
+                // onde fica a divisoria se este app for para uma metade: a de agora, a do par guardado, ou o meio
+                function corteDe(u) { return dividida ? corte : u && par.indexOf(u) >= 0 && corteDoPar ? corteDoPar : vao / 2 }
+                // e quem fica na outra metade (0 = ainda vai escolher)
+                function outroDe(u, onde) {
+                    if (dividida) { var o = onde === "cima" ? b : a; return o && o === u ? (onde === "cima" ? a : b) : o }      // ja estava do outro lado: os dois trocam
+                    if (u && par.indexOf(u) >= 0) return par[0] === u ? par[1] : par[0]
+                    return a === u ? 0 : a }
                 function nova(ident, interno, t) { var u = ++seq; if (t) { tops[u] = t; tops = tops } lista.append({ uid: u, ident: ident, interno: interno }); return u }
                 function abre(id, onde, x, y) {
-                    if (id === "busca" && acha(id) < 0) return pesqSolta.abre(null, "g")
+                    if (id === "busca") return pesqSolta.abre(null, "g")
                     if ((abertura.indo && abertura.ident === id) || (voo.indo && voo.ident === id)) return
                     gaveta = false; central = false; mais = false
                     var i = acha(id), folha = onde === "cheia" && !dividida
@@ -160,10 +165,12 @@ WaylandCompositor {
                         if (onde === "cheia" && soltas[u]) { if (ehSolta(u) && foco === u) return minimiza(u); return solta(u) }
                         if (onde === "cheia" && par.indexOf(u) >= 0) { var q = par; par = []; a = q[0]; b = q[1]; corte = corteDoPar || vao / 2; dividida = true; foco = u; versao++; return }
                         if (onde === "cheia" && (a === u || (dividida && b === u))) return minimiza(u)   // tocar no app que ja esta na tela guarda ele
-                        return folha ? abertura.abre(id, () => poe(u, onde)) : visivel(id) ? poe(u, onde) : voo.abre(id, lugarDe(onde), () => poe(u, onde)) }
-                    if (chegando.indexOf(id) >= 0) { espera[id] = onde; if (folha) abertura.abre(id, null); else voo.abre(id, lugarDe(onde), null); jaChegou(id); return }
-                    if (telas.indexOf(id) < 0 && cx.lanca(id)) { espera[id] = onde; if (folha) abertura.abre(id, null); else voo.abre(id, lugarDe(onde), null); return }
-                    if (folha) { var n = nova(id, true, null); abertura.abre(id, () => poe(n, onde)) } else { var n2 = nova(id, true, null); voo.abre(id, lugarDe(onde), () => poe(n2, onde)) } }
+                        return folha ? abertura.abre(id, () => poe(u, onde)) : visivel(id) ? poe(u, onde) : voo.abre(id, lugarDe(onde, id), () => poe(u, onde)) }
+                    if (chegando.indexOf(id) >= 0) { espera[id] = onde; if (folha) abertura.abre(id, null); else voo.abre(id, lugarDe(onde, id), null); jaChegou(id); return }
+                    if (telas.indexOf(id) < 0 && cx.lanca(id)) { espera[id] = onde; if (folha) abertura.abre(id, null); else { voo.abre(id, lugarDe(onde, id), null); abreMetade(onde) } return }
+                    if (folha) { var n = nova(id, true, null); abertura.abre(id, () => poe(n, onde)) } else { var n2 = nova(id, true, null); voo.abre(id, lugarDe(onde, id), () => poe(n2, onde)) } }
+                // o app ainda vai nascer: quem esta na tela ja abre espaco para ele, em vez de esperar
+                function abreMetade(onde) { if (dividida || !a || (onde !== "cima" && onde !== "baixo")) return; corte = vao / 2; encaixe.esquece(); voo.reserva = true; if (onde === "cima") { b = a; a = 0 } dividida = true; versao++ }
                 // abre ou traz para a frente, sem nunca guardar (menu, gaveta, arrastar)
                 function mostra(id, onde) { if (onde === "cheia" && visivel(id)) { if (ehSolta(uidDe(id))) traz(uidDe(id)); else if (dividida) poe(uidDe(id), "cheia") } else abre(id, onde, 0, 0) }
                 property var chegando: []       // abrindo minimizados: ja tem lugar na barra, girando
@@ -172,7 +179,7 @@ WaylandCompositor {
                 Timer { id: demora; interval: 25000; onTriggered: { if (raiz.chegando.length) raiz.avisa("O app demorou para abrir"); raiz.chegando = []; raiz.versao++ } }
                 // onde a folha do Voo.qml termina
                 function nasce(id) { var n = Object.keys(soltas).length % 4; return id && daBandeja === id ? { x: width - 482, y: raiz.pe - 8 - Math.min(660, raiz.pe - 20), w: 470, h: Math.min(660, raiz.pe - 20), r: 18 } : paisagem ? { x: 200 + n * 60, y: 24 + n * 26, w: 760, h: 540, r: 18 } : { x: 60 + n * 34, y: 130 + n * 60, w: 600, h: 640, r: 18 } }
-                function lugarDe(onde, id) { if (onde === "janela") return nasce(id); return Object.assign({ r: 22 }, metade(onde, dividida ? corte : vao / 2)) }
+                function lugarDe(onde, id) { if (onde === "janela") return nasce(id); return Object.assign({ r: 22 }, metade(onde, corteDe(uidDe(id)))) }
                 // "cima" e "baixo" sao esquerda e direita com a tela deitada
                 function metade(onde, c) { var ini = onde === "baixo" ? c + 7 : 0, t = onde === "baixo" ? vao - c - 7 : c - 7; return paisagem ? { x: ini, y: 0, w: t, h: areaH } : { x: 0, y: ini, w: width, h: t } }
                 function nomeMetade(onde) { return paisagem ? (onde === "cima" ? "Metade da esquerda" : "Metade da direita") : onde === "cima" ? "Metade de cima" : "Metade de baixo" }
@@ -208,7 +215,7 @@ WaylandCompositor {
                 function soltaPip(c) { pip.abre(c); if (uidDe("cameras")) tira(uidDe("cameras")) }
                 property bool cameraCheia: false
                 function atalho(n, v) { if (n) acoes.faz(n, v) }                                   // teclas: atalhos.cpp
-                function escapa() { if (buscaMus.aberta) buscaMus.fecha(); else if (pesqSolta.aberta) pesqSolta.fecha(); else if (trocaItem.aberta) trocaItem.fecha(); else if (confirma.aberta) confirma.aberta = false; else if (clipe.ev) clipe.fecha(); else if (passeio.aberto) passeio.aberto = false; else if (fotoItem.aberta) { if (fotoItem.info) fotoItem.info = false; else fotoItem.fecha() } else if (cameraCheia) cameraCheia = false; else if (menuApp.aberto) menuApp.aberto = false; else if (ajustesSolto.aberto) ajustesSolto.aberto = false; else if (inicioItem.organizando) inicioItem.organiza(false); else { gaveta = false; central = false; mais = false; bandeja = false; guardados = false } }
+                function escapa() { if (buscaMus.aberta) buscaMus.fecha(); else if (pesqSolta.aberta) pesqSolta.fecha(); else if (trocaItem.aberta) trocaItem.fecha(); else if (confirma.aberta) confirma.aberta = false; else if (clipe.ev) clipe.fecha(); else if (passeio.aberto) passeio.aberto = false; else if (fotoItem.aberta) { if (fotoItem.info) fotoItem.info = false; else fotoItem.fecha() } else if (cameraCheia) cameraCheia = false; else if (menuApp.aberto) menuApp.aberto = false; else if (menu.aberto) menu.aberto = false; else if (ajustesSolto.aberto) ajustesSolto.aberto = false; else if (inicioItem.organizando) inicioItem.organiza(false); else { gaveta = false; central = false; mais = false; bandeja = false; guardados = false } }
                 function avisa(t) { toast.mostra(t) }
                 function tocaClipe(e) { clipe.abre(e) }
                 readonly property int lixo: arq.lixo
@@ -232,7 +239,7 @@ WaylandCompositor {
                 function some(u) { for (var i = 0; i < lista.count; i++) if (lista.get(i).uid === u) { lista.remove(i); break } delete tops[u]; desprende(u); if (par.indexOf(u) >= 0) par = []; versao++ }
                 function fecha(u) {
                     for (var i = 0; i < reps.count; i++) { var w = reps.itemAt(i); if (!w || w.uid !== u) continue
-                        if (w.interno) { delete naBarra[w.ident]; if (visivel(w.ident)) { recolhe = w.ident; tira(u) } else versao++ } else { var n = w.buscaE ? 0 : pidDe(u); w.topo.toplevel.sendClose(); if (n) forca.fila.push([Date.now() + 2000, u, n, w.ident]); forca.start() } } }
+                        if (w.interno) { delete naBarra[w.ident]; if (visivel(w.ident)) { recolhe = w.ident; tira(u) } else versao++ } else { var n = pidDe(u); w.topo.toplevel.sendClose(); if (n) forca.fila.push([Date.now() + 2000, u, n, w.ident]); forca.start() } } }
                 function pidDe(u) { var t = tops[u]; return t && t.surface && t.surface.surface && t.surface.surface.client ? t.surface.surface.client.processId : 0 }
                 // nao fechou, ou so escondeu a janela : encerra o programa, a nao ser que ele esteja na bandeja. Se ele tem outra janela aberta, deixa
                 Timer { id: forca; property var fila: []; interval: 400; repeat: true; running: false; onTriggered: { var h = Date.now(), sobra = []; for (var f of fila) { if (f[0] > h) { sobra.push(f); continue } var outra = false; for (var k in raiz.tops) if (+k !== +f[1] && raiz.pidDe(k) === f[2]) outra = true; if (!outra && !bj.temIcone(f[3])) cx.mata(f[2]) } fila = sobra; if (!sobra.length) stop() } }
@@ -260,31 +267,27 @@ WaylandCompositor {
                 Inicio { id: inicioItem; z: ocupado || organizando || galeriaItem.aberta || persItem.aberta ? 4 : 0; anchors.fill: parent; opacity: raiz.livre ? abertura.q.ho : 0; scale: raiz.livre && !raiz.gaveta && !raiz.central && !ajustesSolto.aberto && !logoItem.cobre ? 1 : .94; visible: opacity > 0 && !descanso.cobre
                     transform: [Scale { origin.x: abertura.q.hx; origin.y: abertura.q.hyo; xScale: abertura.q.hs; yScale: abertura.q.hs }, Translate { y: abertura.q.hy }]
                     Behavior on opacity { enabled: !abertura.ativa; NumberAnimation { duration: 240 } } Behavior on scale { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } } }
-                Rectangle { anchors.fill: parent; color: "black"; visible: opacity > 0; opacity: raiz.dividida ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 200 } } }
                 Dividir { id: escolhe }      // metade vazia: escolher o segundo app
-                Repeater { id: reps; model: lista; Janela { z: redonda ? 8.2 : raiz.atras === uid ? 1.5 : lugar === "janela" ? 3.2 + Math.min(.8, raiz.soltas[uid].z * .0005) : naTela ? comMenu ? 2.1 : 2 : 1 } }
+                Repeater { id: reps; model: lista; Janela { z: lugar === "janela" ? 3.2 + Math.min(.8, raiz.soltas[uid].z * .0005) : naTela ? comMenu ? 2.1 : 2 : 1 } }
 
                 MouseArea { z: 3.1; anchors.fill: parent; visible: !!raiz.flutU && raiz.ehSolta(raiz.flutU); onPressed: { var u = raiz.flutU; raiz.flutU = 0; raiz.minimiza(u) } }
                 Encaixe { id: encaixe }
                 // puxador da tela dividida
-                Item { id: pux; visible: raiz.dividida; opacity: raiz.dividida ? 1 : 0; Behavior on opacity { enabled: raiz.dividida; SequentialAnimation { PauseAnimation { duration: 260 } NumberAnimation { duration: 120 } } } z: 3; readonly property bool pe: !raiz.paisagem
-                    readonly property var jb: { raiz.versao; reps.count; for (var i = 0; i < reps.count; i++) { var w = reps.itemAt(i); if (w && raiz.b && w.uid === raiz.b && w.f === 1) return w } return null }
-                    readonly property real onde: raiz.mexeCorte || !jb ? raiz.corte : (pe ? jb.y : jb.x) - 7       // junto da janela de baixo, inclusive no meio da animacao
+                Item { id: pux; visible: raiz.dividida; z: 3; readonly property bool pe: !raiz.paisagem
+                    function jan(u) { raiz.versao; reps.count; for (var i = 0; i < reps.count; i++) { var w = reps.itemAt(i); if (w && u && w.uid === u && w.f === 1) return w } return null }
+                    readonly property var ja: jan(raiz.a); readonly property var jb: jan(raiz.b)
+                    readonly property bool assentou: raiz.dividida && (!raiz.a || (!!ja && (raiz.mexeCorte || Math.abs((pe ? ja.y + ja.height : ja.x + ja.width) - raiz.corte + 7) < 3))) && (!raiz.b || !!jb)      // so aparece com os apps no lugar
+                    readonly property real onde: raiz.mexeCorte || !(ja || jb) ? raiz.corte : jb ? (pe ? jb.y : jb.x) - 7 : (pe ? ja.y + ja.height : ja.x + ja.width) + 7       // colado na janela, inclusive no meio da animacao
                     x: pe ? 0 : onde - 22; y: pe ? onde - 22 : 0; width: pe ? raiz.width : 44; height: pe ? 44 : raiz.areaH
-                    Rectangle { anchors.centerIn: parent; readonly property int l: pm.pressed ? 92 : 68; width: pux.pe ? l : 6; height: pux.pe ? 6 : l; radius: 3; color: "white"; opacity: .88 }
+                    Rectangle { anchors.centerIn: parent; width: pux.pe ? parent.width : 14; height: pux.pe ? 14 : parent.height; color: "black"; opacity: pux.ja || pux.jb ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 120 } } }      // o vao entre os dois
+                    Rectangle { opacity: pux.assentou ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 160 } } anchors.centerIn: parent; readonly property int l: pm.pressed ? 92 : 68; width: pux.pe ? l : 6; height: pux.pe ? 6 : l; radius: 3; color: "white"; opacity: .88 }
                     MouseArea { id: pm; anchors.centerIn: parent; width: pux.pe ? 220 : 44; height: pux.pe ? 44 : 220; preventStealing: true; property real y0; property bool mexeu: false
                         onPressed: e => { y0 = pux.pe ? e.y : e.x; mexeu = false }
-                        onPositionChanged: e => { var q = mapToItem(raiz, e.x, e.y), y = pux.pe ? q.y : q.x; if (!mexeu && Math.abs((pux.pe ? e.y : e.x) - y0) < 10) return; mexeu = true; raiz.mexeCorte = true; menu.visible = false; raiz.corte = encaixe.prende(y) }
-                        onReleased: { if (!mexeu) { menu.visible = !menu.visible; return } raiz.mexeCorte = false; var h = raiz.vao, meio = Math.abs(raiz.corte - h / 2) < (encaixe.ativo ? 20 : 60); if (meio) raiz.corte = encaixe.prende(h / 2); encaixe.escolheu(meio) } }
+                        onPositionChanged: e => { var q = mapToItem(raiz, e.x, e.y), y = pux.pe ? q.y : q.x; if (!mexeu && Math.abs((pux.pe ? e.y : e.x) - y0) < 10) return; mexeu = true; raiz.mexeCorte = true; menu.aberto = false; raiz.corte = encaixe.prende(y) }
+                        onReleased: { if (!mexeu) { menu.aberto = !menu.aberto; return } raiz.mexeCorte = false; var h = raiz.vao, meio = Math.abs(raiz.corte - h / 2) < (encaixe.ativo ? 20 : 60); if (meio) raiz.corte = encaixe.prende(h / 2); encaixe.escolheu(meio) } }
                 }
-                Cartao { id: menu; visible: false; z: 6; x: raiz.paisagem ? Math.max(12, Math.min(raiz.width - 292, raiz.corte - 140)) : 220; y: raiz.paisagem ? Math.min(420, 720 - height - 90) : Math.min(raiz.corte + 24, 960); width: 280; height: mc.height + 16; radius: 24; color: Qt.alpha(raiz.painel, .98)
-                    Column { id: mc; y: 8; width: parent.width
-                        Repeater { model: raiz.dividida ? [[raiz.paisagem ? "swap_horiz" : "swap_vert", "Inverter apps", () => { var q = raiz.a; raiz.a = raiz.b; raiz.b = q; raiz.versao++ }],
-                                ["fullscreen", "Maximizar " + raiz.nomeDe(raiz.a), () => raiz.poe(raiz.a, "cheia")], ["fullscreen", "Maximizar " + raiz.nomeDe(raiz.b), () => raiz.poe(raiz.b, "cheia")],
-                                ["close", "Fechar " + raiz.nomeDe(raiz.a), () => raiz.fecha(raiz.a)], ["close", "Fechar " + raiz.nomeDe(raiz.b), () => raiz.fecha(raiz.b)]].filter((x, i) => !((i === 1 || i === 3) && !raiz.a) && !((i === 2 || i === 4) && !raiz.b) && !(i === 3 && raiz.doSistema(raiz.identDe(raiz.a))) && !(i === 4 && raiz.doSistema(raiz.identDe(raiz.b)))) : []
-                            Rectangle { required property var modelData; width: mc.width; height: 48; color: im.pressed ? Qt.rgba(1, 1, 1, .12) : "transparent"; Icone { text: parent.modelData[0]; x: 18; anchors.verticalCenter: parent.verticalCenter }
-                                Txt { text: parent.modelData[1]; x: 58; width: 210; anchors.verticalCenter: parent.verticalCenter } MouseArea { id: im; anchors.fill: parent; onClicked: { menu.visible = false; parent.modelData[2]() } } } } } }
-                Connections { target: raiz; function onDivididaChanged() { menu.visible = false } }
+                MenuDivisao { id: menu; z: 6 }
+                Connections { target: raiz; function onDivididaChanged() { menu.aberto = false } }
 
 
                 MouseArea { z: 5; anchors.fill: parent; visible: raiz.gaveta || raiz.mais || raiz.bandeja || raiz.guardados; acceptedButtons: Qt.AllButtons; onPressed: { raiz.gaveta = false; raiz.mais = false; raiz.bandeja = false; raiz.guardados = false } }
@@ -295,7 +298,6 @@ WaylandCompositor {
                 BarraMais { z: 6.5 }
                 Bj.Bandeja { id: bandejaItem; z: 6.5 }
                 Gd.Painel { id: painelGuardados; z: 6.5 }
-                MouseArea { z: 5; anchors.fill: parent; visible: menu.visible; onClicked: menu.visible = false }
                 Flutuante { id: casaSolta; z: 4.2 }
                 Central { id: centralItem; z: 6 }
                 property string ajustesPag: ""      // pagina para abrir nos Ajustes em tela cheia
@@ -317,7 +319,8 @@ WaylandCompositor {
                 Teclado { id: tecladoItem; z: fotoItem.aberta ? 9.5 : 8; width: 704; x: (raiz.width - width) / 2; height: 374; readonly property real lugar: raiz.height - (raiz.docaVista ? 84 : 8) - height; y: raiz.teclado ? lugar : raiz.height + 10; visible: y < raiz.height + 5; Behavior on y { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } } onLetra: t => raiz.tecla(t); onEspecial: q => raiz.especial(q) }
 
                 // app no dedo, previa da metade, menu do app
-                Zonas { z: 9 }
+                Zonas { id: zonas; z: 9 }
+                Destinos { id: destinos; z: 9 }
                 Arrasto { id: arrasto; z: 9 }
                 MenuApp { id: menuApp; z: 9.5 }
 
@@ -356,7 +359,11 @@ WaylandCompositor {
 
                 Connections { target: cx
                     function onAviso(t) { toast.mostra(t) }
-                    function onPedeAbrir(i) { if (raiz.acha(i) >= 0 && !raiz.visivel(i)) raiz.abre(i, "cheia", 0, 0) }
+                    function onPedeAbrir(i) {
+                        pesqSolta.fecha(); if (raiz.visivel(i)) { raiz.gaveta = false; raiz.central = false; raiz.mais = false }      // nada pode ficar por cima do link
+                        if (raiz.acha(i) >= 0) { if (!raiz.visivel(i)) raiz.abre(i, "cheia", 0, 0); return }
+                        if (raiz.dividida || raiz.espera[i] || abertura.indo) return
+                        raiz.gaveta = false; raiz.central = false; raiz.mais = false; raiz.espera[i] = "cheia"; abertura.abre(i, null) }      // ainda fechado: a folha dele ja sobe, em vez de surgir do nada
                 }
                 Provas {}
                 Aquece {}

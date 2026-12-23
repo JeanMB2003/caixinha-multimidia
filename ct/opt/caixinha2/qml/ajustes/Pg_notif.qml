@@ -15,8 +15,9 @@ Column { id: p; spacing: 12
     Caixa { Liga { k: "notif_pip"; nome: "Mostrar a câmera ao vivo"; sub: "Desligado, aparece só o aviso" }
         Txt { text: "Quanto tempo na tela"; tam: 16; font.weight: Font.DemiBold; height: 38; verticalAlignment: Text.AlignVCenter } Fichas { bottomPadding: 10; opcoes: [[8, "8 s"], [12, "12 s"], [20, "20 s"]]; valor: aj.v.notif_segundos; onMudou: v => aj.muda("notif_segundos", v) }
         Liga { k: "notif_repete"; nome: "Não repetir a mesma coisa"; sub: "Espera um minuto e meio para avisar de novo" } }
-    Caixa { Txt { text: "Tamanho da janelinha (PIP)"; tam: 16; font.weight: Font.DemiBold; height: 38; verticalAlignment: Text.AlignVCenter } Fichas { bottomPadding: 10; opcoes: [["p", "Pequena"], ["m", "Média"], ["g", "Grande"]]; valor: aj.v.pip_tam; onMudou: v => aj.muda("pip_tam", v) } }
     Rotulo { text: "No modo descanso" }
+    Caixa { Txt { text: "Tamanho do aviso no relógio"; tam: 16; font.weight: Font.DemiBold; height: 38; verticalAlignment: Text.AlignVCenter }
+        Fichas { bottomPadding: 10; opcoes: [["p", "Pequeno"], ["m", "Médio"], ["g", "Grande"]]; valor: aj.v.notif_descanso_tam || aj.v.notif_tam; onMudou: v => aj.muda("notif_descanso_tam", v) } }
     Caixa { Repeater { model: [["tudo", "Tudo", "Todo aviso aparece no relógio"], ["urgentes", "Câmera e urgentes", "O resto só soma na contagem"], ["nada", "Nada", "Só alarme e temporizador"]]; Lin { required property var modelData; marca: true; marcada: aj.v.notif_descanso === modelData[0]; nome: modelData[1]; sub: modelData[2]; onTocou: aj.muda("notif_descanso", modelData[0]) } } }
     Caixa { Liga { k: "notif_privado"; nome: "Esconder o texto das mensagens"; sub: "No descanso aparece só o nome do app" } }
     Rotulo { text: "Casa e apps" }

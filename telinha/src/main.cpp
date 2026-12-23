@@ -63,6 +63,7 @@ static bool printando = false;
 static void mandaFaixa(const lv_area_t *a, lv_color_t *c);
 static int testeX = 0, testeY = 0;
 static uint32_t testeAte = 0;
+static uint32_t quadros = 0, quadrosMs = 0, quadroMax = 0;
 #endif
 
 static void flushTela(lv_disp_drv_t *d, const lv_area_t *a, lv_color_t *c) {
@@ -261,6 +262,47 @@ static lv_obj_t *cartao(lv_obj_t *pai, int x, int y, int w, int h, lv_color_t co
   return o;
 }
 
+// ---- animacoes: so mudam de lugar ou de tamanho. Transparencia em grupo pediria uma copia da tela na memoria, que nao ha
+static void moveX(void *o, int32_t v) { lv_obj_set_style_translate_x((lv_obj_t *)o, v, 0); }
+static void moveY(void *o, int32_t v) { lv_obj_set_style_translate_y((lv_obj_t *)o, v, 0); }
+static void anima(lv_obj_t *o, lv_anim_exec_xcb_t f, int de, int para, int ms, lv_anim_path_cb_t jeito = lv_anim_path_ease_out) {
+  lv_anim_t a;
+  lv_anim_init(&a);
+  lv_anim_set_var(&a, o);
+  lv_anim_set_exec_cb(&a, f);
+  lv_anim_set_values(&a, de, para);
+  lv_anim_set_time(&a, ms);
+  lv_anim_set_path_cb(&a, jeito);
+  lv_anim_start(&a);
+}
+void uiEntra(lv_obj_t *o, int dx, int dy, int ms) {
+  if (!o) return;
+  if (dx) anima(o, moveX, dx, 0, ms);
+  if (dy) anima(o, moveY, dy, 0, ms);
+}
+void uiAperta(lv_obj_t *o, int quanto) {
+  static const lv_style_prop_t PROPS[] = {LV_STYLE_TRANSFORM_WIDTH, LV_STYLE_TRANSFORM_HEIGHT, LV_STYLE_BG_OPA, LV_STYLE_BG_COLOR, LV_STYLE_PROP_INV};
+  static lv_style_transition_dsc_t vai, volta;
+  static bool pronto = false;
+  if (!pronto) {
+    lv_style_transition_dsc_init(&vai, PROPS, lv_anim_path_ease_out, 70, 0, nullptr);
+    lv_style_transition_dsc_init(&volta, PROPS, lv_anim_path_overshoot, 220, 0, nullptr);
+    pronto = true;
+  }
+  lv_obj_set_style_transform_width(o, -quanto, LV_STATE_PRESSED);
+  lv_obj_set_style_transform_height(o, -quanto, LV_STATE_PRESSED);
+  lv_obj_set_style_transition(o, &vai, LV_STATE_PRESSED);
+  lv_obj_set_style_transition(o, &volta, 0);
+}
+
+// cartao de vidro, como os da caixinha: deixa ver o papel e tem um fio claro na borda
+static void vidro(lv_obj_t *o, lv_opa_t opa = 205) {
+  lv_obj_set_style_bg_opa(o, opa, 0);
+  lv_obj_set_style_border_width(o, 1, 0);
+  lv_obj_set_style_border_color(o, BRANCO, 0);
+  lv_obj_set_style_border_opa(o, 34, 0);
+}
+
 static lv_obj_t *botaoRedondo(lv_obj_t *pai, int lado, const char *simbolo, const lv_font_t *f, lv_color_t fundo,
                               lv_opa_t opa, lv_event_cb_t cb, void *ud = nullptr) {
   lv_obj_t *b = lv_btn_create(pai);
@@ -271,6 +313,7 @@ static lv_obj_t *botaoRedondo(lv_obj_t *pai, int lado, const char *simbolo, cons
   lv_obj_set_style_bg_opa(b, opa, 0);
   lv_obj_set_style_bg_color(b, lv_color_mix(BRANCO, fundo, 80), LV_STATE_PRESSED);
   lv_obj_set_style_bg_opa(b, opa < 120 ? 120 : opa, LV_STATE_PRESSED);
+  uiAperta(b);
   lv_obj_set_ext_click_area(b, 3);
   lv_obj_center(rotulo(b, f, BRANCO, simbolo));
   if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
@@ -285,7 +328,8 @@ static lv_obj_t *botaoTexto(lv_obj_t *pai, const char *ic, const char *txt, lv_c
   lv_obj_set_style_radius(b, 17, 0);
   lv_obj_set_style_bg_color(b, fundo, 0);
   lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_opa(b, 170, LV_STATE_PRESSED);
+  lv_obj_set_style_bg_opa(b, 200, LV_STATE_PRESSED);
+  uiAperta(b);
   lv_obj_set_style_pad_hor(b, 12, 0);
   lv_obj_set_style_pad_column(b, 6, 0);
   lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
@@ -302,16 +346,26 @@ static bool vozAberta();
 static bool camAberta = false;
 static bool cameraNaTela() { return camAberta; }
 
+static uint32_t descansaEm = 0;  // apagando para entrar no descanso
 static void aplicaBrilho() {
   static int agora = -1;
-  int b = descansando() && !vozAberta() && !camAberta ? max(6, brilho * 35 / 100) : brilho;
-  if (b == agora) return;
-  agora = b;
-  ledcWrite(0, b * 256 / 100);  // 256 = sempre ligada, sem pulsar
+  static uint32_t em = 0;
+  int b = descansaEm ? 0 : descansando() && !vozAberta() && !camAberta ? max(6, brilho * 35 / 100) : brilho;
+  if (b == agora || millis() - em < 12) return;
+  em = millis();
+  // a luz desce e sobe macia; com o dedo no controle de brilho a diferenca e pequena e acompanha na hora
+  agora = agora < 0 ? b : b > agora ? min(b, agora + 5) : max(b, agora - 3);
+  ledcWrite(0, agora * 256 / 100);  // 256 = sempre ligada, sem pulsar
+  if (descansaEm && !agora) {  // apagou: troca para o relogio do descanso no escuro, e a luz volta baixinha
+    descansaEm = 0;
+    lv_obj_clear_flag(telaDescanso, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(telaDescanso);
+  }
 }
 
 static void acorda() {
   lv_disp_trig_activity(nullptr);
+  descansaEm = 0;
   mostraSe(telaDescanso, false);
 }
 
@@ -329,12 +383,17 @@ static void atualizaTempo() {
   uint32_t p = min<uint32_t>(durTotal, posBase + (tocandoAgora ? (millis() - posEm) / 1000 : 0));
   tempoTxt(lblPos, p);
   tempoTxt(lblDur, durTotal);
-  lv_bar_set_value(barraTempo, p * 1000 / durTotal, LV_ANIM_OFF);
+  lv_bar_set_value(barraTempo, p * 1000 / durTotal, LV_ANIM_ON);
 }
 
 // Tocando: capa grande e botoes. Parado: relogio e o cartao pequeno da musica.
+static int pulou = 0;          // para que lado foi a troca de musica
+static lv_obj_t *cartaoMini;
 static void atualizaInicio() {
   bool tem = titulo.length() > 0, tocando = tem && tocandoAgora;
+  bool troca = tocando == lv_obj_has_flag(grupoTocando, LV_OBJ_FLAG_HIDDEN), outra = strcmp(lv_label_get_text(lblTitulo), titulo.c_str());
+  int lado = pulou < 0 ? -1 : 1;
+  pulou = 0;
   mostraSe(grupoRelogio, !tocando);
   mostraSe(grupoTocando, tocando);
   poe(lblTitulo, titulo.c_str());
@@ -345,11 +404,22 @@ static void atualizaInicio() {
   poe(lv_obj_get_child(btMiniPlay, 0), tem ? IC_TOCAR : IC_BUSCAR);
   lv_obj_set_style_text_font(lv_obj_get_child(btMiniPlay, 0), tem ? &icones_grandes : &icones_tela, 0);
   mostraSe(btMiniProx, tem);
+  lv_obj_set_x(btMiniPlay, tem ? 210 : 251);
+  lv_point_t cabe;  // nome curto: o artista sobe junto, sem deixar um vao
+  lv_txt_get_size(&cabe, titulo.c_str(), &fonte_18, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  bool curto = cabe.x <= 154;
+  lv_obj_set_y(lblTitulo, curto ? 30 : 22);
+  lv_obj_set_y(lblArtista, curto ? 54 : 65);
   mostraSe(miniCapa, temCapa && tem);
   mostraSe(miniIcone, !(temCapa && tem));
   mostraSe(imgCapa, temCapa);
   mostraSe(icoSemCapa, !temCapa);
   atualizaTempo();
+  if (troca) {  // tocar e parar: o cartao sobe, e a capa e o nome chegam de lado
+    if (tocando) uiEntra(grupoTocando, 0, 46, 300);
+    else uiEntra(cartaoMini, 0, 40, 260), uiEntra(lblRelogio, 0, -26, 260);
+  }
+  if (tocando && (troca || outra)) uiEntra(lblTitulo, 46 * lado, 0, 280), uiEntra(lblArtista, 66 * lado, 0, 340);
 }
 
 static lv_obj_t *molduraCapa(lv_obj_t *pai, int x, int y, int lado, int raio, lv_obj_t **img, lv_obj_t **ico) {
@@ -375,9 +445,9 @@ static void criaInicio(lv_obj_t *p) {
   grupoRelogio = caixa(p);
   lv_obj_set_size(grupoRelogio, LARGURA, 190);
   lblRelogio = rotulo(grupoRelogio, &fonte_relogio_grande, BRANCO, "--:--");
-  lv_obj_align(lblRelogio, LV_ALIGN_TOP_MID, 0, 4);
+  lv_obj_align(lblRelogio, LV_ALIGN_TOP_MID, 0, 7);
   fichas = caixa(grupoRelogio);  // tempo, despertador e camera; o toque (tambem no relogio) abre a pagina Agora
-  lv_obj_set_pos(fichas, 0, 94);
+  lv_obj_set_pos(fichas, 0, 96);
   lv_obj_set_size(fichas, LARGURA, 24);
   lv_obj_set_flex_flow(fichas, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(fichas, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -388,10 +458,11 @@ static void criaInicio(lv_obj_t *p) {
   lv_obj_set_size(alvo, LARGURA, 100);
   lv_obj_add_flag(alvo, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(alvo, [](lv_event_t *) { abreAgora(); }, LV_EVENT_CLICKED, nullptr);
-  lv_obj_t *c = cartao(grupoRelogio, 10, 126, 300, 60, T.f, 190, 14);
+  lv_obj_t *c = cartaoMini = cartao(grupoRelogio, 8, 126, 304, 62, T.f, 190, 20);
+  vidro(c);
   lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(c, [](lv_event_t *) { if (!titulo.length()) casaAbreYt(); }, LV_EVENT_CLICKED, nullptr);
-  molduraCapa(c, 6, 6, 48, 9, &miniCapa, &miniIcone);
+  molduraCapa(c, 6, 6, 48, 14, &miniCapa, &miniIcone);
   lblMiniTit = umaLinha(rotulo(c, &fonte_14, BRANCO, ""), 142);
   lv_obj_set_pos(lblMiniTit, 63, 12);
   lblMiniSub = umaLinha(rotulo(c, &fonte_11, T.t, ""), 142);
@@ -405,9 +476,10 @@ static void criaInicio(lv_obj_t *p) {
   btMiniProx = botaoRedondo(c, 36, IC_PROXIMA, &icones_tela, BRANCO, 40, [](lv_event_t *) { publica("midia/set", "Next"); });
   lv_obj_set_pos(btMiniProx, 257, 12);
 
-  grupoTocando = cartao(p, 8, 22, 304, 168, T.f, 190, 14);
-  molduraCapa(grupoTocando, 8, 8, 120, 12, &imgCapa, &icoSemCapa);
-  const int tx = 138, tw = 158;
+  grupoTocando = cartao(p, 8, 22, 304, 168, T.f, 190, 20);
+  vidro(grupoTocando);
+  molduraCapa(grupoTocando, 9, 9, 120, 14, &imgCapa, &icoSemCapa);
+  const int tx = 140, tw = 154;
   lblPlayer = umaLinha(rotulo(grupoTocando, &fonte_11, T.t, ""), tw);
   lv_obj_set_pos(lblPlayer, tx, 8);
   lblTitulo = rotulo(grupoTocando, &fonte_18, BRANCO, "");
@@ -416,16 +488,16 @@ static void criaInicio(lv_obj_t *p) {
   lv_label_set_long_mode(lblTitulo, LV_LABEL_LONG_DOT);
   lblArtista = umaLinha(rotulo(grupoTocando, &fonte_14, T.t, ""), tw);
   lv_obj_set_pos(lblArtista, tx, 64);
-  lv_obj_t *b = botaoRedondo(grupoTocando, 40, IC_ANTERIOR, &icones_tela, BRANCO, 40, [](lv_event_t *) { publica("midia/set", "Previous"); });
-  lv_obj_set_pos(b, tx + 2, 90);
+  lv_obj_t *b = botaoRedondo(grupoTocando, 40, IC_ANTERIOR, &icones_tela, BRANCO, 40, [](lv_event_t *) { pulou = -1; publica("midia/set", "Previous"); });
+  lv_obj_set_pos(b, tx + 1, 91);
   btPlay = botaoRedondo(grupoTocando, 48, IC_PAUSAR, &icones_grandes, T.a, LV_OPA_COVER, [](lv_event_t *) { publica("midia/set", "PlayPause"); });
   lv_obj_set_style_text_color(lv_obj_get_child(btPlay, 0), T.f, 0);
-  lv_obj_set_pos(btPlay, tx + 55, 86);
+  lv_obj_set_pos(btPlay, tx + 53, 87);
   b = botaoRedondo(grupoTocando, 40, IC_PROXIMA, &icones_tela, BRANCO, 40, [](lv_event_t *) { publica("midia/set", "Next"); });
-  lv_obj_set_pos(b, tx + 116, 90);
+  lv_obj_set_pos(b, tx + 113, 91);
   linhaTempo = caixa(grupoTocando);
-  lv_obj_set_pos(linhaTempo, 10, 142);
-  lv_obj_set_size(linhaTempo, 284, 16);
+  lv_obj_set_pos(linhaTempo, 12, 143);
+  lv_obj_set_size(linhaTempo, 278, 16);
   lblPos = rotulo(linhaTempo, &fonte_11, T.t, "0:00");
   lv_obj_align(lblPos, LV_ALIGN_LEFT_MID, 0, 0);
   lblDur = rotulo(linhaTempo, &fonte_11, T.t, "0:00");
@@ -435,6 +507,7 @@ static void criaInicio(lv_obj_t *p) {
   lv_obj_set_size(barraTempo, 210, 5);
   lv_obj_center(barraTempo);
   lv_bar_set_range(barraTempo, 0, 1000);
+  lv_obj_set_style_anim_time(barraTempo, 400, LV_PART_MAIN);
   for (lv_part_t pt : {LV_PART_MAIN, LV_PART_INDICATOR}) {
     lv_obj_set_style_radius(barraTempo, 3, pt);
     lv_obj_set_style_bg_opa(barraTempo, LV_OPA_COVER, pt);
@@ -445,16 +518,24 @@ static void criaInicio(lv_obj_t *p) {
 // ---- barra de baixo: Inicio, Musica, Casa, Quíron, Ajustes e volume
 static void pedeAjustes(int pagina);
 
+static lv_obj_t *volCheio, *marca;  // o quanto o volume esta cheio, atras do numero; e o tracinho embaixo de onde se esta
+static void mostraVolume() {
+  if (volume < 0) return;
+  lv_label_set_text_fmt(lblVol, "%d%%", volume);
+  anima(volCheio, [](void *o, int32_t v) { lv_obj_set_width((lv_obj_t *)o, v); }, lv_obj_get_width(volCheio), 30 + 70 * min(volume, 100) / 100, 200);
+}
+
 static void mudaVolume(int d) {
   if (volume < 0) return;
   volume = constrain(volume + d, 0, max(volMax, volume));
   if (d > 0) volume = min(volume, volMax);
-  lv_label_set_text_fmt(lblVol, "%d%%", volume);
+  mostraVolume();
   publica("volume/set", String(volume));
 }
 
 static void criaBarra(lv_obj_t *scr) {
   dock = cartao(scr, 4, 194, 312, 42, T.b, LV_OPA_COVER, 21);
+  vidro(dock, LV_OPA_COVER);
   lv_obj_add_flag(dock, LV_OBJ_FLAG_CLICKABLE);
   struct {
     const char *ic;
@@ -467,13 +548,17 @@ static void criaBarra(lv_obj_t *scr) {
             {IC_AJUSTES, 0x5B6B8C, [](lv_event_t *) { pedeAjustes(0); }}};
   int x = 5;
   for (auto &b : bs) {
-    lv_obj_t *o = botaoRedondo(dock, 34, b.ic, &icones_tela, b.cor ? lv_color_hex(b.cor) : T.b, LV_OPA_COVER, b.cb);
-    lv_obj_set_pos(o, x, 4);
+    lv_obj_t *o = botaoRedondo(dock, 34, b.ic, &icones_tela, b.cor ? lv_color_hex(b.cor) : lv_color_mix(BRANCO, T.b, 26), LV_OPA_COVER, b.cb);
+    lv_obj_set_size(o, 32, 32);
+    lv_obj_set_pos(o, x, 3);
     x += 40;
   }
-  lv_obj_t *v = cartao(dock, 207, 4, 100, 34, T.c, LV_OPA_COVER, 17);
-  lv_obj_align(botaoRedondo(v, 34, IC_MENOS, &icones_tela, T.c, LV_OPA_COVER, [](lv_event_t *) { mudaVolume(-5); }), LV_ALIGN_LEFT_MID, 0, 0);
-  lv_obj_align(botaoRedondo(v, 34, IC_MAIS, &icones_tela, T.c, LV_OPA_COVER, [](lv_event_t *) { mudaVolume(5); }), LV_ALIGN_RIGHT_MID, 0, 0);
+  marca = cartao(dock, 15, 36, 12, 3, T.a, LV_OPA_COVER, 2);
+  lv_obj_t *v = cartao(dock, 206, 4, 100, 32, lv_color_mix(BRANCO, T.b, 26), LV_OPA_COVER, 16);
+  lv_obj_set_style_clip_corner(v, true, 0);
+  volCheio = cartao(v, 0, 0, 30, 32, lv_color_mix(T.a, T.b, 110), LV_OPA_COVER, 16);
+  lv_obj_align(botaoRedondo(v, 32, IC_MENOS, &icones_tela, BRANCO, 0, [](lv_event_t *) { mudaVolume(-5); }), LV_ALIGN_LEFT_MID, 0, 0);
+  lv_obj_align(botaoRedondo(v, 32, IC_MAIS, &icones_tela, BRANCO, 0, [](lv_event_t *) { mudaVolume(5); }), LV_ALIGN_RIGHT_MID, 0, 0);
   lblVol = rotulo(v, &fonte_11, BRANCO, "--%");
   lv_obj_set_width(lblVol, 34);
   lv_obj_set_style_text_align(lblVol, LV_TEXT_ALIGN_CENTER, 0);
@@ -496,7 +581,7 @@ static lv_obj_t *grupo() {
   lv_obj_set_size(g, 304, LV_SIZE_CONTENT);
   lv_obj_set_style_bg_color(g, T.c, 0);
   lv_obj_set_style_bg_opa(g, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(g, 12, 0);
+  lv_obj_set_style_radius(g, 18, 0);
   lv_obj_set_flex_flow(g, LV_FLEX_FLOW_COLUMN);
   return g;
 }
@@ -521,7 +606,7 @@ static lv_obj_t *linha(lv_obj_t *g, const char *ic, uint32_t cor, const char *ti
     lv_obj_add_flag(l, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_bg_color(l, T.d, LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(l, LV_OPA_COVER, LV_STATE_PRESSED);
-    lv_obj_set_style_radius(l, 12, 0);
+    lv_obj_set_style_radius(l, 18, 0);
     lv_obj_add_event_cb(l, cb, LV_EVENT_CLICKED, ud);
   }
   return l;
@@ -835,21 +920,26 @@ static void abreAjustes(int p) {
              {"Bluetooth", AJ_MENU, ajBt}, {"Voz", AJ_MENU, ajVoz}, {"Papel e cores", AJ_MENU, ajCores},
              {"Esta telinha", AJ_MENU, ajTelinha}, {"Agora", -1, ajAgora}};
   int rol = telaAj && p == ajPagina ? lv_obj_get_scroll_y(corpoAj) : 0;
+  bool abriu = !telaAj, mesma = p == ajPagina, voltou = p >= 0 && ajPagina >= 0 && PAG[ajPagina].volta == p;
   if (telaAj) lv_obj_del(telaAj);
   telaAj = corpoAj = lblInfo = nullptr;
   ajSuja = false;
   ajPagina = p;
-  if (p < 0) return;
+  if (p < 0) {
+    uiEntra(dock, 0, 30, 200);
+    return;
+  }
   telaAj = cartao(lv_scr_act(), 0, 0, LARGURA, ALTURA, T.f, LV_OPA_COVER, 0);
   lv_obj_add_flag(telaAj, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_t *b = botaoRedondo(telaAj, 30, IC_VOLTAR, &icones_tela, T.c, LV_OPA_COVER, [](lv_event_t *e) { pedeAjustes(VALOR(e)); }, (void *)(intptr_t)PAG[p].volta);
-  lv_obj_set_pos(b, 8, 3);
+  lv_obj_t *b = botaoRedondo(telaAj, 32, IC_VOLTAR, &icones_tela, T.c, LV_OPA_COVER, [](lv_event_t *e) { pedeAjustes(VALOR(e)); }, (void *)(intptr_t)PAG[p].volta);
+  lv_obj_set_pos(b, 8, 4);
   lv_obj_set_ext_click_area(b, 14);
-  lv_obj_set_pos(rotulo(telaAj, &fonte_14, BRANCO, PAG[p].nome), 48, 9);
+  lv_obj_t *nome = rotulo(telaAj, &fonte_18, BRANCO, PAG[p].nome);
+  lv_obj_set_pos(nome, 50, 20 - fonte_18.line_height / 2);
   corpoAj = lv_obj_create(telaAj);
   lv_obj_remove_style_all(corpoAj);
-  lv_obj_set_pos(corpoAj, 8, 37);
-  lv_obj_set_size(corpoAj, 304, ALTURA - 37);
+  lv_obj_set_pos(corpoAj, 8, 42);
+  lv_obj_set_size(corpoAj, 304, ALTURA - 42);
   lv_obj_set_flex_flow(corpoAj, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(corpoAj, 6, 0);
   lv_obj_set_style_pad_bottom(corpoAj, 8, 0);
@@ -859,6 +949,8 @@ static void abreAjustes(int p) {
     lv_obj_update_layout(corpoAj);
     lv_obj_scroll_to_y(corpoAj, rol, LV_ANIM_OFF);
   }
+  if (abriu) uiEntra(corpoAj, 0, 56, 320);
+  else if (!mesma) uiEntra(corpoAj, voltou ? -64 : 64, 0, 320), uiEntra(nome, voltou ? -24 : 24, 0, 320);
   if (telaDescanso) lv_obj_move_foreground(telaDescanso);
 }
 
@@ -918,7 +1010,9 @@ static void aplicaVoz(const char *estado, const char *fala, const char *resposta
     telaVoz = cartao(lv_layer_top(), 0, 0, LARGURA, ALTURA, lv_color_hex(0), 90, 0);
     lv_obj_add_flag(telaVoz, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_move_background(telaVoz);  // o PIN continua por cima
-    lv_obj_t *p = cartao(telaVoz, 0, 82, LARGURA, 178, T.f, LV_OPA_COVER, 18);
+    lv_obj_t *p = cartao(telaVoz, 0, 82, LARGURA, 178, T.f, LV_OPA_COVER, 24);
+    vidro(p, LV_OPA_COVER);
+    uiEntra(p, 0, 158, 280);
     lblVozTit = rotulo(p, &fonte_14, T.a, "");
     lv_obj_set_pos(lblVozTit, 14, 10);
     lblVozFala = umaLinha(rotulo(p, &fonte_11, T.t, ""), 240);
@@ -1021,7 +1115,8 @@ static void aplicaFoto(const uint8_t *p, unsigned int n) {
 static void criaPin() {
   fundoPin = cartao(lv_layer_top(), 0, 0, LARGURA, ALTURA, lv_color_hex(0), 150, 0);
   lv_obj_add_flag(fundoPin, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_t *c = cartao(fundoPin, 15, 20, 290, 200, T.c, LV_OPA_COVER, 18);
+  lv_obj_t *c = cartao(fundoPin, 15, 20, 290, 200, T.c, LV_OPA_COVER, 24);
+  vidro(c, LV_OPA_COVER);
   lblPinTxt = rotulo(c, &fonte_14, BRANCO, "");
   lv_obj_set_width(lblPinTxt, 260);
   lv_label_set_long_mode(lblPinTxt, LV_LABEL_LONG_WRAP);
@@ -1056,7 +1151,10 @@ static void criaDescanso(lv_obj_t *scr) {
   lblDescFaixa = umaLinha(rotulo(telaDescanso, &fonte_11, lv_color_hex(0x6A6A6A), ""), 280);
   lv_obj_set_style_text_align(lblDescFaixa, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_align(lblDescFaixa, LV_ALIGN_BOTTOM_MID, 0, -18);
-  lv_obj_add_event_cb(telaDescanso, [](lv_event_t *) { lv_obj_add_flag(telaDescanso, LV_OBJ_FLAG_HIDDEN); }, LV_EVENT_PRESSED, nullptr);
+  lv_obj_add_event_cb(telaDescanso, [](lv_event_t *) {
+    lv_indev_wait_release(lv_indev_get_act());  // este toque so acorda: nao aperta o que estava embaixo
+    lv_obj_add_flag(telaDescanso, LV_OBJ_FLAG_HIDDEN);
+  }, LV_EVENT_PRESSED, nullptr);
   lv_obj_add_flag(telaDescanso, LV_OBJ_FLAG_HIDDEN);
 }
 
@@ -1081,7 +1179,7 @@ static void criaInterface() {
   casaCria(scr);      // telas da Casa por cima
   criaDescanso(scr);  // por cima de tudo, menos do que fica na camada de cima (PIN, Quíron e camera)
   criaPin();
-  if (volume >= 0) lv_label_set_text_fmt(lblVol, "%d%%", volume);
+  mostraVolume();
   atualizaInicio();
 }
 
@@ -1169,6 +1267,11 @@ static void uiLoop() {
     lv_area_t a = {0, (lv_coord_t)y1, LARGURA - 1, (lv_coord_t)y2};
     lv_obj_invalidate_area(fundoTela, &a);
   }
+  static bool naCasa = false;
+  if (casaAberta() != naCasa) {  // o tracinho corre entre o Inicio e a Casa
+    naCasa = !naCasa;
+    anima(marca, moveX, naCasa ? 0 : 80, naCasa ? 80 : 0, 260, lv_anim_path_ease_in_out);
+  }
   aplicaBrilho();
 }
 
@@ -1194,6 +1297,7 @@ static void aplicaCapa(const uint8_t *p, unsigned int n) {
     temCapa = TJpgDec.drawJpg(0, 0, p, n) == JDR_OK;
     lv_obj_invalidate(imgCapa);
     lv_obj_invalidate(miniCapa);
+    if (temCapa && tocandoAgora) uiEntra(imgCapa, 120, 0, 320);
   }
   atualizaInicio();
 }
@@ -1313,13 +1417,14 @@ static void aoMensagem(char *topico, byte *p, unsigned int n) {
       lv_label_set_text(lblPinTxt, txt.c_str());
       lv_label_set_text(lblPinCod, cod.c_str());
       mostraSe(linhaPinBotoes, tipo == "confirmar");
+      if (lv_obj_has_flag(fundoPin, LV_OBJ_FLAG_HIDDEN)) uiEntra(lv_obj_get_child(fundoPin, 0), 0, 70, 260);
       mostraSe(fundoPin, true);
     } else {
       mostraSe(fundoPin, false);
     }
   } else if (sub == "volume") {
     troca(volume, (int)v.toInt());
-    lv_label_set_text_fmt(lblVol, "%d%%", volume);
+    mostraVolume();
   } else if (sub == "bluetooth") {
     troca(btTexto, v);
     conectadoNome = v.startsWith("Conectado: ") ? v.substring(11) : "";
@@ -1343,6 +1448,10 @@ static void publicaDiag() {
   static const char *MOTIVOS[] = {"?", "ligou", "externo", "software", "panico", "watchdog int", "watchdog tarefa",
                                   "watchdog", "sono", "queda de tensao", "sdio"};
   int r = (int)esp_reset_reason();
+#ifdef TELINHA_TESTE
+  mqtt.publish((BASE + "telinha/teste/quadros").c_str(), (String(quadros) + " quadros, media " + String(quadros ? quadrosMs / quadros : 0) + " ms, pior " + String(quadroMax)).c_str());
+  quadros = quadrosMs = quadroMax = 0;
+#endif
   char b[260];
   snprintf(b, sizeof(b),
            "{\"reinicio\":\"%s\",\"uptime_s\":%lu,\"heap\":%u,\"heap_min\":%u,\"maior_bloco\":%u,"
@@ -1418,15 +1527,16 @@ static void atualizaDescanso(const char *hora, const char *data) {
   if (!telaDescanso) return;
   bool escondida = lv_obj_has_flag(telaDescanso, LV_OBJ_FLAG_HIDDEN);
   if (tocandoAgora || vozAberta() || camAberta) {
+    descansaEm = 0;
     if (!escondida) lv_obj_add_flag(telaDescanso, LV_OBJ_FLAG_HIDDEN);
     return;
   }
   if (escondida && descansoMin && lv_disp_get_inactive_time(nullptr) >= descansoMin * 60000UL) {
-    lv_obj_clear_flag(telaDescanso, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_foreground(telaDescanso);
-    escondida = false;
+    if (!descansaEm) descansaEm = millis();  // o resto e com a luz, em aplicaBrilho
+  } else if (descansaEm && lv_disp_get_inactive_time(nullptr) < 1000) {
+    descansaEm = 0;  // tocaram bem na hora de apagar
   }
-  if (!escondida) {
+  if (!escondida || descansaEm) {
     poe(lblDescRelogio, hora);
     poe(lblDescData, data);
     poe(lblDescFaixa, titulo.length() ? ("Pausado · " + titulo).c_str() : "");
@@ -1508,6 +1618,14 @@ void setup() {
   disp.ver_res = ALTURA;
   disp.flush_cb = flushTela;
   disp.draw_buf = &drawBuf;
+#ifdef TELINHA_TESTE  // quanto demora desenhar um quadro grande
+  disp.monitor_cb = [](lv_disp_drv_t *, uint32_t ms, uint32_t px) {
+    if (px < 20000 || printando) return;
+    quadros++;
+    quadrosMs += ms;
+    quadroMax = max(quadroMax, ms);
+  };
+#endif
   lv_disp_drv_register(&disp);
   static lv_indev_drv_t indev;
   lv_indev_drv_init(&indev);

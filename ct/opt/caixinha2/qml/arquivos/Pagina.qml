@@ -8,7 +8,8 @@ Item { id: a; readonly property real mg: width < 560 ? 14 : 22; readonly propert
     onVisibleChanged: if (visible) arq.atualiza(); else dn.aberto = false
     Component.onCompleted: arq.atualiza()
     Item { id: area; x: a.mg; y: 8; width: a.width - 2 * a.mg; height: a.height - 8 - 32 - (col.visible ? 84 : 0)
-        Loader { anchors.fill: parent; sourceComponent: a.qual === "inicio" ? pi : a.qual === "armazem" ? pa : a.qual === "rede" ? pr : a.qual === "fotos" ? pf : pp } }
+        Entra { alvo: lp; ao: arq.lugar === "inicio" ? 0 : arq.lugar.split("/").length + (a.qual === "pasta" ? 1 : 0) }
+        Loader { id: lp; anchors.fill: parent; sourceComponent: a.qual === "inicio" ? pi : a.qual === "armazem" ? pa : a.qual === "rede" ? pr : a.qual === "fotos" ? pf : pp } }
     Component { id: pi; Comeco { onNova: dn.pasta() } } Component { id: pa; Armazem { } } Component { id: pr; Rede { } } Component { id: pf; Fo.Galeria { onSaiu: arq.volta() } } Component { id: pp; Pasta { onNova: dn.pasta(); onRenomeia: f => dn.nome(f) } }
     Colar { id: col; x: a.mg; width: a.width - 2 * a.mg; y: a.height - 32 - height }
     // apagou: da para desfazer na hora

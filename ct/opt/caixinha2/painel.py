@@ -130,7 +130,9 @@ class Caixinha(QObject):
 
     # -- para a ponte da extensao (roda na linha do GLib, que aqui e a mesma da tela)
     def abre_link(self, u):
-        apps.lanca(apps.COMANDOS["chromium"] + [u])
+        nav = getattr(self, "nav", None)
+        if not (nav and nav.manda("abre", u=u)):      # aberto: aba nova na janela dele. Fechado: abre com o endereco
+            apps.lanca(apps.COMANDOS["chromium"] + [u])
         self.pedeAbrir.emit("chromium")
 
     def _aviso(self, texto, *_a):
@@ -397,7 +399,7 @@ def main():
     cx.tempo = Tempo(cx, wd, ds); rc("tp", cx.tempo)
     cx.arq = Arquivos(cx); cx.vid = Videos(cx); cx.ms = Acervo(cx, cx.arq)
     cx.gd, cx.fp = Guardados(cx, cx.arq), Ftp(cx, cx.arq)
-    cx.nav = Navegador(cx); cx.dl = Baixas(cx, cx.nav, cx.gd, cx.arq); rc("dl", cx.dl)
+    cx.nav = Navegador(cx); cx.nav.ouve("falha", lambda m: apps.lanca(apps.COMANDOS["chromium"] + [m["u"]]) if m.get("f") == "abre" and str(m.get("u", "")).startswith("http") else None); cx.dl = Baixas(cx, cx.nav, cx.gd, cx.arq); rc("dl", cx.dl)
     cx.pq = Pesquisa(cx, cx.nav); rc("pq", cx.pq)
     cx.ft = Fotos(cx, cx.arq, cx.gd); rc("ft", cx.ft)
     rc("gd", cx.gd); rc("fp", cx.fp)

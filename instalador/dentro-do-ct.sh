@@ -74,6 +74,10 @@ if tem chromium; then  # a extensao da casa: downloads na barra e a janela de bu
   mkdir -p /etc/chromium/native-messaging-hosts /usr/share/chromium/extensions
   cp -a "$SRC/etc/chromium/native-messaging-hosts/." /etc/chromium/native-messaging-hosts/
   cp -a "$SRC/usr/share/chromium/extensions/." /usr/share/chromium/extensions/; chmod 755 /usr/local/bin/caixinha-navegador
+  # link clicado em qualquer app abre uma aba no Chromium de sempre
+  mkdir -p /usr/share/applications; cp "$SRC/usr/share/applications/caixinha-link.desktop" /usr/share/applications/; chmod 755 /usr/local/bin/caixinha-link
+  install -d -o som -g "$(id -gn som)" /home/som/.config
+  for t in http https; do runuser -u som -- env HOME=/home/som XDG_CONFIG_HOME=/home/som/.config xdg-mime default caixinha-link.desktop "x-scheme-handler/$t" || true; done
 fi
 cp "$SRC/etc/mpd.conf" /etc/mpd.conf
 if [ -d /etc/ssh/sshd_config.d ]; then  # terminal pelo app do Windows: so por chave

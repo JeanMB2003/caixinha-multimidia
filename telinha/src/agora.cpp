@@ -45,7 +45,10 @@ static void ficha(lv_obj_t *pai, const char *ic, const String &txt, const String
   lv_obj_set_size(f, LV_SIZE_CONTENT, 24);
   lv_obj_set_style_radius(f, 12, 0);
   lv_obj_set_style_bg_color(f, T.f, 0);
-  lv_obj_set_style_bg_opa(f, 170, 0);
+  lv_obj_set_style_bg_opa(f, 190, 0);
+  lv_obj_set_style_border_width(f, 1, 0);
+  lv_obj_set_style_border_color(f, lv_color_white(), 0);
+  lv_obj_set_style_border_opa(f, 34, 0);
   lv_obj_set_style_pad_hor(f, 9, 0);
   lv_obj_set_style_pad_column(f, 5, 0);
   lv_obj_set_flex_flow(f, LV_FLEX_FLOW_ROW);

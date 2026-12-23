@@ -2,6 +2,7 @@ import QtQuick
 import "relogio/Tempo.js" as T
 import "abrir"
 import "bandeja" as Bj
+import "relogio" as Re
 import "guardados" as Gd
 // barra: em pe 6 lugares e ate 5 fixados; deitada 13 e 12. Com mais apps abertos, o ultimo lugar vira o "+N" (BarraMais.qml)
 Rectangle {
@@ -99,8 +100,15 @@ Rectangle {
         arrasto.encaixa(xDe(k), raiz.height - 46, 46, () => { if (novo && String(novo) !== String(fixos)) guardaFixos(novo) })
     }
 
-    // tocar: inicio. Segurar: gaveta de apps
-    Redondo { icone: "radio_button_unchecked"; tam: 48; x: 10; anchors.verticalCenter: parent.verticalCenter; onTocou: raiz.vaiInicio(); onSegurou: raiz.gaveta = !raiz.gaveta }
+    // tocar: inicio. Segurar (ou botao direito): gaveta de apps
+    // mouse parado em cima dele: um anel se completa e a gaveta abre. Depois de clicar, so de novo quando o mouse sair e voltar
+    Item { id: pa; property bool feito: false; readonly property bool conta: hv.hovered && !feito && !raiz.gaveta && !arrasto.ativo; x: 7; width: 54; height: 54; anchors.verticalCenter: parent.verticalCenter; z: 1
+        onContaChanged: if (conta) enche.restart(); else { enche.stop(); an.v = 0 }
+        Connections { target: raiz; function onGavetaChanged() { pa.feito = true } }
+        Re.Anel { id: an; anchors.fill: parent; esp: 3; v: 0; cor: raiz.realce; visible: v > 0 }
+        SequentialAnimation { id: enche; PauseAnimation { duration: 150 } NumberAnimation { target: an; property: "v"; from: 0; to: 1; duration: 500 } ScriptAction { script: { pa.feito = true; raiz.gaveta = true } } } }
+    Redondo { HoverHandler { id: hv; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; onHoveredChanged: if (!hovered) pa.feito = false }
+        direito: true; icone: "radio_button_unchecked"; tam: 48; x: 10; anchors.verticalCenter: parent.verticalCenter; onTocou: { pa.feito = true; raiz.vaiInicio() } onSegurou: raiz.gaveta = !raiz.gaveta }
 
     Item {
         id: faixa

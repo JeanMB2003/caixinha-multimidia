@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Links da Caixinha
+Comment=Links de outros apps (Telegram, WhatsApp...) abrem no Chromium pela propria caixinha
+Exec=/usr/local/bin/caixinha-link %u
+Icon=chromium
+NoDisplay=true
+MimeType=x-scheme-handler/http;x-scheme-handler/https;

@@ -11,8 +11,8 @@ Column { id: p
     readonly property bool emCima: lugar[0] === "c" || raiz.central || raiz.gaveta || raiz.guardados || raiz.mais || raiz.bandeja || ajustesSolto.aberto      // com um painel aberto embaixo, o aviso sobe para nao tampar
     readonly property real chao: Math.min(raiz.pe - 14, aparece.vista ? aparece.y - 12 : 9999, raiz.kronosY - 14)
     y: emCima ? 14 : chao - height
-    Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-    move: Transition { NumberAnimation { property: "y"; duration: 200; easing.type: Easing.OutCubic } }
+    Behavior on y { enabled: m.count > 0; NumberAnimation { duration: 340; easing.type: Easing.InOutCubic } }
+    move: Transition { NumberAnimation { property: "y"; duration: 260; easing.type: Easing.OutCubic } }
     function poe(id, renova) {
         var a = av.lista.find(x => x.id === id); if (!a) return
         for (var i = 0; i < r.count; i++) { var w = r.itemAt(i); if (w && w.uid === id) { w.item.a = a; w.item.renova(); return } }
@@ -22,12 +22,17 @@ Column { id: p
     function tira(id) { for (var i = 0; i < m.count; i++) if (m.get(i).uid === id) { m.remove(i); return } }
     function responde(id) { poe(id, false); for (var i = 0; i < r.count; i++) if (r.itemAt(i).uid === id) r.itemAt(i).item.responde() }
     function limpa() { m.clear() }
+    // a central ja mostra a lista: as mensagens que estavam na tela se recolhem, em vez de voar por cima dela
+    Connections { target: raiz; function onCentralChanged() { if (raiz.central && aj.v.central.avisos !== false) for (var i = 0; i < r.count; i++) { var w = r.itemAt(i); if (w && w.item && !w.item.a.cam && !w.item.respondendo) w.item.sai() } } }
     ListModel { id: m }
     Repeater { id: r; model: m
         Loader { id: ld; required property string uid; required property bool msg; property bool anda: false
             width: item ? item.larg : 0; x: p.lugar[1] === "e" ? 0 : p.lugar[1] === "c" ? (p.width - width) / 2 : p.width - width
             Behavior on width { enabled: ld.anda; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
             Timer { interval: 250; running: true; onTriggered: ld.anda = true }
+            // entra pelo lado dele: da borda da direita, da esquerda, ou de cima/baixo quando fica no meio
+            property real ent: 0; NumberAnimation on ent { from: 0; to: 1; duration: 380; easing.type: Easing.OutCubic }
+            transform: Translate { x: (1 - ld.ent) * (p.lugar[1] === "e" ? -120 : p.lugar[1] === "c" ? 0 : 120); y: p.lugar[1] === "c" ? (1 - ld.ent) * (p.emCima ? -70 : 70) : 0 }
             function poe(cam, tam) { setSource(cam ? "CartaoCam.qml" : "Cartao1.qml", Object.assign({ a: av.lista.find(x => x.id === uid) || ({ titulo: "", texto: "", acoes: [], segundos: 1 }), escolhido: tam || Qt.binding(() => ld.msg ? "p" : p.tam) }, cam ? {} : { soMsg: ld.msg })) }
             Component.onCompleted: { var x = av.lista.find(x => x.id === uid); poe(!!x && !!x.cam && aj.v.notif_pip && !msg && p.tam !== "p", "") }
             Connections { target: item; function onAcabou() { p.tira(ld.uid) } function onCresceu() { Qt.callLater(ld.poe, true, "m") } } } }

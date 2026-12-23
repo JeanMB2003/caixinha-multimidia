@@ -1,0 +1,6 @@
+#!/bin/sh
+# caixinha-link <endereco>: link tocado em outro app. A caixinha abre no Chromium e traz ele para a frente.
+# (Sozinho, o Chromium nao achava a tela quando estava fechado, e aberto ele ficava escondido atras.)
+case "$1" in http://*|https://*) ;; *) exit 1;; esac
+u=$(printf %s "$1" | sed "s/'/%27/g; s/\\\\/%5C/g")
+gdbus call --session --dest br.casa.multimidia --object-path /br/casa/multimidia --method org.gtk.Actions.Activate link "[<'$u'>]" "{}" >/dev/null 2>&1

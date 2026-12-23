@@ -12,6 +12,8 @@ QtObject {
     property real px; property real py         // dedo, na tela
     property bool andou: false
     property bool fora: false                  // em cima do "remover"
+    property string lixeira: ""                // o icone da Lixeira embaixo do dedo: soltar ali tambem remove
+    property point bocal: Qt.point(0, 0)       // para onde o removido e puxado
     property bool naBarra: false
     property bool ok: false
     property string grupo: ""
@@ -32,7 +34,10 @@ QtObject {
     function leva(x, y) { andou = true; px = x; py = y; segue() }
     function segue() {
         x0 = px + ini.rolou - dx; y0 = py - dy
-        fora = py < 64
+        fora = py < 64; var lx = "", pg0 = Math.round(ini.rolou / ini.width)
+        if (!fora) for (var k = 0; k < ini.model.count; k++) { var z = ini.model.get(k); if (z.tipo !== "app" || z.pag !== pg0 || z.uid === ini.levado || JSON.parse(z.cfgt).app !== "lixeira") continue; var zi = ini.itemDe(z.uid); if (zi && Math.hypot(px + ini.rolou - zi.x - zi.width / 2, py - zi.y - zi.height * .4) < 40) { lx = z.uid; bocal = Qt.point(zi.x + zi.width / 2 - ini.rolou, zi.y + zi.height * .4) } }
+        if (fora) bocal = Qt.point(ini.width / 2, 36)
+        lixeira = lx; if (lx) fora = true
         var ap = o && o.tipo === "app"; naBarra = !!ap && py > ini.height - 78 && !ini.editando
         raiz.barraItem.abreEspaco(naBarra ? px : -1)
         // borda: outra pagina
@@ -59,12 +64,12 @@ QtObject {
     property Timer demora: Timer { interval: m.o && m.o.tipo === "app" ? 220 : 420; onTriggered: m.grupo = m.talvez }
     property Timer borda: Timer { interval: 600; repeat: true; onTriggered: { var n = ini.listaPg.currentIndex + m.lado; if (ini.levado && n >= 0 && n < ini.listaPg.count) ini.listaPg.currentIndex = n } }
     property Connections c: Connections { target: ini; function onRolouChanged() { if (ini.levado !== "" && m.andou) m.segue() } }
-    function larga() { if (ini.novoDaPasta) { var n = ini.pega(ini.novoDaPasta); if (n && !guardou) ini.remove(ini.novoDaPasta); if (!guardou) ini.novoDaPasta = "" } guardou = false; borda.stop(); demora.stop(); lado = 0; talvez = ""; grupo = ""; ok = false; fora = false; limpa(); raiz.barraItem.abreEspaco(-1); ini.levado = ""; andou = false }
+    function larga() { if (ini.novoDaPasta) { var n = ini.pega(ini.novoDaPasta); if (n && !guardou) ini.remove1(ini.novoDaPasta); if (!guardou) ini.novoDaPasta = "" } guardou = false; borda.stop(); demora.stop(); lado = 0; talvez = ""; grupo = ""; ok = false; fora = false; lixeira = ""; limpa(); raiz.barraItem.abreEspaco(-1); ini.levado = ""; andou = false }
     function solta() {
         var u = ini.levado, a = andou
         if (!u) return
         if (!a) return larga()
-        if (fora) { guardou = true; var ms = ini.marcados.indexOf(u) >= 0 ? ini.marcados : [u]; larga(); ini.marcados = []; ms.forEach(x => ini.remove(x)); return }
+        if (fora) { guardou = true; var ms = ini.marcados.indexOf(u) >= 0 ? ini.marcados : [u], bx = bocal.x, by = bocal.y; ms.forEach(x => ini.remove(x, bx, by)); larga(); ini.marcados = []; return }
         if (naBarra) { var id = JSON.parse(o.cfgt).app; raiz.barraItem.recebe(id); return larga() }     // vindo da pasta, continua nela
         if (grupo) { var g = grupo; guardou = true; larga(); return ini.agrupa(u, g) }
         if (ok) { muda.forEach(x => ini.poe(x.uid, { col: x.col, lin: x.lin })); var dp = aPag - o.pag, dc = aCol - o.col, dl = aLin - o.lin; ini.poe(u, o.livre ? { pag: aPag, col: aCol, lin: aLin, dx: ox, dy: oy } : { pag: aPag, col: aCol, lin: aLin }); guardou = true; var pg = aPag; larga(); if (ini.marcados.indexOf(u) >= 0) ini.levaMarcados(u, dp, dc, dl); ini.listaPg.currentIndex = pg; return } cx.aviso(ini.appDa(ini.pagina) ? "Esta página é do app " + raiz.nomeApp(ini.appDa(ini.pagina)) : "Não cabe aqui: algum widget está fixo ou a página está cheia")

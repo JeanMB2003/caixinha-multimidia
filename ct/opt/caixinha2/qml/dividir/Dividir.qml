@@ -2,7 +2,9 @@ import QtQuick
 import ".."
 // metade vazia: escolher o segundo app. Tres jeitos (cartoes | gaveta | fileira); o ultimo escolhido vira o padrao
 Item { id: d
-    readonly property bool vazia: raiz.dividida && (!raiz.a || !raiz.b)
+    readonly property bool vazia: raiz.dividida && (!raiz.a || !raiz.b) && !(voo.reserva && voo.indo)
+    property bool segura: false      // ja tem dono, mas a folha dele ainda esta crescendo por cima
+    Connections { target: voo; function onFaseChanged() { if (voo.fase !== "voa") d.segura = false } }
     readonly property int fica: raiz.a || raiz.b                  // o app que ja esta na tela
     readonly property string modo: aj.v.seg_app
     readonly property bool faixa: modo === "fileira" && !todos && !raiz.paisagem    // so uma faixa: o primeiro app continua grande
@@ -10,20 +12,24 @@ Item { id: d
     property bool todos: false
     property string busca: ""
     readonly property var modos: [["cartoes", "view_carousel"], ["gaveta", "apps"], ["fileira", "view_stream"]]
-    visible: vazia || entra > 0; clip: true
-    property real entra: vazia ? 1 : 0; Behavior on entra { enabled: d.vazia; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }      // o mesmo tempo e a mesma curva do app que encolhe (Janela.qml)
+    visible: vazia || entra > 0 || aquece; clip: true
+    // desenhar tudo isto pela primeira vez e o que travava ao dividir: depois que a lista muda, ela e desenhada uma vez fora da tela, com a caixinha parada
+    property bool aquece: false
+    Timer { id: esquenta; interval: 1800; onTriggered: { if (d.visible || voo.ativo || raiz.gaveta || raiz.central) { restart(); return } d.aquece = true; esfria.restart() } }
+    Timer { id: esfria; interval: 250; onTriggered: d.aquece = false }
+    property real entra: vazia || segura ? 1 : 0; Behavior on entra { enabled: d.vazia; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }      // o mesmo tempo e a mesma curva do app que encolhe (Janela.qml)
     // de que lado esta: so muda enquanto a metade esta vazia; saindo, some por onde entrou
     property bool segunda: true
     Binding { target: d; property: "segunda"; value: !!raiz.a; when: d.vazia && d.fica > 0; restoreMode: Binding.RestoreNone }
     readonly property var parte: raiz.metade(segunda ? "baixo" : "cima", raiz.corte)
     transform: Translate { x: raiz.paisagem ? (1 - d.entra) * (d.segunda ? d.width : -d.width) : 0; y: raiz.paisagem ? 0 : (1 - d.entra) * (d.segunda ? d.height : -d.height) }
     x: parte.x; y: parte.y; width: parte.w; height: parte.h; readonly property real util: width - 48
-    onVaziaChanged: { if (vazia) monta(); todos = false; busca = ""; Qt.callLater(acerta) }
+    onVaziaChanged: { if (!vazia && raiz.dividida && voo.fase === "voa") segura = true; if (vazia) monta(); todos = false; busca = ""; Qt.callLater(acerta) }
     onFaixaChanged: acerta()
     onModoChanged: { todos = false; busca = "" }
     function acerta() { if (vazia && !raiz.mexeCorte) raiz.corte = !faixa ? raiz.vao / 2 : raiz.a ? raiz.areaH - altFaixa - 7 : altFaixa + 7 }
     function inverte() { var q = raiz.a; raiz.a = raiz.b; raiz.b = q; raiz.versao++; acerta() }
-    function pega(id) { raiz.corte = raiz.vao / 2; raiz.abre(id, raiz.a ? "baixo" : "cima", 0, 0) }
+    function pega(id) { if (faixa) raiz.corte = raiz.vao / 2; raiz.abre(id, raiz.a ? "baixo" : "cima", 0, 0) }
     // o que da para por aqui: os abertos (o usado por ultimo primeiro) e o resto (os da barra primeiro).
     // Fica montado mesmo fora da tela: assim entra junto com o app que encolhe, sem esperar os icones nascerem
     property var abertos: []
@@ -39,6 +45,15 @@ Item { id: d
     Connections { target: cx; function onMudou() { depois.restart() } function onBarraMudou() { depois.restart() } }
     Component.onCompleted: depois.start()
     readonly property var lista: { if (modo === "cartoes") return resto.filter(i => !abertos.some(x => x.id === i)); var q = raiz.simples(busca.trim()); return q ? resto.filter(i => raiz.simples(raiz.app(i).nome).indexOf(q) >= 0) : resto }
+    // as listas mudam so no que mudou: quem ja tem icone montado fica como esta (refazer tudo era a demora ao dividir)
+    ListModel { id: mGrade } ListModel { id: mAbertos }
+    function acertaLista(m, l) {
+        for (var i = m.count - 1; i >= 0; i--) if (!l.some(x => x.id === m.get(i).id && x.uid === m.get(i).uid)) m.remove(i)
+        for (i = 0; i < l.length; i++) { var k = -1; for (var j = i; j < m.count; j++) if (m.get(j).id === l[i].id && m.get(j).uid === l[i].uid) { k = j; break }
+            if (k < 0) m.insert(i, l[i]); else if (k !== i) m.move(k, i, 1) } }
+    onRestoChanged: esquenta.restart()
+    onListaChanged: acertaLista(mGrade, lista.map(i => ({ id: i, uid: 0 })))
+    onAbertosChanged: { acertaLista(mAbertos, abertos); esquenta.restart() }
     readonly property var poucos: { var l = abertos.map(x => x.id); return l.concat(resto.filter(i => l.indexOf(i) < 0)).slice(0, 5) }
 
     Fundo { x: -d.x; y: -d.y; width: raiz.width; height: raiz.height; liso: true }
@@ -61,11 +76,11 @@ Item { id: d
             Repeater { model: d.faixa ? d.poucos : []; IconeApp { required property string modelData; ident: modelData; bola: 70; width: 112; aoTocar: () => d.pega(modelData) } }
             Item { width: 112; height: 104; Rectangle { width: 70; height: 70; radius: 35; x: 21; color: Qt.rgba(1, 1, 1, mt.pressed ? .26 : .14); Icone { anchors.centerIn: parent; text: "apps"; tam: 34 } }
                 Txt { width: parent.width; anchors.bottom: parent.bottom; horizontalAlignment: Text.AlignHCenter; tam: 15; text: "Todos" } MouseArea { id: mt; anchors.fill: parent; onClicked: d.todos = true } } }
-        Loader { id: ab; active: d.modo === "cartoes" && d.abertos.length > 0; visible: active; width: parent.width; height: active ? 218 : 0; sourceComponent: Abertos { itens: d.abertos; aoPegar: id => d.pega(id) } }
+        Loader { id: ab; active: d.modo === "cartoes" && d.abertos.length > 0; visible: active; width: parent.width; height: active ? 218 : 0; sourceComponent: Abertos { itens: mAbertos; aoPegar: id => d.pega(id) } }
         Loader { id: bu; active: !d.faixa && d.modo !== "cartoes"; visible: active; width: parent.width; height: active ? 82 : 0; sourceComponent: Item { Campo { y: 6; width: d.util; height: 46; radius: 23; border.width: 0; color: Qt.rgba(1, 1, 1, ativo ? .2 : .12); icone: "search"; dica: "Buscar apps"; onEscreveu: s => d.busca = s } } }
         Txt { id: ou; visible: ab.active; y: ab.height; text: "Outros apps"; tam: 14; opacity: .75 }
         GridView { visible: !d.faixa; y: ab.height + bu.height + (ab.active ? 28 : 0); width: d.util; height: parent.height - y; clip: true; cellWidth: Math.floor(d.util / Math.floor(d.util / 130)); cellHeight: 122; boundsBehavior: Flickable.StopAtBounds; bottomMargin: 20
-            model: d.faixa ? [] : d.lista
-            delegate: Item { id: ei; required property string modelData; width: GridView.view.cellWidth; height: 122; IconeApp { ident: ei.modelData; anchors.horizontalCenter: parent.horizontalCenter; y: 4; width: 124; aoTocar: () => d.pega(ei.modelData) } } }
+            model: mGrade; cacheBuffer: 1200; reuseItems: true
+            delegate: Item { id: ei; required property var model; readonly property string ident: model.id; width: GridView.view.cellWidth; height: 122; IconeApp { ident: ei.ident; anchors.horizontalCenter: parent.horizontalCenter; y: 4; width: 124; aoTocar: () => d.pega(ei.ident) } } }
         Txt { visible: !d.faixa && !d.lista.length && !!d.busca; y: 104; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: "Nenhum app com esse nome"; opacity: .7 } }
 }

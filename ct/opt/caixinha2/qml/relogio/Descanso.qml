@@ -37,10 +37,12 @@ Item {
     // ---- quem divide a tela: relogio, avisos embaixo dele e o player no pe. O relogio sobe e, se preciso, encolhe: nada cobre nada
     readonly property bool comPlayer: descansa.player && !escuro && !!cx.faixa.titulo
     readonly property real pe: comPlayer ? 156 * s : 24 * s
-    readonly property real precisa: lt.fim + (28 + ex.alto) * s - lt.topo
+    // so o relogio encolhe: o aviso fica no tamanho escolhido nos Ajustes
+    readonly property real soRelogio: lt.fim + 28 * s - lt.topo
     readonly property bool aperta: comPlayer || ex.vista
-    property real ek: aperta ? Math.min(1, (height - pe - 40 * s) / precisa) : 1; Behavior on ek { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
-    property real ey: aperta ? Math.max(40 * s, Math.min(lt.topo, height - pe - precisa * Math.min(1, (height - pe - 40 * s) / precisa))) - lt.topo : 0; Behavior on ey { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
+    readonly property real cabeEk: aperta ? Math.max(.4, Math.min(1, (height - pe - 40 * s - ex.alto * s) / soRelogio)) : 1
+    property real ek: cabeEk; Behavior on ek { NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
+    property real ey: aperta ? Math.max(40 * s, Math.min(lt.topo, height - pe - soRelogio * cabeEk - ex.alto * s)) - lt.topo : 0; Behavior on ey { NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
 
     // ---- relogio: em pe, horas em cima dos minutos; deitada, lado a lado
     component Numero: Text { id: n; property real meio; property real base
@@ -67,10 +69,11 @@ Item {
         Letras { id: ls; cor: d.claro ? "white" : "black"; visible: false; layer.enabled: d.visible }
         MultiEffect { y: 4 * d.s; width: d.width; height: d.height; visible: d.e < 1; source: ls; autoPaddingEnabled: false; blurEnabled: true; blurMax: 40; blur: 1; opacity: .32 }
         Letras { id: lt; cor: d.cor }
-        Extras { id: ex; escuro: d.escuro; cor: d.cor; width: d.width / d.s; scale: d.s; transformOrigin: Item.Top; anchors.horizontalCenter: parent.horizontalCenter; y: lt.fim + 28 * d.s } }
+        Extras { id: ex; onChegando: d.endireita(); teto: d.deitada ? 340 : 560; escuro: d.escuro; cor: d.cor; width: d.width / d.s; scale: d.s / d.ek; transformOrigin: Item.Top; anchors.horizontalCenter: parent.horizontalCenter; y: lt.fim + 28 * d.s } }
     // o relogio nunca fica parado no mesmo ponto: nao marca a tela
-    Timer { interval: 45000; repeat: true; running: d.cobre && descansa.antiburn; onTriggered: { var r = d.escuro ? 110 : 26, a = (Math.random() * 2 - 1) * r, b = (Math.random() * 2 - 1) * r; if (d.deitada) rel.anda(a * 1.6, b * .5, 3000); else rel.anda(a * .6, b, 3000) } }
+    Timer { interval: 45000; repeat: true; running: d.cobre && descansa.antiburn && !ex.vista; onTriggered: { var r = d.escuro ? 110 : 26, a = (Math.random() * 2 - 1) * r, b = (Math.random() * 2 - 1) * r; if (d.deitada) rel.anda(a * 1.6, b * .5, 3000); else rel.anda(a * .6, b, 3000) } }
     onEscuroChanged: if (!escuro) rel.anda(0, 0, 600)
+    function endireita() { rel.anda(0, 0, 520) }      // chegou aviso: o relogio, que passeia para nao marcar a tela, volta para o meio
     onAbertoChanged: if (aberto) { rel.anda(0, 0, 1); raiz.gaveta = false; raiz.central = false; raiz.mais = false; raiz.teclado = false; menuApp.aberto = false }
 
     Txt { anchors.horizontalCenter: parent.horizontalCenter; y: d.height - 54 * d.s - height / 2; visible: !d.pede; text: d.escuro ? "toque para acordar" : "toque na tela para voltar"; tam: 18 * d.s; font.weight: Font.Light; color: d.cor; opacity: d.aperta ? 0 : rel.opacity * (.6 - .35 * d.e); Behavior on opacity { NumberAnimation { duration: 250 } } }

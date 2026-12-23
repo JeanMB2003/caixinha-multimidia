@@ -448,7 +448,8 @@ private:
     {
         static const QMap<int, Qt::MouseButton> m = {{0x110, Qt::LeftButton}, {0x111, Qt::RightButton}, {0x112, Qt::MiddleButton}, {0x113, Qt::BackButton}, {0x114, Qt::ForwardButton}};
         const auto b = m.value(c, Qt::NoButton);
-        if (b == Qt::NoButton || on == bool(botoes & b)) return;
+        if (b == Qt::NoButton || (!on && !(botoes & b))) return;
+        if (on && (botoes & b)) botao(c, false); // o "soltar" anterior se perdeu no caminho: sem isto o clique novo tambem se perdia
         botoes.setFlag(b, on);
         mouse(on ? QEvent::MouseButtonPress : QEvent::MouseButtonRelease, b);
     }
