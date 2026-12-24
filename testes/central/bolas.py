@@ -13,7 +13,7 @@ def passos(r):
     r.dv = r.win.contentItem()
     acha = lambda *ps: next(x for x in r.todos(r.dv) if all(x.property(p) is not None for p in ps))
     s, c = acha("troca", "aberto", "vista", "subindo"), acha("pag", "deFora", "energia")
-    for nome, espera in (("Papel de parede", "papel"), ("Não perturbe", "dnd"), ("Modo noturno", "tela"), ("Descanso", "descanso"), ("Bluetooth", "bluetooth")):
+    for nome, espera in (("Papel de parede", "papel"), ("Não perturbe", "dnd"), ("Modo noturno", "noturno"), ("Descanso", "descanso"), ("Bluetooth", "bluetooth")):
         manda("faz inicio"); yield 1.2
         manda("faz central"); yield 1.8
         x = r.item(nome)

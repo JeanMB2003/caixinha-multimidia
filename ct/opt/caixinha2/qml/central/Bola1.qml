@@ -13,7 +13,7 @@ Item { id: t; property string tipo; property bool vivo: true; height: 86
         case "relogio": acoes.faz("abrir", "relogio"); break
         case "servidor": centralItem.vai("monitor"); break
         case "foto": raiz.central = false; fotoDepois.start(); break } }
-    readonly property string pagina: ({ dnd: "dnd", noite: "tela", descanso: "descanso", kronos: "voz", papel: "papel", teclado: "teclado" })[tipo] || ""
+    readonly property string pagina: ({ dnd: "dnd", noite: "noturno", descanso: "descanso", kronos: "voz", papel: "papel", teclado: "teclado" })[tipo] || ""
     Timer { id: fotoDepois; interval: 450; onTriggered: acoes.faz("foto_tela") }
     readonly property Item bolaLuz: bl
     Rectangle { id: bl; width: 56; height: 56; radius: 28; anchors.horizontalCenter: parent.horizontalCenter; color: t.on ? raiz.realce : Qt.rgba(1, 1, 1, m.pressed ? .24 : .10); scale: m.pressed ? .92 : 1; Behavior on scale { NumberAnimation { duration: 110 } }
