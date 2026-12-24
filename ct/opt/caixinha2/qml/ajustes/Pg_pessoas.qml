@@ -6,7 +6,7 @@ import "../barras"
 Column { id: pp; spacing: 12; property bool novo: false; readonly property var e: pes.estado; readonly property bool ok: !!e.ok; Component.onCompleted: pes.le()
     function vai(n) { if (!n.trim()) return; pes.comeca(n); a.vai("cadastro") }
     Caixa { Lin { icone: "shield"; cor: "#1F9D63"; nome: "Separar a voz do fundo"; sub: "Deixa a TV e o barulho de fora"; Chave { enabled: pp.ok; valor: !!pp.e.separar; onMudou: v => pes.poe("separar", v) } }
-        Lin { icone: "block"; cor: "#5F6B8A"; nome: "Bloquear desconhecidos"; sub: pp.e.bloquear ? "Só quem está na lista pode falar" : "Todo mundo pode falar com o Quíron"; Chave { enabled: pp.ok; valor: !!pp.e.bloquear; onMudou: v => pes.poe("bloquear", v) } } }
+        Lin { icone: "block"; cor: "#5F6B8A"; nome: "Bloquear desconhecidos"; sub: pp.e.bloquear ? "Só quem está na lista pode falar" : "Todo mundo pode falar com o assistente"; Chave { enabled: pp.ok; valor: !!pp.e.bloquear; onMudou: v => pes.poe("bloquear", v) } } }
     Rotulo { text: "Pessoas cadastradas" }
     Caixa { Lin { visible: !(pp.e.pessoas || []).length; nome: pp.e.erro || (pp.ok ? "Ninguém cadastrado" : "Perguntando ao IA Local…") }
         Repeater { id: rp; readonly property var de: pp.e.pessoas || []; model: de.length

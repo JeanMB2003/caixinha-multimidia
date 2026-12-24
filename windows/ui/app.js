@@ -1,7 +1,7 @@
 // Janela principal: menu, troca de telas e o estado que vem do processo principal
 let est, tela = 'inicio', atual = '', tocadores = [], comSom = false;
 const $ = (i) => document.getElementById(i);
-const TELAS = [['inicio', 'painel', 'Início'], ['cameras', 'cam', 'Câmeras'], ['casa', 'home', 'Casa'], ['caixinha', 'spk', 'Caixinha', 1], ['conexoes', 'bt', 'Bluetooth e rede', 1], ['links', 'link', 'Links'], ['arquivos', 'pasta', 'Arquivos', 1], ['ia', 'chip', 'IA local', 1], ['sistema', 'monitor', 'Sistema', 1], ['alertas', 'bell', 'Alertas'], ['servicos', 'srv', 'Serviços'], ['extensao', 'ext', 'Extensão', 1], ['ajustes', 'gear', 'Ajustes']];
+const TELAS = [['inicio', 'painel', 'Início'], ['cameras', 'cam', 'Câmeras'], ['casa', 'home', 'Casa'], ['caixinha', 'spk', 'Caixinha', 1], ['conexoes', 'bt', 'Bluetooth e rede', 1], ['links', 'link', 'Links'], ['arquivos', 'pasta', 'Arquivos', 1], ['ia', 'voz', 'Assistente de voz', 1], ['sistema', 'monitor', 'Sistema', 1], ['alertas', 'bell', 'Alertas'], ['servicos', 'srv', 'Serviços'], ['extensao', 'ext', 'Extensão', 1], ['ajustes', 'gear', 'Ajustes']];
 const MAE = { cxajustes: 'caixinha', controle: 'caixinha', ftp: 'arquivos', kronos: 'ia', papel: 'ajustes' }; // páginas que abrem de dentro de outra
 const SIT = { conectado: 'Conectado', conectando: 'Conectando', caiu: 'Sem conexão', 'sem-endereco': 'Falta o endereço', parado: 'Parado' };
 const titulo = (a, b, ...r) => el('div', { class: 'linha quebra' }, el('div', { class: 'cresce' }, el('h1', {}, a), el('span', { class: 'sub' }, b)), r);
@@ -37,16 +37,16 @@ function vai(k) { desenha.vez++; if (k === 'cameras' && tela !== 'cameras' && mo
 const DEPENDE = {
   inicio: () => [est.config.inicio, est.config.inicioCasa, est.cameras, est.frigate.base, est.ha.estado, est.config.fixados, est.config.links, est.config.semCaixinha, est.config.nomes, est.config.caixinha, est.cx.estado, est.cx.dados && [est.cx.dados.bt_ligado, est.cx.dados.conectado]],
   cameras: () => [est.cameras, est.frigate.base, est.cameras.length ? 0 : [est.frigate.estado, est.frigate.detalhe], est.config.semCaixinha],
-  casa: () => [est.ha.estado, est.ha.detalhe, est.ha.via, est.config.ha, est.config.fixados, est.config.nomes, est.cx.estado],
+  casa: () => [est.ha.estado, est.ha.detalhe, est.ha.via, est.config.ha, est.config.fixados, est.config.nomes, est.cx.estado, casaVer === 'deck' && [est.config.deck, est.cameras, est.frigate.base, !!est.cx.dados]],
   alertas: () => [est.cameras, est.pausadoAte, est.ha.estado, est.config.regras, est.config.haRegras, { ...est.config.pip, x: est.config.pip.x === null, y: 0, largura: 0 }, est.config.quieto, est.telas],
   ajustes: () => [est.config, est.iniciar, est.ha.estado, est.frigate.estado, est.cx.estado, est.cameras.length], cxajustes: () => [chaveCx(), est.cx.dados && est.cx.dados.visivel], extensao: () => [est.config.ext], servicos: () => [!!est.cx.dados, est.frigate.estado, est.frigate.detalhe, est.ha, est.config.ha, est.config.frigate, est.config.daCaixinha, est.config.avisaQueda, est.cx.estado, est.cameras.length],
-  conexoes: () => [chaveCx(), est.cx.tem, est.cx.dados && est.cx.dados.visivel], ftp: () => [est.cx.estado], papel: () => [est.config.tema, est.config.caixinha, est.config.semCaixinha, est.cx.estado, (est.cx.tem || {}).papel], sistema: () => [est.config.temSistema, est.config.semCaixinha], ia: () => [est.cx.estado, est.ha.estado], kronos: () => [est.ha.estado, est.config.kronos], arquivos: () => [est.cx.estado, est.config.caixinha], links: () => [est.config.links, est.config.ha, est.config.frigate, est.config.semCaixinha], controle: () => [est.ctl, est.config.controle, est.cx.estado],
+  conexoes: () => [chaveCx(), est.cx.tem, est.cx.dados && est.cx.dados.visivel], ftp: () => [est.cx.estado], papel: () => [est.config.tema, est.config.caixinha, est.config.semCaixinha, est.cx.estado, (est.cx.tem || {}).papel], sistema: () => [est.config.temSistema, est.config.semCaixinha], ia: () => [est.cx.estado, est.ha.estado], kronos: () => [est.ha.estado, est.config.kronos], arquivos: () => [est.cx.estado, est.config.caixinha], links: () => [est.config.links, subLinks(), est.config.ha, est.config.frigate, est.config.semCaixinha], controle: () => [est.ctl, est.config.controle, est.cx.estado],
 };
 const chaveTela = () => (DEPENDE[tela] ? JSON.stringify(DEPENDE[tela]()) : '');
 let desenhada = '', telaAntes = ''; desenha.vez = 0;
 function desenha() {
   if (!cabe(TELAS.find(([k]) => k === (MAE[tela] || tela)))) tela = 'inicio';
-  solta(); menu(); Casa.limpa(); casaTela.lista = null; desenhada = chaveTela();
+  solta(); menu(); Casa.limpa(); casaTela.lista = casaTela.sub = null; desenhada = chaveTela();
   const m = $('main'), rola = telaAntes === tela ? m.scrollTop : 0; telaAntes = tela; m.replaceChildren();
   ({ inicio, cameras, casa: casaTela, caixinha: caixinhaTela, controle: controleTela, conexoes, links, arquivos, ftp, ia, kronos, sistema, papel: papelTela, alertas, servicos, extensao, ajustes, cxajustes })[tela](m);
   m.scrollTop = rola;
@@ -58,11 +58,12 @@ const chegou = (n) => {
   if (n.tipo === 'camera' && n.evento) verEvento(n.evento); else if (n.tipo === 'camera') { atual = n.camera; modoCam = 'vivo'; dia = null; momento = 0; eventoAberto = null; vai('cameras'); }
   if (n.tipo === 'evento') { if (tela === 'cameras') { eventos(); if (fita.atualiza) fita.atualiza(); } }
   if (n.tipo === 'evento' && tela === 'inicio') alertasDeHoje();
-  if (n.tipo === 'vai' && DEPENDE[n.tela]) { if (n.parte) listaSel.cx = n.parte; vai(n.tela); }
+  if (n.tipo === 'vai' && DEPENDE[n.tela]) { const p = n.tela === 'casa' && n.parte; if (n.parte && !p) listaSel.cx = n.parte; vai(n.tela); if (p && PAG[p.p]) leApar().then(() => { if (!temApar()) return; if (p.p === 'codigo') abreCadastro(p.x.lugar); else Jan.abre(p.p, p.x || {}); }); }
   if (n.tipo === 'pipOnde') { est.pipOnde = n.onde; pintaPrevia(); }
   if (n.tipo === 'detecta') detectou(n);
   if (n.tipo === 'nome' && tela === 'kronos' && peloNome.pinta) peloNome.pinta();
-  if (n.tipo === 'casa') { if (n.tudo) Casa.carrega().then(() => { if (casaTela.lista) casaTela.lista(); else if (tela === 'inicio') desenha(); }).catch(() => {}); else Casa.recebe(n.itens); }
+  if (n.tipo === 'aparelhos') recebeApar(n.d);
+  if (n.tipo === 'casa') { if (n.tudo) Casa.carrega().then(() => { if (casaTela.lista) casaTela.lista(); else if (tela === 'inicio') desenha(); }).catch(() => {}); else Casa.recebe(n.itens); if (casaTela.sub) casaTela.sub(); }
   if (n.tipo === 'estado') {
     const a = est, foco = document.activeElement?.matches('input:not([type=range]),select'); est = n.estado; menu(); pintaCx(); pintaPrevia();
     if (tela === 'caixinha') { if (a.ctl.modo !== est.ctl.modo) pintaCtl(); if (JSON.stringify(a.config.caixinha) !== JSON.stringify(est.config.caixinha) || !a.cx.dados !== !est.cx.dados) desenha(); else if (est.cx.dados) atualizaCx(); }

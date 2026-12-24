@@ -127,6 +127,33 @@ certo("nao achou, e achou", S("GTA 6 já foi lançado?", "Não achou. O GTA 6 sa
 certo("tira o nao achei", S("quem dirigiu o filme Ainda Estou Aqui?", "Poxa, a gente não achou quem dirigiu o filme Ainda Estou Aqui. O resultado que eu encontrei diz que o filme foi dirigido pelo Walter Salles.") == "O resultado que eu encontrei diz que o filme foi dirigido pelo Walter Salles.")
 for q, t in (("quem é o presidente da empresa Zentravox?", "Não encontrei o presidente da Zentravox. Os resultados falam da Zentra Móveis e do Walter Salles."), ("quem ganhou o jogo do Flamengo ontem?", "Não achei o jogo de ontem. O Flamengo ganhou do Vasco da Gama em novembro."), ("quem dirigiu o filme X?", "Não achei quem dirigiu. Walter Salles não dirigiu esse filme."), ("quem dirigiu Titanic?", "James Cameron dirigiu Titanic. Não achei mais nada.")):
     certo("nao mexe: " + t, S(q, t) == t, S(q, t))
+# 24/12, na tela: ele achou, e mesmo assim comecava com "não achei"
+for q, t, quer in (("dra nita no gta 6?", "Poxa, não achei nada sobre a Dra. Nita no GTA 6, mas vi que a Anitta vai interpretar a Dra. Nita no jogo, e ela vai ter música na trilha sonora.", "A Anitta vai interpretar a Dra. Nita no jogo, e ela vai ter música na trilha sonora."),
+                   ("pesquise como achar a anitta no radio do gta 6", "Poxa, não achei uma informação direta sobre como acionar a Anitta no rádio do GTA 6, mas os resultados mostram que ela aparece no programa Ask Dr. Nita na rádio The Wipe. Você precisa entrar em um veículo.", "Ela aparece no programa Ask Dr. Nita na rádio The Wipe. Você precisa entrar em um veículo."),
+                   ("dra nita no gta 6?", "Não achei informações sobre a Dra. Nita no GTA 6. Os resultados mencionam que a cantora Anitta interpreta a Dra. Nita, apresentadora de rádio no jogo.", "A cantora Anitta interpreta a Dra. Nita, apresentadora de rádio no jogo."),
+                   ("em qual rádio a Anitta aparece?", "Não achei a rádio exata, mas vi que ela está na rádio The Wipe.", "Ela está na rádio The Wipe."),
+                   ("em qual rádio a Anitta aparece?", "Não achei a rádio, mas vi que a Anitta gravou o jogo.", ""), ("quanto a Anitta ganhou no GTA 6?", "Não achei quanto a Anitta ganhou, mas vi que a Anitta está no GTA 6.", ""), ("quando a Anitta gravou o GTA 6?", "Não achei nenhuma informação sobre quando a Anitta gravou o GTA 6. Os resultados dizem que a Anitta está no jogo.", ""),
+                   ("GTA 6 roda no PS4?", "Não achei nada sobre o GTA 6 no PS4, mas os resultados mostram que não sai para PC.", ""), ("receita de zentravox", "Não achei nada, mas vi que existe bolo de cenoura.", ""), ("dra nita no gta 6?", "A Dra. Nita é a Anitta, mas os resultados dizem pouco.", "")):
+    certo("direto: " + q + " / " + t[:40], S(q, t) == (quer or t), S(q, t))
+for q, conta in (("dra nita no gta 6?", True), ("como ouvir anitta no gta 6", True), ("quanto custa o GTA 6?", False), ("quem dirigiu o filme?", False), ("que dia lança o GTA 6?", False)):
+    certo("instrucao: " + q, bool(modelo.DADO_CERTO.search(modelo.plano(q))) != conta)
+modelo._pede = lambda m, k, corpo=None, prazo=20: {"models": [{"name": "x"}]} if k == "/api/ps" else {"message": {"content": fala["t"]}}
+fala["t"] = "Em qual rádio a Anitta aparece no GTA 6?"
+for q in ("em qual radio pesquise?", "em qual radio, pesquise", "pesquisa em qual radio"):
+    certo("o pesquise nao derruba: " + q, seguida.completa(q, [(0, "como ouvir anitta no gta 6", [{"role": "assistant", "content": "A Anitta está em uma rádio do GTA 6."}])]) == fala["t"])
+# 24/12, na tela: "qual radio?" foi parar em radio FM, e "como acho ela no jogo?" saiu inventado, sem procurar
+AN = [(0, "anitta tá no gta 6?", [{"role": "user", "content": "x"}, {"role": "assistant", "content": "A Anitta está no GTA 6 como a Dra. Nita, " + "que dá dicas em um podcast fictício no jogo, " * 6 + "e tem uma música.", "web": True}])]
+for q, t, quer in (("qual radio?", "Qual rádio a Anitta apresenta no GTA 6?", 1), ("mas me diz como acho ela no jogo?", "Como achar a Anitta no jogo?", 1), ("certeza? eu queria achar a radio que tem a dr nita", "Em qual rádio está a Dra. Nita no GTA 6?", 1), ("qual música?", "Qual é a música da Anitta no GTA 6?", 1),
+                   ("qual radio?", "Qual rádio a Shakira apresenta no GTA 6?", 0), ("qual radio?", "Qual emissora famosa contratou a Anitta?", 0)):
+    fala["t"] = t; certo("reescrita: " + t, seguida.completa(q, AN) == (t if quer else ""), seguida.completa(q, AN))
+for q, quer in (("certeza? eu queria achar a radio que tem a dr nita", True), ("quero saber a radio", True), ("mas me diz como acho ela no jogo?", True), ("tem certeza?", True), ("quero achar meu celular", False), ("quero ouvir Evidências", False), ("eu quero dormir", False)):
+    certo("depende: " + q, seguida.depende(q, "?" in q) == quer)
+certo("junta com a anterior", seguida.junta("mas me diz como acho ela?", "anitta tá no gta 6?") == "como acho ela, sobre anitta tá no gta 6?" and seguida.junta("qual?", "quantos anos tem minha filha?") == "" and seguida.junta("e a minha senha?", "x") == "")
+import texto
+for a, b in (("certeza? eu qria achar a radio q tem a dr nita", "certeza? eu queria achar a radio que tem a dr nita"), ("vc sabe oq é isso", "você sabe o que é isso"), ("toca Q do Seu Jorge", "toca Q do Seu Jorge"), ("n-gram e d'n e p.q.", "n-gram e d'n e p.q."), ("n acende", "não acende")):
+    certo("por extenso: " + a, texto.por_extenso(a) == b, texto.por_extenso(a))
+modelo._pede = velha
+certo("sem o pesquise nada some", [seguida.MANDOU.sub("", x) for x in ("quem pesquisa o câncer?", "pesquisa bolo de cenoura", "pesquise")] == ["quem pesquisa o câncer?", "pesquisa bolo de cenoura", "pesquise"])
 import regras
 certo("olhar o portao nao e abrir", all("segurança" not in str(regras.entende(q, [], {})) for q in ("dá uma olhada no portão pra mim", "dá uma espiada no portão")))
 certo("abrir o portao segue recusado", all("segurança" in str(regras.entende(q, [], {})) for q in ("abre o portão", "dá uma olhada no portão e abre ele", "dá uma aberta no portão", "destranca a porta", "fecha o portão")), [regras.entende(q, [], {}) for q in ("abre o portão", "dá uma olhada no portão e abre ele", "dá uma aberta no portão", "destranca a porta", "fecha o portão")])

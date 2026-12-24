@@ -6,8 +6,8 @@ import "../links" as Li
 Rectangle { id: e; color: raiz.painel; radius: 18; property string tipo: "ha"; property string q; signal poe(var d); signal fecha(); MouseArea { anchors.fill: parent; onWheel: {} }
     function limpo(t) { return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "") }
     readonly property string t: { var f = x => !q || limpo(x.n).indexOf(limpo(q)) >= 0, l = []
-        if (tipo === "ha" || tipo === "cena") l = Object.values(raiz.aparelhos).filter(a => (["scene", "script", "button", "input_button"].indexOf(a.dom) >= 0) === (tipo === "cena")).map(a => ({ t: "ha", k: a.id, n: a.nome, s: a.area || "", ic: a.ic }))
-        else if (tipo === "cam") l = cx.cameras.map(c => ({ t: "cam", k: c.id, n: c.nome, s: "Ao vivo", ic: "videocam", w: 2, h: 2 })).concat([{ t: "player", k: "", n: "Música", s: "Capa, tempo e botões", ic: "music_note", w: 4, h: 1 }])
+        if (tipo === "ha" || tipo === "cena") l = Object.values(raiz.aparelhos).filter(a => (["scene", "script", "button", "input_button"].indexOf(a.dom) >= 0) === (tipo === "cena")).map(a => ({ t: "ha", k: a.id, n: a.nome, s: a.area || "", ic: a.ic })).concat(tipo === "ha" ? pn.outros.map(c => ({ t: "ap", k: c.ref, n: c.nome, s: c.area, ic: c.dom === "cover" ? "blinds" : "speed", w: 2, h: 1 })) : [])
+        else if (tipo === "cam") l = pn.cams.map(c => ({ t: "cam", k: c.ref, n: c.nome, s: "Girar, holofote e sirene", ic: "videocam", w: 2, h: 1 })).concat([{ t: "player", k: "", n: "Música", s: "Capa, tempo e botões", ic: "music_note", w: 4, h: 1 }])
         else if (tipo === "link") l = lk.itens.map(i => ({ t: "link", k: i.id, n: i.nome, s: "", ic: "link" })); else l = cx.apps.map(a => ({ t: "app", k: a.id, n: a.nome, s: "", ic: "apps" }))
         return JSON.stringify(l.filter(f).sort((a, b) => a.n.localeCompare(b.n)).slice(0, 80)) }
     Txt { x: 2; y: 8; text: "Adicionar ao deck"; tam: 18; font.weight: Font.DemiBold } Redondo { icone: "close"; tam: 40; anchors.right: parent.right; onTocou: e.fecha() }

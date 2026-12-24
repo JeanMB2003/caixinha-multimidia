@@ -3,7 +3,7 @@
 
 Escuta os eventos do linux-voice-assistant (porta local 6055) e publica o estado para a telinha em /run/voz/estado.json.
 """
-import asyncio, json, logging, os, re, subprocess, time
+import asyncio, json, logging, os, re, subprocess, sys, time
 from pathlib import Path
 import websockets
 import ritmo
@@ -11,8 +11,11 @@ import ritmo
 URL = os.environ.get("VOZ_URL", "ws://127.0.0.1:6055/")
 MPD = ("127.0.0.1", 6600)
 DIR = Path(os.environ.get("RUNTIME_DIRECTORY", "/run/voz"))
+QUIRON, QUEM = os.environ.get("QUIRON_PASTA", "/opt/quiron"), Path(os.environ.get("QUIRON_QUEM", "/var/lib/quiron/quem.json"))
 ESTADO, ABAIXADOS = DIR / "estado.json", DIR / "abaixados.json"
-POSICAO = DIR / "posicao.json"
+POSICAO, DESCARTE = DIR / "posicao.json", DIR / "descarte.json"
+AGORA = Path(os.environ.get("VOZ_AGORA", "/run/quiron-voz/agora.json"))      # o Quiron conta a etapa, o que ja ouviu e por que acabou (satelite.py)
+LER = 4             # segundos para ler um aviso de erro
 ESPERA = 0.8        # silencio antes de retomar (a conversa pode continuar)
 LIMITE = 180        # se o programa travar no meio, a musica volta sozinha
 NIVEL = 0.25        # volume dos outros sons durante a conversa
@@ -89,12 +92,33 @@ def levanta():
     return bool(faltam)
 
 
+def _novo(arq, desde):
+    """O conteudo de um recado escrito depois de "desde", ou None."""
+    try:
+        d = json.loads(arq.read_text(encoding="utf8"))
+        return d if d["em"] > desde else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def tocando():
     """Endereco do ultimo audio que o programa de voz tocou (continua la depois que a fala acaba)."""
     try:
         return json.loads(POSICAO.read_text()).get("url", "")
     except (OSError, ValueError):
         return ""
+
+
+def _nome():
+    """Como ele se chama, para a faixa daqui, a telinha e o Windows. Sem o Quiron instalado, ou com defeito nele, a ponte segue."""
+    try:
+        if QUIRON not in sys.path:
+            sys.path.append(QUIRON)
+        import chamado
+        return chamado.nome(json.loads(QUEM.read_text(encoding="utf8")) if QUEM.exists() else {})
+    except Exception as e:
+        log.warning("nome: %s", type(e).__name__)
+        return "Quíron"
 
 
 class Ponte:
@@ -104,11 +128,12 @@ class Ponte:
         self.ativa = False
         self.volta = None
         self.antiga = ""        # audio da resposta anterior: nao serve para medir a nova
-        self.dados = {"estado": "parado", "fala": "", "resposta": ""}
+        self.dados = {"estado": "parado", "fala": "", "resposta": ""}      # e mais: etapa, aviso {titulo, texto, leve}, cartao {tipo, ...}
+        self.lido = time.time()      # recados ate aqui ja foram vistos
         self.trava = asyncio.Lock()
 
     def publica(self, **k):
-        self.dados.update(k, em=time.time())
+        self.dados.update(k, em=time.time(), nome=_nome())
         t = ESTADO.with_suffix(".tmp")
         t.write_text(json.dumps(self.dados, ensure_ascii=False))
         t.replace(ESTADO)
@@ -155,7 +180,7 @@ class Ponte:
                         log.info("musica retomada")
                 except Exception as e:
                     log.warning("MPD: %s", e)
-        self.publica(estado="parado")
+        self.publica(estado="parado", etapa="", aviso=None)
 
     async def _ritmo(self, palavras, vez):
         """Troca o ritmo estimado pelo medido no audio, assim que ele estiver todo gerado."""
@@ -178,14 +203,37 @@ class Ponte:
         except Exception as e:
             log.warning("ritmo: %s", e)
 
+    def recado(self):
+        """Mostra o que o Quiron contou entre um evento e outro. Nunca abre a tela nem muda o estado: so completa."""
+        d = _novo(AGORA, self.lido)
+        if not d or not self.ativa:
+            return
+        self.lido = d["em"]
+        if d.get("etapa") == "fim":
+            self.publica(aviso={"titulo": d.get("titulo", ""), "texto": d.get("texto", ""), "leve": bool(d.get("leve"))})
+        elif d.get("etapa") == "responde":
+            self.publica(cartao=d.get("cartao"))      # o que aparece em cima da fala: previsao, paginas (pedido.py)
+        elif self.dados["estado"] in ("ouvindo", "pensando"):
+            self.publica(etapa=d.get("etapa", ""), **({"fala": d["fala"]} if d.get("fala") and self.dados["estado"] == "ouvindo" else {}))
+
     async def evento(self, nome, dados):
+        if nome == "idle" and self.dados["estado"] == "ouvindo" and _novo(DESCARTE, time.time() - 2):
+            DESCARTE.unlink(missing_ok=True)      # abriu com o nome, e a segunda conferencia negou: diz, sem som
+            self.publica(estado="erro", aviso={"titulo": "Achei que era comigo", "texto": "Se era, chame de novo.", "leve": True})
+            return self.agenda(2)
+        if nome == "idle" and self.dados["estado"] == "ouvindo":
+            self.recado()
+            if (self.dados.get("aviso") or {}).get("leve"):      # ele perguntou e ninguem respondeu
+                self.publica(estado="erro")
+                return self.agenda(2)
         if nome in ATIVOS:
+            self.dados.update(etapa="", aviso=None)
             if nome == "wake_word_detected":
                 self.vez += 1
-                self.dados.update(fala="", resposta="", tempos=[])
+                self.dados.update(fala="", resposta="", tempos=[], cartao=None)
             elif nome in ("listening", "thinking"):     # conversa que continua: some o texto da vez anterior
                 self.antiga = tocando()
-                self.dados.update(resposta="", tempos=[], antiga=self.antiga, **({"fala": ""} if nome == "listening" else {}))
+                self.dados.update(resposta="", tempos=[], antiga=self.antiga, **({"fala": "", "cartao": None} if nome == "listening" else {}))
             self.publica(estado=ATIVOS[nome])
             await self.comeca()
         elif nome == "stt_text":
@@ -197,9 +245,10 @@ class Ponte:
             self.publica(resposta=t, tempos=ritmo.estimado(t.split()))
             self.conta = asyncio.create_task(self._ritmo(t.split(), self.vez))
         elif nome == "pipeline_error":
+            self.recado()
             self.publica(estado="erro")
             if self.ativa:
-                self.agenda(2)
+                self.agenda(LER)
         elif nome in ("idle", "disconnected") and self.ativa and self.dados["estado"] != "erro":
             self.agenda(ESPERA)
 
@@ -221,6 +270,16 @@ async def principal():
                         except Exception as e:
                             log.warning("volume dos outros sons: %s", e)
     vigia = asyncio.create_task(sobras())  # noqa: F841
+
+    async def recados():
+        while True:
+            await asyncio.sleep(.15)
+            if p.ativa:
+                try:
+                    p.recado()
+                except OSError as e:
+                    log.warning("recado: %s", e)
+    le = asyncio.create_task(recados())  # noqa: F841
     while True:
         try:
             async with websockets.connect(URL) as ws:

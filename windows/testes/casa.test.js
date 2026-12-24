@@ -38,3 +38,10 @@ test('cor e tom de agora', () => {
   assert.equal(l('on', { color_mode: 'hs', rgb_color: [255, 0, 8] }).cor, '#ff0008'); assert.equal(l('on', { color_mode: 'hs', rgb_color: [255, 0, 8] }).tom, null);
   assert.equal(l('on', { color_mode: 'color_temp', color_temp_kelvin: 4600, rgb_color: [255, 210, 160] }).cor, ''); assert.equal(l('on', { color_mode: 'color_temp', color_temp_kelvin: 4600 }).tom, 0.5); assert.equal(l('off', {}).cor, '');
 });
+test('as mesmas palavras em todo lugar', () => {
+  const t = (id, s, a = {}) => casa.texto(id, { s, a }, 'Spot'); assert.deepEqual([t('light.a', 'on', { brightness: 179 }), t('light.a', 'on'), t('light.a', 'off'), t('switch.a', 'on'), t('switch.a', 'off'), t('light.a', 'unavailable')], ['Acesa · 70%', 'Acesa', 'Apagada', 'Ligada', 'Desligada', 'Fora do ar']);
+});
+test('câmera do Tuya Local: só controles, e o texto diz o que está ligado', () => {
+  const t = (dp, s = 'idle') => casa.texto('camera.r2', { s, a: { cam: { opcoes: [{ dp: '138', v: dp === '138' }, { dp: '159', v: dp === '159' }, { dp: '105', v: dp === '105' }] } } }, 'Câmera');
+  assert.deepEqual([t(''), t('138'), t('159'), t('105'), t('', 'unavailable')], ['Pronta', 'Holofote ligado', 'Sirene ligada', 'Modo privado', 'Fora do ar']); assert.equal(casa.toque('camera.r2', { s: 'idle', a: {} }), null);
+});

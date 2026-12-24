@@ -1,4 +1,4 @@
-// Painel "Casa" da telinha: as luzes do Tuya Local em duas colunas, busca com teclado e a pagina da lampada.
+// Painel "Casa" da telinha: as luzes da casa em duas colunas, busca com teclado e a pagina da lampada.
 // Quem fala com elas e a caixinha (casa_pc.py). A conversa roda numa tarefa propria (nucleo 0), para a tela nao travar.
 
 #include "casa.h"
@@ -164,7 +164,7 @@ static lv_color_t kelvinCor(int kelvin) {  // mesma aproximacao do app Casa
 }
 
 // ------------------------------------------------------------------ a Casa da caixinha (tarefa)
-// Quem conhece as luzes e o Tuya Local, na caixinha. Ela atende na porta 8096 (casa_pc.py), so com a chave da telinha.
+// Quem conhece as luzes e a caixinha. Ela atende na porta 8096 (casa_pc.py), so com a chave da telinha.
 // Uma conexao so, reaproveitada (keep-alive). Abrir uma conexao nova por pedido esgotava as ~10
 // conexoes do ESP32 (as fechadas ficam um tempo "ocupando a vaga"): MQTT, Casa e OTA paravam de conectar.
 static WiFiClient cliCasa;
@@ -259,7 +259,7 @@ static void baixaEstados(const std::vector<String> &eids) {
       if (b.nome == eid) {  // a caixinha nao conhece mais: fica o ultimo nome que tinha
         if (nomes[i].length()) b.nome = nomes[i];
         b.estado = "saiu";
-      } else if (nomes[i] != b.nome) {  // o nome e um so, o do Tuya Local
+      } else if (nomes[i] != b.nome) {  // o nome e um so, o da caixinha
         nomes[i] = b.nome;
         trocouNome = true;
       }
@@ -1036,7 +1036,7 @@ static void criaBusca(lv_obj_t *pai) {
           ajustaMapa();
           return;
         }
-        if (t == "OK" && renomearIdx >= 0) {  // o nome e um so: troca no Tuya Local e vale em todas as telas
+        if (t == "OK" && renomearIdx >= 0) {  // o nome e um so: troca na caixinha e vale em todas as telas
           String nome = lv_textarea_get_text(taBusca), seguro;
           nome.trim();
           for (char ch : nome) {

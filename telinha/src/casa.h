@@ -1,4 +1,4 @@
-// Painel "Casa": as luzes do Tuya Local, que a caixinha conta (porta 8096): botoes, busca com teclado e lampada.
+// Painel "Casa": as luzes da casa, que a caixinha conta (porta 8096): botoes, busca com teclado e lampada.
 #pragma once
 #include <Arduino.h>
 #include <lvgl.h>

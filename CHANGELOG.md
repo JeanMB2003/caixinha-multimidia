@@ -2,6 +2,19 @@
 
 A caixinha mostra o resumo de cada versão em **Ajustes > Sistema > Atualizações** (arquivo `ct/opt/multimidia/VERSAO`).
 
+## 2.0.0 beta 3 (24/12/2026)
+
+- **Casa com o Tuya Local dentro**, na caixinha, na Caixinha Web e no app do Windows: adicionar, ajustar, substituir e tirar aparelhos sem
+  sair da Casa. O app Tuya Local separado saiu. Portão só abre ou fecha no segundo toque.
+- **Lista única de links:** adicionar, mudar ou apagar em um lugar vale na caixinha, na Web e no app do Windows. O app do Windows guarda o que
+  mudar sem conexão e manda depois; com "Este PC tem uma caixinha" desligado, os links ficam só nele.
+- **Assistente de voz:** o Quíron virou o app Assistente de voz, com linha nos Ajustes. O nome acompanha a palavra de ativação ou é o que você
+  escrever, e a conversa segue o assunto nas perguntas curtas e na pesquisa.
+- **Tela inicial:** página nova entra à esquerda, e a vizinha não aparece mais na borda com a gaveta aberta.
+- **Câmera:** holofote, sirene, posições e os outros controles na Casa; no Meu deck ela é só controle, sem imagem.
+- **Segurança:** a porta interna da caixinha recusa pedido vindo de navegador, e a caixinha já sabe dar a um PC acesso só à Casa e às câmeras
+  (o app do Windows ainda não oferece esse modo).
+
 ## 2.0.0 beta 2 (24/12/2026)
 
 A 2.0 passa a morar na `main`. A 1.4 continua na ramificação `telinha-1.4.0`.

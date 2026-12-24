@@ -126,7 +126,7 @@ v("renomear nao aciona nada", ap("x")[1]["1"] is True and json.load(open(T + "/d
 s, r = pede("POST", "/pc/voz", {"k": "mudo", "v": True}); v("mudo sem confirmacao: o PC fica sabendo", s == 409 and "pode estar ligado" in r["erro"], (s, r)); v("voz fora do ar: tudo vazio", set(pede("GET", "/pc/voz")[1].values()) == {None})
 v("pareamento com o Home Assistant nao existe mais", pede("POST", "/ha/codigo", {}, TL)[0] == 404 and pede("POST", "/ha/configurar", {"codigo": "1"}, TL)[0] == 404 and pede("GET", "/ha/info", porta=TL)[0] == 200)
 # -- midia: quem desistiu nao leva o comando embora
-k = socket.create_connection(("127.0.0.1", 37095)); k.sendall(b"GET /midia?espera=20 HTTP/1.0\r\n\r\n"); time.sleep(.4); k.close(); time.sleep(.2)
+k = socket.create_connection(("127.0.0.1", 37095)); k.sendall(b"GET /midia?espera=20 HTTP/1.0\r\nHost: localhost\r\n\r\n"); time.sleep(.4); k.close(); time.sleep(.2)
 with bt.midia_cond: bt.midia_fila.append("Next"); bt.midia_cond.notify_all()
 time.sleep(.3); v("comando de midia sobrevive a quem desistiu", pede("GET", "/midia?espera=1", porta=W)[1] == {"comandos": ["Next"]}); v("e sai uma vez so", pede("GET", "/midia?espera=0", porta=W)[1] == {"comandos": []})
 # -- motor cai e volta

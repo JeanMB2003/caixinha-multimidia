@@ -9,7 +9,13 @@ peca para guardar as ativacoes do "Hey Quiron" (em GUARDA, apagadas sozinhas), p
 """
 import collections, json, logging, os, re, socket, threading, time, unicodedata, wave
 
+try:
+    from .encerra import repete_dicas
+except ImportError:
+    from encerra import repete_dicas
+
 log = logging.getLogger("confirma")
+DESCARTE = os.environ.get("VOZ_DESCARTE", "/run/voz/descarte.json")      # a ponte le e mostra por que a tela abriu e fechou
 SERVIDOR = os.environ.get("VOZ_CONFIRMA", "127.0.0.1")
 FORMATO = {"rate": 16000, "width": 2, "channels": 1}
 JANELA = int(2.5 * 32000)
@@ -17,6 +23,7 @@ GUARDA, GUARDA_DIAS = "/var/lib/voz/ativacoes", float(os.environ.get("VOZ_GUARDA
 PALAVRA = re.compile(r"\b[ck]r[ao]n(os?|us|oz)\b")
 QUIRON = re.compile(r"\b(h?e[iy]|rei|e ai)[\s,.!]*(k[iey]+[rdtl]|qui+r[ou])|\b(he|re)[iy]?k[iy]+r[ou]")
 FORTE = .9995            # nas 276 ativacoes de 20 a 23/12/2026: 2 ou mais notas assim em 78 das 87 aceitas e em 11 das 189 barradas, varias delas o proprio nome mal transcrito
+TORTO = re.compile(r"\W*(?:[hp]?e[iy]|rei|e ai)\W+(?:[kt]i\w+|ke\w*t\w+|guido)\W*")      # "E ai, Tito", "Rei Guido": so o nome, escrito errado
 INVENTA = re.compile(r"obrigad|thank|inscrev|legenda|tchau|video|musica|comandos|palavras")      # o que o Whisper escreve quando nao ha fala clara
 NAO_ENTENDEU = re.compile(r"^\W*$|^\W*palavras\b|comandos de voz da caixinha|despausar musica")   # sem fala clara, o Whisper repete a frase de dica
 
@@ -50,15 +57,19 @@ def e_kronos(texto):
 
 def e_quiron(texto):
     t = _limpa(texto)
-    return True if QUIRON.search(t) else None if NAO_ENTENDEU.search(t) else False     # None: em duvida
+    return True if QUIRON.search(t) else None if NAO_ENTENDEU.search(t) or repete_dicas(texto) else False     # None: em duvida
 
 
 def decide(texto, notas):
     """Junta o que o Whisper escreveu com a certeza do detector. None: em duvida."""
     r, t = e_quiron(texto), _limpa(texto)
-    fortes = sum(n >= FORTE for n in notas)      # 3 bastam se o detector insistiu ("Rei Kiu!"): em 222 ativacoes, so entrou essa a mais
-    if r is False and (fortes >= 4 or fortes == 3 and len(notas) >= 6) and len(re.findall(r"\w+", t)) <= 3 and not INVENTA.search(t):
+    fortes = sum(n >= FORTE for n in notas)
+    if r is not True and fortes >= 5 and not INVENTA.search(re.sub(r"\b(musicas?|palavras)\b", "", t) if r is None else t):
+        return True      # em 271 ativacoes, tanta certeza assim so apareceu em chamado de verdade: havia gente falando por cima do nome
+    if r is False and (fortes >= 4 or fortes == 3 and len(notas) >= 5) and len(re.findall(r"\w+", t)) <= 3 and not INVENTA.search(t):
         return True      # "Ei, Guido!", "Rikirum": o detector tem certeza e so o nome foi dito
+    if r is False and len(notas) >= 3 and TORTO.fullmatch(t):
+        return True
     return r
 
 
@@ -176,6 +187,11 @@ class Confirma:
         if self.adiantado:
             self.adiantado = False
             if pipeline.active and not ok:
+                try:
+                    with open(DESCARTE, "w") as f:
+                        json.dump({"em": time.time()}, f)
+                except OSError:
+                    pass
                 pipeline.desiste()
             elif pipeline.active:
                 for a, b in resto:

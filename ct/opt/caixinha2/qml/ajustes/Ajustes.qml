@@ -24,7 +24,7 @@ Item { id: a
     function montou(i) { if (vagas.itemAt(i).quem !== pag) return; var l = funda(vinha) > funda(pag) ? -1 : 1, o = vagas.itemAt(1 - i); vinha = pag; naVista = pag; vez = i; naLista = false; rolo.contentY = 0; et.vai(l); Qt.callLater(() => { if (o.quem !== pag) o.quem = "" }) }
     onTrancaChanged: if (tranca) naLista = false
     readonly property var info: tranca ? I.de(pag) : pag && !naLista ? I.de(naVista) : null      // o cabecalho troca junto com o conteudo, nunca antes
-    function vai(p) { if (!I.de(p)) p = ""; pag = p }
+    function vai(p) { if (I.noApp(p)) return acoes.faz("ajustes", p); if (!I.de(p)) p = ""; pag = p }
     onNaListaChanged: { rolo.contentY = 0; if (!naLista) busca.texto = "" }
     function volta() { if (!pag || (solto && pag === entrada)) { if (solto) paraCentral(); else fechou() } else vai(I.de(pag)[4]) }
     readonly property bool tranca: aj.temPin && !aberto && (pag === "seguranca" || (pag === "conexoes" && aj.v.pin_conexoes))
@@ -35,9 +35,6 @@ Item { id: a
         case "aparelhos": var n = con.pcs.filter(x => x.on).length; return n ? (n > 1 ? n + " computadores ligados" : con.pcs.find(x => x.on).nome + " ligado") : "Papel, cores e controle"
         case "som": return som.atual || "Saída e volume"
         case "mic": return hv.mic.fonte === "frontal" ? "Microfone da frente" : "Microfone principal"
-        case "voz": return som.kronos ? "Ouvindo" : "Não escuta agora"
-        case "palavra": var w = hv.v.palavra1; return w && w.v !== "no_wake_word" ? w.v.replace(/^.* - /, "").replace(" (OWW)", "") : "Não acorda pelo nome"
-        case "pessoas": var ps = (pes.estado.pessoas || []).length; return ps ? ps + (ps > 1 ? " cadastradas" : " cadastrada") : "Separar a voz do fundo · cadastrar"
         case "dnd": return aj.calado ? "Ligado" : aj.v.dnd_prog ? "Das " + aj.v.dnd_ini + "h às " + aj.v.dnd_fim + "h" : "Desligado"
         case "notif": return "Câmeras · Casa · apps"
         case "tela": return "Brilho · modo noturno"
@@ -67,7 +64,7 @@ Item { id: a
                 visible: a.vez === index && !a.naLista && status === Loader.Ready; onLoaded: a.montou(index) } }
         Repeater { model: busca.texto ? [0] : 7
             Caixa { id: g; required property int index; visible: a.naLista && rl.count > 0
-                Repeater { id: rl; model: { if (busca.texto) { var q = raiz.simples(busca.texto); return I.P.filter(x => x && x[5] && raiz.simples(x[3] + " " + x[5]).indexOf(q) >= 0) } var k = 0, l = []; for (var x of I.P) { if (!x) k++; else if (k === g.index && !x[4]) l.push(x) } return l }
-                    Lin { required property var modelData; icone: modelData[1]; cor: modelData[2]; nome: modelData[3]; sub: a.sub(modelData[0]); linhasSub: 1; seta: true; onTocou: a.vai(modelData[0]) } } } } }
+                Repeater { id: rl; model: { if (busca.texto) { var q = raiz.simples(busca.texto); return I.P.concat(I.NO_APP).filter(x => x && x[5] && raiz.simples(x[3] + " " + x[5]).indexOf(q) >= 0) } var k = 0, l = []; for (var x of I.P) { if (!x) k++; else if (k === g.index && !x[4]) { l.push(x); if (x[0] === "mic") l.push(I.NO_APP[0]) } } return l }
+                    Lin { required property var modelData; icone: modelData[1]; cor: modelData[2]; nome: modelData[3]; sub: I.noApp(modelData[0]) ? modelData[4] : busca.texto && modelData[0] === "mic" ? "Nos Ajustes e no app Assistente de voz" : a.sub(modelData[0]); linhasSub: 1; seta: true; onTocou: a.vai(modelData[0]) } } } } }
     Loader { anchors.centerIn: parent; active: a.tranca; sourceComponent: Pin { onCerto: a.aberto = true } }
 }

@@ -55,7 +55,7 @@ ts = [threading.Thread(target=lambda n=n, f=f: saida.update({n: conversa(n, *f)}
     "cabe": [("Livre", "pesquisa seis e meio")], "passa": [("Livre", "conta sete e meio"), ("Livre", "sim")]}.items()]
 [t.start() for t in ts]; [t.join() for t in ts]
 de = {t: [m["conversa"] for m in visto if m["texto"] == t] for t in {m["texto"] for m in visto}}
-dela = de["quem é lincoln atriz de grey's anatomy quantos anos ela tem"][0]
+dela = de["quem é lincoln atriz de grey's anatomy quantos anos ela tem?"][0]
 ve("pesquise vai na mesma conversa", dela in de["pesquise"], de); ve("pode pesquisar tambem", de["pode pesquisar"] == [dela], de)
 ve("outra sessao e outra conversa", len(set(de["pesquise"])) == 2, de)
 ve("fica aberta depois de responder", all(x[1] for x in saida["insiste"]), saida["insiste"]); ve("luz numa frase so fecha", not saida["luz"][0][1])

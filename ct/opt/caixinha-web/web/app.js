@@ -21,6 +21,7 @@ async function api(rota, corpo) {
 // depois de um comando a tela ja mudou por conta propria: leitura comecada antes dele nao vale, e a proxima redesenha tudo o que ele mexe
 const manda = (rota, corpo) => { E.vez++; E.voo++; const fim = () => { E.vez++; E.voo--; for (const k of ['musica', 'som', 'luzes', 'icones', 'servidor', 'grade', 'links']) E.visto[k] = ''; }; return api(rota, corpo).then(() => { fim(); busca(500); return true; }, (e) => { fim(); avisa(e instanceof TypeError ? 'Sem conexão com a caixinha' : e.message); busca(); return false; }); };
 let relogioBusca, relogioAviso;
+const calaAviso = () => { $('#aviso').hidden = true; };      // o aviso de um aparelho nao pode ficar por cima da janela de outro
 function avisa(t) { const a = $('#aviso'); a.textContent = t; a.hidden = false; clearTimeout(relogioAviso); relogioAviso = setTimeout(() => (a.hidden = true), 3500); }
 function busca(em = 0) { clearTimeout(relogioBusca); relogioBusca = setTimeout(le, em); }
 async function le() {
@@ -44,9 +45,9 @@ function mostra() {
   if (mudou('discos', d.discos)) for (const x of $$('.wdiscos')) x.innerHTML = d.discos.map((b) => `<div class="bar"><b>${esc(b.n)}</b><div class="tri"><span style="width:${b.v}%;background:${b.cor}"></span></div><span>${esc(b.t)}</span></div>`).join('') || '<p class="nada">Conectando…</p>';
   if (mudou('cameras', d.cameras, d.erros.includes('cameras'))) cameras(d.cameras);
   if (mudou('alertas', d.alertas, d.erros.includes('alertas'))) alertas(d.alertas);
-  if (mudou('luzes', d.luzes, d.casa, d.erros.includes('luzes'))) { luzes(d.luzes); veLuz(); }
-  if (!arrasto && mudou('icones', d.icones, d.mexida, d.links, d.cameras, d.barra, d.luzes, E.editando)) icones();
-  if (mudou('links', d.links, d.escondidos)) desenhaLinks();
+  if (mudou('luzes', d.luzes, d.casa, d.erros.includes('luzes'), d.deck, d.fixos, d.cameras)) { luzes(d.luzes); veLuz(); veCam(); }
+  if (!arrasto && mudou('icones', d.icones, d.mexida, d.links, d.cameras, d.barra, d.luzes, d.casa, E.editando)) icones();
+  if (mudou('links', d.links)) desenhaLinks();
   if (mudou('grade', d.grade, larga.matches)) poeGrade();
   if (!$('#painel').hidden && mudou('som', d.som)) painel();
   olhaAviso(d.avisos || []);
@@ -88,7 +89,7 @@ addEventListener('resize', veu);
 // ---- musica
 function musica(m) {
   const tem = m && m.titulo; $('#titulo').textContent = tem ? m.titulo : m ? 'Nada tocando' : E.d.erros.includes('musica') ? 'Sem contato com o player' : 'Conectando…'; $('#artista').textContent = tem ? m.artista : 'Na caixinha';
-  for (const t of $$('.toca')) t.textContent = m && m.tocando ? 'pause' : 'play_arrow'; veTocando(); for (const b of $$('[data-mus]')) b.disabled = !m;
+  for (const t of $$('.toca')) t.textContent = m && m.tocando ? 'pause' : 'play_arrow'; veTocando(); for (const b of $$('[data-mus]')) b.disabled = !m; musicaDeck();
   const c = $('#capa'), s = m && m.capa ? url('/api/capa?v=' + m.capa) : ''; if (c.dataset.s !== s) { c.dataset.s = s; c.hidden = !s; if (s) c.src = s; else c.removeAttribute('src'); } tempo();
 }
 function tempo() {
@@ -170,21 +171,15 @@ document.addEventListener('click', (e) => { const b = e.target.closest('[data-cl
   cobre(`<div class="grande"><video controls autoplay playsinline src="${url(`/api/alerta/${b.dataset.clipe}.mp4`)}"></video><button class="red fecha" aria-label="Fechar">${ic('close')}</button></div>`); $('.grande video').onerror = () => { const a = (E.d.alertas || []).find((x) => x.id === b.dataset.clipe); if (!$('.grande video')) return; fecha(); if (a) abreEvento(a); else avisa('Esse vídeo não abriu'); }; });
 
 // ---- luzes
-const estadoLuz = (l) => (l.fora ? 'Sem resposta' : l.on ? (l.regula && l.brilho ? `Acesa · ${l.brilho}%` : 'Acesa') : 'Apagada');
-const luz = (l, nomes) => `<button class="luz${l.on ? ' on' : ''}" ${nomes ? 'data-nome' : 'data-luz'}="${esc(l.id)}"${nomes ? ` aria-label="Trocar o nome de ${esc(l.nome)}"` : ` aria-pressed="${l.on}"${l.fora ? ' disabled' : ''}`}>${ic(nomes ? 'edit' : 'lightbulb')}<span><b>${esc(l.nome)}</b><small>${estadoLuz(l)}</small></span></button>`;
+const estadoLuz = (l) => (l.fora ? 'Fora do ar' : l.tm ? (l.on ? 'Ligada' : 'Desligada') : l.on ? (l.regula && l.brilho ? `Acesa · ${l.brilho}%` : 'Acesa') : 'Apagada');
+const luz = (l, nomes) => `<button class="luz${l.on ? ' on' : ''}" ${nomes ? 'data-nome' : 'data-luz'}="${esc(l.id)}"${nomes ? ` aria-label="Trocar o nome de ${esc(l.nome)}"` : ` aria-pressed="${l.on}"${l.fora ? ' disabled' : ''}`}>${ic(nomes ? 'edit' : l.tm ? 'power' : 'lightbulb')}<span><b>${esc(l.nome)}</b><small>${estadoLuz(l)}</small></span></button>`;
 function luzes(l) {
-  if (document.activeElement && document.activeElement.type === 'range' && document.activeElement.closest('#luzes')) { E.visto.luzes = ''; return; } // dedo no brilho: espera
   const nada = `<p class="nada">${l ? 'Nenhuma luz' : falta('luzes', 'A casa')}</p>`, fixas = (l || []).filter((x) => x.fixa);
-  for (const x of $$('.wluzes')) x.innerHTML = (fixas.length ? fixas : l || []).slice(0, 4).map((y) => luz(y)).join('') || nada; for (const x of $$('.wtodas')) { const y = x.scrollTop; x.innerHTML = (l || []).map((z) => luz(z)).join('') || nada; x.scrollTop = y; } $('#nluzes').textContent = E.nomes ? 'Toque para trocar o nome' : l ? (l.some((x) => x.on) ? `${l.filter((x) => x.on).length} de ${l.length} acesas` : 'tudo apagado') : '';
-  // comodos: so quando ha mais de um. "Apagar" vale para o que esta a vista
-  const areas = [...new Set((l || []).map((x) => x.area).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR')); if (E.area && !areas.includes(E.area)) E.area = ''; const la = (l || []).filter((x) => !E.area || x.area === E.area), acesas = la.filter((x) => x.on && !x.fora).length;
-  $('#areas').innerHTML = (areas.length > 1 ? ['', ...areas].map((a) => `<button class="ficha${a === (E.area || '') ? ' on' : ''}" data-area="${esc(a)}">${esc(a || 'Tudo')}</button>`).join('') : '') + (acesas > 1 && !E.nomes ? `<button class="ficha apaga" data-apaga>${ic('power_settings_new')}Apagar as ${acesas}</button>` : '');
-  $('#luzes').innerHTML = la.map((x) => E.nomes ? `<div class="com">${luz(x, true)}</div>` : `<div class="com${temCor(x) ? ' tem' : ''}">${luz(x)}${temCor(x) ? `<button class="mexer${x.on ? ' on' : ''}" data-cor="${esc(x.id)}" aria-label="Brilho, tom e cor de ${esc(x.nome)}">${ic('palette')}</button>` : ''}${x.regula && x.on ? `<input type="range" min="1" max="100" value="${x.brilho || 100}" data-brilho="${esc(x.id)}" aria-label="Brilho de ${esc(x.nome)}">` : ''}</div>`).join('') || nada;
-  // tomadas so para ver. O que o motor ainda nao tem (E.d.casa.falta) nao aparece: entra sozinho quando existir
-  const k = E.d.casa, parado = (g, n, t, on, apagado) => `<div class="com"><div class="luz parada${on ? ' on' : ''}${apagado ? ' sem' : ''}">${ic(g)}<span><b>${esc(n)}</b><small>${t}</small></span></div></div>`;
-  $('#resto').innerHTML = k && k.tomadas.length && !E.area ? `<h3>Tomadas</h3><div class="quadros">${k.tomadas.map((x) => parado('power', x.nome, x.fora ? 'Sem resposta' : x.on ? 'Ligada · só para ver' : 'Desligada · só para ver', x.on, x.fora)).join('')}</div>` : '';
+  for (const x of $$('.wluzes')) x.innerHTML = (fixas.length ? fixas : l || []).slice(0, 4).map((y) => luz(y)).join('') || nada; for (const x of $$('.wtodas')) { const y = x.scrollTop; x.innerHTML = (l || []).map((z) => luz(z)).join('') || nada; x.scrollTop = y; }
+  casa();
 }
-const achaLuz = (id) => (E.d && E.d.luzes || []).find((x) => x.id === id), temCor = (l) => !l.fora && (l.quente || l.colorida);
+// tudo o que a casa liga e desliga: as luzes e as tomadas (tm)
+const aparelhos = () => [...(E.d && E.d.luzes || []), ...(E.d && E.d.casa && E.d.casa.tomadas || [])], achaLuz = (id) => aparelhos().find((x) => x.id === id), temCor = (l) => !l.fora && (l.quente || l.colorida);
 // uma ordem por vez para cada luz: enquanto ela nao confirma, so o ultimo valor de cada controle espera. Arrastar nao inunda o motor
 const filas = {};
 function pede(id, x) {
@@ -192,13 +187,11 @@ function pede(id, x) {
   manda('luz', { id, ...x }).then((foi) => setTimeout(() => { const [p, ...r] = foi ? filas[id].prox : []; delete filas[id]; if (p) { pede(id, p); filas[id].prox = r; } }, foi ? 160 : 0));
 }
 function tocaLuz(id) { const l = achaLuz(id); if (!l || l.fora) return; l.on = !l.on; mostra(); pede(id, { on: l.on }); }
-document.addEventListener('click', (e) => { const a = e.target.closest('[data-area]'); if (a) { E.area = a.dataset.area; E.visto.luzes = ''; return mostra(); } if (e.target.closest('[data-apaga]')) return E.d.luzes.filter((l) => l.on && !l.fora && (!E.area || l.area === E.area)).forEach((l) => tocaLuz(l.id)); const b = e.target.closest('[data-luz]'); if (b) tocaLuz(b.dataset.luz); const c = e.target.closest('[data-cor]'); if (c) abreLuz(c.dataset.cor); const n = e.target.closest('[data-nome]'); if (n) abreNome(n.dataset.nome); });
-$('#luzes').addEventListener('change', (e) => { const id = e.target.dataset.brilho; if (id) { e.target.blur(); pede(id, { brilho: +e.target.value }); } });
-document.addEventListener('contextmenu', (e) => { const b = e.target.closest('.luz[data-luz]'), l = b && achaLuz(b.dataset.luz); if (l) { e.preventDefault(); temCor(l) ? abreLuz(l.id) : abreNome(l.id); } });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-luz]'); if (b) tocaLuz(b.dataset.luz); const c = e.target.closest('[data-cor]'); if (c) abreLuz(c.dataset.cor); const n = e.target.closest('[data-nome]'); if (n) abreNome(n.dataset.nome); });
+document.addEventListener('contextmenu', (e) => { const b = e.target.closest('.luz[data-luz]'), l = b && achaLuz(b.dataset.luz); if (l) { e.preventDefault(); abreLuz(l.id); } });
 
 // ---- trocar o nome: grava no motor, entao vale tambem na tela da caixinha, no app do Windows e na voz
 function modoNomes(v) { E.nomes = v; const b = $('#lapis'); b.setAttribute('aria-pressed', v); b.classList.toggle('forte', v); $('i', b).textContent = v ? 'check' : 'edit'; E.visto.luzes = ''; if (E.d) mostra(); }
-$('#lapis').onclick = () => modoNomes(!E.nomes);
 function abreNome(id) {
   const l = achaLuz(id); if (!l) return;
   cobre(`<form class="cartao dialogo" role="dialog" aria-label="Trocar o nome" id="dnome"><h2>Nome da luz</h2><input type="text" maxlength="40" value="${esc(l.puro)}" aria-label="Nome da luz" autocomplete="off" enterkeyhint="done"><p>Muda em toda a casa: na tela da caixinha, no app do Windows e na voz.</p><div class="dois"><button type="button" class="largo fecha">Cancelar</button><button class="largo forte">Salvar</button></div></form>`);
@@ -216,10 +209,11 @@ const hsv = (c) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, 
 const hexa = (h) => '#' + [5, 3, 1].map((n) => { const k = (n + h * 6) % 6; return Math.round(255 * (1 - Math.max(0, Math.min(k, 4 - k, 1)))).toString(16).padStart(2, '0'); }).join('');
 const perto = (c, h) => { const [x, s] = hsv(c), d = Math.abs(x - h); return h >= 0 && s > 0.4 && Math.min(d, 1 - d) < 0.035; };
 function abreLuz(id) {
-  const l = achaLuz(id); if (!l) return;
+  const l = achaLuz(id); if (!l) return; calaAviso(); const simples = !l.regula && !l.quente && !l.colorida;      // sem brilho nem cor: um botao grande, como na caixinha
   const faixa = (k, n, max, min = 0) => `<input type="range" class="${k}" min="${min}" max="${max}" aria-label="${n}">`;
-  cobre(`<div class="cartao dialogo" role="dialog" aria-label="${esc(l.nome)}" id="dluz"><h2 class="comlapis"><span>${esc(l.nome)}</span><button class="red" id="dlapis" aria-label="Trocar o nome">${ic('edit')}</button></h2>${l.regula ? `<div class="barrona">${faixa('fbrilho', 'Brilho', 100, 1)}${ic('light_mode')}<b></b></div>` : ''}${l.quente ? `<h3>Temperatura</h3>${faixa('ftom', 'Temperatura, de quente a fria', 100)}` : ''}${l.colorida ? `<h3>Cor</h3>${faixa('fcor', 'Cor', 99)}<div class="cores">${CORLUZ.map((c, i) => `<button style="background:${c}" data-c="${c}" aria-label="${['Vermelho', 'Laranja', 'Amarelo', 'Verde', 'Ciano', 'Azul', 'Roxo', 'Branco'][i]}"></button>`).join('')}</div>` : ''}<div class="dois"><button class="largo" id="dliga"></button><button class="largo fecha">Pronto</button></div></div>`);
-  const d = $('#dluz'), r = (k) => $('.f' + k, d); d.luz = id; $('#dliga').onclick = () => tocaLuz(id); $('#dlapis').onclick = () => abreNome(id);
+  cobre(`<div class="cartao dialogo" role="dialog" aria-label="${esc(l.nome)}" id="dluz"><h2 class="comlapis"><span>${esc(l.nome)}</span><span class="dois">${l.tm ? '' : `<button class="red" id="dlapis" aria-label="Trocar o nome">${ic('edit')}</button>`}<button class="red" id="dajusta" aria-label="Ajustes do aparelho" hidden>${ic('settings')}</button><button class="red fecha" aria-label="Fechar">${ic('close')}</button></span></h2>${l.regula ? `<div class="barrona">${faixa('fbrilho', 'Brilho', 100, 1)}${ic('light_mode')}<b></b></div>` : ''}${l.quente ? `<h3>Temperatura</h3>${faixa('ftom', 'Temperatura, de quente a fria', 100)}` : ''}${l.colorida ? `<h3>Cor</h3>${faixa('fcor', 'Cor', 99)}<div class="cores">${CORLUZ.map((c, i) => `<button style="background:${c}" data-c="${c}" aria-label="${['Vermelho', 'Laranja', 'Amarelo', 'Verde', 'Ciano', 'Azul', 'Roxo', 'Branco'][i]}"></button>`).join('')}</div>` : ''}${simples ? '<button class="luz dgrande" id="dliga"></button><div id="dconsumo"></div><button class="largo" id="dpino"></button>' : '<div class="dois dpar"><button class="largo" id="dliga"></button><button class="largo" id="dpino"></button></div><div id="dconsumo"></div>'}<div id="dmais"></div><button class="largo" id="dinicio"></button></div>`);
+  const d = $('#dluz'), r = (k) => $('.f' + k, d); d.luz = id; d.simples = simples; $('#dpino').onclick = () => { const q = 'luz:' + id, t = listaDeck(); E.d.deck = t.includes(q) ? t.filter((x) => x !== q) : [...t, q]; casa(); veLuz(); manda('deck', { itens: E.d.deck }); }; $('#dliga').onclick = () => tocaLuz(id); if (!l.tm) $('#dlapis').onclick = () => abreNome(id);
+  const i = 'luz:' + id, p = $('#dinicio'), la = () => listaIcones().includes(i), diz = () => { p.textContent = la() ? 'Tirar do início' : 'Atalho no início'; }; diz(); p.onclick = () => { const t = la(); guardaIcones(t ? listaIcones().filter((x) => x !== i) : [...listaIcones(), i]); diz(); avisa(t ? 'Saiu do início' : 'Está no início'); };
   const mexe = (k, vai, ja) => { const x = r(k); if (!x) return; x.oninput = () => { x.mexe = true; pinta(d); if (ja) vai(+x.value); }; x.onchange = () => { x.mexe = false; vai(+x.value); mostra(); veLuz(); }; };
   const muda = (x) => { const a = achaLuz(id); if (a && !a.fora) { Object.assign(a, { on: true }, x); E.visto.luzes = ''; } };
   mexe('brilho', (v) => { muda({ brilho: v }); pede(id, { brilho: v }); }, true); mexe('tom', (v) => { muda({ tom: v / 100, cor: '' }); pede(id, { tom: v / 100 }); }); mexe('cor', (v) => { const c = hexa(v / 100); muda({ cor: c }); pede(id, { cor: c }); });
@@ -232,7 +226,10 @@ function veLuz() {
   const r = (k) => $('.f' + k, d), poe = (k, v) => { const x = r(k); if (x && !x.mexe) x.value = v; }, h = l.cor ? hsv(l.cor)[0] : -1;
   poe('brilho', l.on ? l.brilho : 1); poe('tom', Math.round((l.tom ?? 0.5) * 100)); poe('cor', h < 0 ? 0 : Math.min(99, Math.round(h * 100)));
   d.apagada = !l.on; d.colorida = h >= 0; for (const x of $$('input,.cores button,#dliga', d)) x.disabled = l.fora; for (const b of $$('[data-c]', d)) b.classList.toggle('on', perto(b.dataset.c, h));
-  const b = $('#dliga'); b.textContent = l.fora ? 'Sem resposta' : l.on ? 'Apagar' : 'Acender'; b.classList.toggle('forte', !l.on && !l.fora); pinta(d);
+  const b = $('#dliga'), faz = l.tm ? (l.on ? 'Desligar' : 'Ligar') : l.on ? 'Apagar' : 'Acender';
+  if (d.simples) { miolo(b, `${ic(l.tm ? 'power' : 'lightbulb')}<span><b>${l.fora ? 'Fora do ar' : l.tm ? (l.on ? 'Ligada' : 'Desligada') : l.on ? 'Acesa' : 'Apagada'}</b><small>${l.fora ? 'Ela não responde agora' : 'Toque para ' + faz.toLowerCase()}</small></span>`); b.classList.toggle('on', !!l.on && !l.fora); b.setAttribute('aria-pressed', !!l.on); }
+  else { b.textContent = l.fora ? 'Fora do ar' : faz; b.classList.toggle('forte', !l.on && !l.fora); }
+  miolo($('#dpino'), ic('push_pin') + (listaDeck().includes('luz:' + d.luz) ? 'Tirar do Meu deck' : 'Pôr no Meu deck')); pinta(d); Ap.mais();
 }
 function pinta(d) {
   const b = $('.fbrilho', d), t = $('.ftom', d), c = $('.fcor', d);
@@ -245,7 +242,7 @@ const CORES = ['#7b3fe4', '#1e88e5', '#d4477a', '#e8622c', '#0f7f8c', '#13a37a',
 function item(id) {
   const [t, ...r] = id.split(':'), x = r.join(':'), d = E.d || {}; if (Object.hasOwn(APPS, id)) return APPS[id];
   if (t === 'link') { const l = (d.links || []).find((a) => a.id === x); return l && { n: l.nome, g: l.glifo || 'public', c: corLink(l), url: l.url }; }
-  if (t === 'luz') { const l = (d.luzes || []).find((a) => a.id === x); return l && { n: l.nome, g: 'lightbulb', c: l.on ? '#f9a825' : '#6b6485', luz: x }; }
+  if (t === 'luz') { const l = achaLuz(x); return l && { n: l.nome, tm: l.tm, g: l.tm ? 'power' : 'lightbulb', c: l.on ? '#f9a825' : '#6b6485', luz: x }; }
   if (t === 'cam') { const c = (d.cameras || []).find((a) => a.id === x); return c && { n: c.nome, g: 'videocam', c: '#5b4bc4', cam: x }; }
 }
 function app(id, tira) {
@@ -272,8 +269,8 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('#mais')) return adiciona(); const b = e.target.closest('[data-app]'); if (!b) return; if (E.editando && b.closest('#icones')) return e.preventDefault(); if (b.tagName !== 'A') { abre(b.dataset.app); }
 });
 function adiciona() {
-  const tem = listaIcones(), d = E.d, l = [...Object.keys(APPS), ...(d.links || []).map((x) => 'link:' + x.id), ...(d.luzes || []).map((x) => 'luz:' + x.id), ...(d.cameras || []).map((x) => 'cam:' + x.id)].filter((i) => !tem.includes(i));
-  cobre(`<div class="cartao dialogo"><h2>Pôr no início</h2><div>${l.map((i) => { const a = item(i); return `<button class="it" data-poe="${esc(i)}"><span class="bola" style="background:${a.c}">${ic(a.g)}</span><span><b>${esc(a.n)}</b><small>${a.url ? 'Link' : a.luz ? 'Luz' : a.cam ? 'Câmera' : 'App'}</small></span></button>`; }).join('') || '<p class="nada">Já está tudo no início.</p>'}</div><button class="largo forte fecha">Pronto</button></div>`);
+  const tem = listaIcones(), d = E.d, l = [...Object.keys(APPS), ...(d.links || []).map((x) => 'link:' + x.id), ...aparelhos().map((x) => 'luz:' + x.id), ...(d.cameras || []).map((x) => 'cam:' + x.id)].filter((i) => !tem.includes(i));
+  cobre(`<div class="cartao dialogo"><h2>Pôr no início</h2><div>${l.map((i) => { const a = item(i); return `<button class="it" data-poe="${esc(i)}"><span class="bola" style="background:${a.c}">${ic(a.g)}</span><span><b>${esc(a.n)}</b><small>${a.url ? 'Link' : a.tm ? 'Tomada' : a.luz ? 'Luz' : a.cam ? 'Câmera' : 'App'}</small></span></button>`; }).join('') || '<p class="nada">Já está tudo no início.</p>'}</div><button class="largo forte fecha">Pronto</button></div>`);
   for (const b of $$('[data-poe]')) b.onclick = () => { b.remove(); guardaIcones([...listaIcones(), b.dataset.poe]); };
 }
 function edita(v) { E.editando = v; icones(); veArruma(); }
@@ -328,10 +325,10 @@ addEventListener('keydown', (e) => {
 });
 
 // ---------------------------------------------------------------- por cima: dialogo, camera grande e painel
-let voltaFoco;
+let voltaFoco, aoFechar = null, naFrente = null;      // a janela aberta pode querer saber que fechou, e nao fechar com um toque fora dela
 function cobre(h) { fecha(); voltaFoco = document.activeElement; const c = $('#cobre'); c.innerHTML = h; c.hidden = false; for (const b of $$('.fecha', c)) b.onclick = fecha; const f = $('.fecha', c) || $('button', c); if (f) f.focus({ preventScroll: true }); }
-function fecha() { const c = $('#cobre'); if (c.hidden) return; for (const v of [...vistas.values()]) if (c.contains(v.quadro)) v.fecha(); c.hidden = true; c.innerHTML = ''; if (voltaFoco && voltaFoco.isConnected) voltaFoco.focus({ preventScroll: true }); }
-$('#cobre').addEventListener('click', (e) => { if (e.target.id === 'cobre' || e.target.classList.contains('grande')) fecha(); });
+function fecha() { const c = $('#cobre'); if (c.hidden) return; for (const v of [...vistas.values()]) if (c.contains(v.quadro)) v.fecha(); c.hidden = true; c.innerHTML = ''; const f = aoFechar; aoFechar = naFrente = null; if (f) f(); if (voltaFoco && voltaFoco.isConnected) voltaFoco.focus({ preventScroll: true }); }
+$('#cobre').addEventListener('click', (e) => { if (e.target.id === 'cobre' ? !(naFrente && naFrente()) : e.target.classList.contains('grande')) fecha(); });
 function pergunta(t, p, sim, f) { cobre(`<div class="cartao dialogo" role="dialog"><h2>${esc(t)}</h2><p>${esc(p)}</p><div class="dois"><button class="largo fecha">Cancelar</button><button class="largo forte" id="sim">${esc(sim)}</button></div></div>`); $('#sim').onclick = () => { fecha(); f(); }; }
 
 const marcaPainel = () => $('#relogio').classList.toggle('on', !$('#painel').hidden);
@@ -357,8 +354,8 @@ document.addEventListener('pointerdown', (e) => { if (!$('#painel').hidden && !e
 const cb = $('#busca'), plano = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); let escolhido = 0;
 function acha() {
   const q = plano(cb.value.trim()), a = $('#achados'); a.hidden = !q; if (!q || !E.d) return []; const d = E.d;
-  const l = [...Object.keys(APPS), ...(d.links || []).map((x) => 'link:' + x.id), ...(d.luzes || []).map((x) => 'luz:' + x.id), ...(d.cameras || []).map((x) => 'cam:' + x.id)].filter((i) => plano(item(i).n).split(/\s+/).some((p) => p.startsWith(q)) || plano(item(i).n).startsWith(q)).slice(0, 6);
-  escolhido = Math.min(escolhido, l.length + 1); a.innerHTML = [...l.map((i) => { const x = item(i); return [x.c, x.g, x.n, x.luz ? `Luz · ${x.c === '#f9a825' ? 'acesa' : 'apagada'}` : x.url ? 'Link' : x.cam ? 'Câmera' : x.la ? 'Abre na tela da caixinha' : 'Abrir']; }), ['#e62117', 'music_note', cb.value.trim(), 'Buscar música'], ['#4285f4', 'search', cb.value.trim(), 'Pesquisar no Google']].map((x, i) => `<button class="it${i === escolhido ? ' on' : ''}" data-n="${i}"><span class="bola" style="background:${x[0]}">${ic(x[1])}</span><span><b>${esc(x[2])}</b><small>${x[3]}</small></span></button>`).join(''); return l;
+  const l = [...Object.keys(APPS), ...(d.links || []).map((x) => 'link:' + x.id), ...aparelhos().map((x) => 'luz:' + x.id), ...(d.cameras || []).map((x) => 'cam:' + x.id)].filter((i) => plano(item(i).n).split(/\s+/).some((p) => p.startsWith(q)) || plano(item(i).n).startsWith(q)).slice(0, 6);
+  escolhido = Math.min(escolhido, l.length + 1); a.innerHTML = [...l.map((i) => { const x = item(i); return [x.c, x.g, x.n, x.tm ? `Tomada · ${x.c === '#f9a825' ? 'ligada' : 'desligada'}` : x.luz ? `Luz · ${x.c === '#f9a825' ? 'acesa' : 'apagada'}` : x.url ? 'Link' : x.cam ? 'Câmera' : x.la ? 'Abre na tela da caixinha' : 'Abrir']; }), ['#e62117', 'music_note', cb.value.trim(), 'Buscar música'], ['#4285f4', 'search', cb.value.trim(), 'Pesquisar no Google']].map((x, i) => `<button class="it${i === escolhido ? ' on' : ''}" data-n="${i}"><span class="bola" style="background:${x[0]}">${ic(x[1])}</span><span><b>${esc(x[2])}</b><small>${x[3]}</small></span></button>`).join(''); return l;
 }
 function escolhe(n) { const l = acha(), q = cb.value.trim(); if (!q) return; if (n === l.length) { cb.value = ''; cb.blur(); $('#achados').hidden = true; return abreMusica(q); } const x = l[n] && item(l[n]), u = x ? x.url : 'https://www.google.com/search?q=' + encodeURIComponent(q); cb.value = ''; cb.blur(); $('#achados').hidden = true; if (u) window.open(u, '_blank', 'noopener,noreferrer'); else abre(l[n]); }
 cb.oninput = () => { escolhido = 0; acha(); }; cb.onfocus = acha; $('#achados').onclick = (e) => { const b = e.target.closest('[data-n]'); if (b) escolhe(+b.dataset.n); };

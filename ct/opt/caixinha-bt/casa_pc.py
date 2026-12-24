@@ -3,7 +3,12 @@ Lista e comandos saem do motor Tuya (casa_local). Os ajustes da voz vao pelo pro
 
   GET  casa?v=<versao>&espera=<s>   segura a resposta ate algo mudar -> {"fonte": "tuya", "ok", "erro", "v", "itens": {id: item}}
   POST casa {"id", e um de: "on": bool | "faz": "toca" | "brilho": 1..100 | "tom": 0..1 | "cor": "#rrggbb" | "nome": texto} -> {"ok": true}
-       "nome" troca o nome no proprio Tuya Local: vale em todo lugar
+       "nome" troca o nome no proprio motor: vale em todo lugar
+       {"id": "camera.<x>", e um de: "olha": true | "gira": "1"|"3"|"5"|"7"|"" | "posicao": id | "dp" e "v"}   so controles, sem imagem (casa_local.camera)
+       a lista traz as cameras em "cameras": {id: {"nome", "area", "ligado", "fora", "gira", "opcoes", "posicoes"}}; quem nao conhece ignora
+       {"id": "cover.<ref>", "faz": "abre" | "para" | "fecha"}   cortina. Portao ("pergunta": true): abrir e fechar pedem "certeza": true; sem ela, {"erro", "confirma": true}
+       "outros": {"cover.<ref>" ou "sensor.<ref>": {"ref", "nome", "area", "tipo", "ligado", "fora", "pergunta", "medidas"}}; na tomada que mede, "consumo": "842 W"
+       "ref" diz qual aparelho e em /pc/aparelhos (aparelhos_pc.py)
        na lista, "cor" e a cor de agora, ou "" quando a luz esta branca ou apagada
 """
 import base64
@@ -20,6 +25,7 @@ import wave
 
 if "/opt/multimidia" not in sys.path:
     sys.path.append("/opt/multimidia")
+import aparelhos_pc
 import casa_ha as ch
 import casa_local as cl
 import voz_local
@@ -42,11 +48,20 @@ def _casa():
         novo = _um["casa"] is None
         if novo:
             _um["v"] = int(time.time() * 1000)      # depois de reiniciar, versao antiga nao pode coincidir
-            _um["casa"] = cl.Local(_andou, lambda t: (_um.update(erro=t or ""), _andou()))
+            _um["casa"] = cl.Local(_andou, lambda t: (_um.update(erro=t or ""), _andou()), ao_camera=_andou)
     fim = time.time() + 2
     while novo and not _um["casa"].estados and not _um["erro"] and time.time() < fim:      # so na primeira vez
         time.sleep(.05)
     return _um["casa"]
+
+
+def aparelhos():
+    """O cadastro pelo app do Windows (aparelhos_pc.py), em cima da mesma ligacao com o motor."""
+    c = _casa()
+    with _cond:
+        if not _um.get("ap"):
+            _um["ap"] = aparelhos_pc.Aparelhos(c)
+    return _um["ap"]
 
 
 def item(c, e, st):
@@ -54,7 +69,7 @@ def item(c, e, st):
     k, b = a.get("color_temp_kelvin"), a.get("brightness")
     return {"id": e, "nome": c.nomes_curtos.get(e, e), "area": c.areas.get(e, ""), "dom": e.split(".")[0], "on": st["state"] == "on", "fora": st["state"] == "unavailable",
             "brilho": round(b / 2.55) if b else 0, "regula": bool(modos - {"onoff"}), "quente": "color_temp" in modos, "colorida": "hs" in modos,
-            "tom": max(0, min(1, (k - cl.QUENTE) / (cl.FRIO - cl.QUENTE))) if k else .5, "cor": cl.cor(a), "ic": ch.ha_icone(st), "s": st["state"], "a": a, "lc": st.get("lc", 0)}
+            "tom": max(0, min(1, (k - cl.QUENTE) / (cl.FRIO - cl.QUENTE))) if k else .5, "cor": cl.cor(a), "ref": c.de_quem(e)["ref"], "consumo": c.consumo.get(e, ""), "ic": ch.ha_icone(st), "s": st["state"], "a": a, "lc": st.get("lc", 0)}
 
 
 def le(v=None, espera=0):
@@ -64,7 +79,7 @@ def le(v=None, espera=0):
             if str(_um["v"]) == str(v):
                 _cond.wait(min(2, max(.01, fim - time.monotonic())))
     v = _um["v"]
-    return {"fonte": "tuya", "ok": c.ok, "erro": _um["erro"], "v": v, "itens": {e: item(c, e, s) for e, s in list(c.estados.items())}}
+    return {"fonte": "tuya", "ok": c.ok, "erro": _um["erro"], "v": v, "itens": {e: item(c, e, s) for e, s in list(c.estados.items())}, "cameras": c.cameras, "outros": c.outros}
 
 
 def _nome(e, novo):
@@ -72,7 +87,7 @@ def _nome(e, novo):
     erro, novo, fim = c.nome(e, novo), " ".join(novo.split())[:40], time.monotonic() + 3
     while not erro and c.nomes_curtos.get(e) != novo:      # so diz que deu quando o motor contou o nome novo
         if time.monotonic() > fim:
-            erro = "O Tuya Local não confirmou o nome"
+            erro = "A caixinha não confirmou o nome"
         time.sleep(.03)
     if erro:
         raise Falha(erro)
@@ -81,6 +96,22 @@ def _nome(e, novo):
 
 def faz(d):
     e, x = str(d.get("id") or ""), {}
+    if e.startswith("camera."):
+        if not {"olha", "gira", "posicao", "dp"} & d.keys():
+            raise ValueError
+        erro = _casa().camera(e, d)
+        if erro:
+            raise Falha(erro)
+        return {"ok": True}
+    if e.startswith("cover."):
+        if d.get("faz") not in ("abre", "para", "fecha"):
+            raise ValueError
+        erro = _casa().cortina(e, d["faz"], d.get("certeza"))
+        if erro == cl.CONFIRME:
+            raise aparelhos_pc.Recusa(erro, confirma=True)
+        if erro:
+            raise Falha(erro)
+        return {"ok": True}
     if isinstance(d.get("nome"), str):
         return _nome(e, d["nome"])
     num = lambda n, a, b: isinstance(d.get(n), (int, float)) and not isinstance(d[n], bool) and a <= d[n] <= b      # noqa: E731

@@ -94,8 +94,8 @@ class Agir:
 
     def _abrir_app(self, a, e):
         n = APELIDOS.get(plano(a["nome"]), a["nome"])
-        if re.fullmatch(r"(?:dev\W*)?quiron", plano(n)):      # o proprio app, pelo codigo: vale com qualquer nome que ele tenha na tela
-            return self._diz("abrir_app", a, e, "Abrindo o Quíron.", "abrir", "devquiron")
+        if re.fullmatch(r"(?:dev\W*)?quiron|assistente(?: de voz)?", plano(n)):      # o proprio app, pelo codigo: vale com qualquer nome que ele tenha na tela
+            return self._diz("abrir_app", a, e, "Abrindo o assistente de voz.", "abrir", "devquiron")
         return self._diz("abrir_app", a, e, f"Abrindo {n}.", "abrir", n)
 
     def _saida_de_som(self, a, e):

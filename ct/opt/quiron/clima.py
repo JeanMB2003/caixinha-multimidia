@@ -101,6 +101,35 @@ def _numero(q, hoje):
     return (SEMANA.index(q.split()[0]) - hoje.weekday()) % 7
 
 
+def _previsao(c):
+    return _pega(f"https://api.open-meteo.com/v1/forecast?latitude={c[1]}&longitude={c[2]}&current=temperature_2m,weather_code,precipitation"
+                 "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=8&timezone=auto", VALE)
+
+
+def _desenho(c):
+    c = int(c)
+    return "sol" if c <= 2 else "nuvem" if c <= 48 else "raio" if c >= 95 else "neve" if 71 <= c <= 77 or c in (85, 86) else "chuva"
+
+
+def cartao(frase):
+    """Os mesmos numeros da resposta, para a tela mostrar enquanto ele fala. {} se nao ha o que mostrar. Quem pergunta de um dia so ve so aquele dia."""
+    x = le(frase)
+    try:
+        c = x and plano(x[0]) not in ESTADOS and (onde(x[0]) if x[0] else da_casa())
+        if not c:
+            return {}
+        r = _previsao(c); d, a = r["daily"], r["current"]
+        hoje = date.fromisoformat(a["time"][:10]); i0 = d["time"].index(hoje.isoformat())
+        dias = [{"nome": "Hoje" if i == i0 else ("Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo")[(hoje.weekday() + i - i0) % 7], "desenho": _desenho(d["weather_code"][i]), "ceu": _ceu(d["weather_code"][i]).capitalize(),
+                 "min": round(d["temperature_2m_min"][i]), "max": round(d["temperature_2m_max"][i]), "chuva": d["precipitation_probability_max"][i]} for i in range(i0, len(d["time"]))]
+        so = x[1] and x[1] not in ("agora", "neste momento", "semana", "proximos dias", "fim de semana", "final de semana")
+        k = _numero(x[1], hoje) if so else 0
+        return {"tipo": "dia" if so else "semana", "cidade": c[0], "dias": dias, "dia": k, "agora": {"graus": round(a["temperature_2m"]), "ceu": _ceu(a["weather_code"]).capitalize(), "desenho": _desenho(a["weather_code"])}} if k < len(dias) else {}
+    except (OSError, KeyError, IndexError, ValueError, TypeError) as e:
+        print("cartao", type(e).__name__, flush=True)
+        return {}
+
+
 def responde(frase):
     """A resposta pronta; "" se nao e assunto daqui (a busca comum cuida). Levanta OSError se o servico nao respondeu."""
     x = le(frase)
@@ -113,8 +142,7 @@ def responde(frase):
         c = onde(cidade) if cidade else da_casa()
         if not c:
             return f"Não achei a cidade {cidade} na previsão do tempo." if cidade and not re.search(r"\btemperatura\b", plano(frase)) else ""
-        r = _pega(f"https://api.open-meteo.com/v1/forecast?latitude={c[1]}&longitude={c[2]}&current=temperature_2m,weather_code,precipitation"
-                  "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=8&timezone=auto", VALE)
+        r = _previsao(c)
         d, a = r["daily"], r["current"]
         hoje = date.fromisoformat(a["time"][:10]); i0 = d["time"].index(hoje.isoformat())      # o dia de la, que pode nao ser o daqui
         em = "Em " + c[0]

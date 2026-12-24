@@ -198,7 +198,6 @@ class Widgets(QObject):
             self.cx.abre_link(u)
 
     casaFixos = Property("QVariantList", lambda s: [x["entity_id"] for p in le("casa.json", {}).get("deck", []) for x in p if x and x.get("entity_id")], notify=casaMudou)
-    casaDe = Property(str, lambda s: "Tuya Local", notify=casaMudou)
     casaOk = Property(bool, lambda s: s._casa_de[1], notify=casaMudou)
     aparelhos = Property("QVariantMap", lambda s: s._casa, notify=casaMudou)
     alertas = Property("QVariantList", lambda s: s.fontes["alertas"].valor, notify=alertasMudou)

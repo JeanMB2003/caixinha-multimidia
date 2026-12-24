@@ -10,3 +10,14 @@ _FIM = re.compile(rf"^(kronos |cronos )?({_FRASE})( ({_FRASE}))*( kronos| cronos
 def encerra(texto):
     t = "".join(c for c in unicodedata.normalize("NFD", texto.lower()) if unicodedata.category(c) != "Mn")
     return bool(_FIM.match(" ".join(re.sub(r"[^a-z0-9 ]+", " ", t).split())))
+
+
+# a lista de dicas do Whisper (dicas.conf, no servidor da IA). Com som confuso ele a repete, em vez de dizer que nao entendeu
+_DICAS = set("palavras luz da do cozinha quarto spot soundbar ht s400 caixa de som saida bluetooth proxima musica anterior pausa volume luan santana youtube music new york telegram whatsapp comandos voz caixinha despausar".split())
+
+
+def repete_dicas(texto):
+    """"Luan Santana, YouTube Music, New York, Telegram": ninguem disse isso. "Toca Luan Santana" e pedido."""
+    t = "".join(c for c in unicodedata.normalize("NFD", texto.lower()) if unicodedata.category(c) != "Mn")
+    p = re.findall(r"[a-z0-9]+", t)
+    return p[:1] == ["palavras"] or len(p) >= 5 and texto.count(",") >= 2 and sum(x in _DICAS for x in p) >= .7 * len(p)

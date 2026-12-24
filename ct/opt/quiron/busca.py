@@ -1,8 +1,10 @@
 """Pesquisa na internet pelo SearXNG da casa. Sai so a pergunta: nada de aparelhos, endereco ou conversa.
 O que volta e texto de desconhecidos: serve para a IA ler e responder, numa passada sem ferramenta nenhuma (modelo.py)."""
 import difflib
+import html
 import json
 import re
+import socket
 import time
 import urllib.error
 import urllib.parse
@@ -181,9 +183,19 @@ def parecido(q, achados):
     return max(votos, key=votos.get) if votos else ""
 
 
+def nomes_nos_resultados(q, achados):
+    """As palavras da pergunta que os resultados escrevem com maiuscula no meio da frase: "xuxa" -> {"xuxa"}. "quantos" nao, porque tambem aparece minuscula."""
+    grandes, todas = {}, {}
+    for x in achados:
+        for m in re.finditer(r"(?<=[a-zà-ÿ,] )([A-Za-zÀ-ÿ]\w{2,})", str(x)):
+            k = plano(m[1]); todas[k] = todas.get(k, 0) + 1; grandes[k] = grandes.get(k, 0) + m[1][0].isupper()
+    return {w for w in re.findall(r"\w{3,}", plano(arruma(q))) if w not in ("quantos", "quantas", "quanto", "qual", "quais", "quem", "quando", "onde", "como", "que", "idade", "anos") and grandes.get(w, 0) >= 2 and grandes[w] >= .8 * todas[w]}
+
+
 def do_assunto(q, achados):
     """"a população da Itália" trouxe junto a pagina do IBGE, e a resposta saiu com o numero do Brasil: fica so o que cita o nome perguntado, se sobrar o bastante."""
     nomes = {plano(n) for n in re.findall(r"(?<=\s)[A-ZÀ-Ý][\wÀ-ÿ]{2,}", arruma(q))}
+    nomes = nomes or nomes_nos_resultados(q, achados)      # a Alexa manda tudo minusculo
     r = [x for x in achados if nomes & set(re.findall(r"\w+", plano(x)))]
     return r if len(r) >= 3 else achados
 
@@ -194,6 +206,50 @@ def com_ano(q, ano):
     return f"{q} {ano}" if re.search(JA + r"|\b(ultim[ao]|atual|mais recente)\b", p) and not re.search(r"\b(19|20)\d\d\b", p) and not filtro(q) else q
 
 
+class Achado(str):
+    """O trecho que a IA le, com a pagina de onde veio, para a tela mostrar."""
+    pagina = None
+
+
+COMUNS = set("www m pt br com org net gov edu info blog co amp web noticias".split())
+
+
+def _sem_marcas(t):
+    """"Quem <b>voou</b> &amp; quando" -> "Quem voou & quando". "a < b" fica como esta."""
+    return html.unescape(re.sub(r"</?[a-zA-Z][^<>]{0,200}>", "", str(t or "")))
+
+
+def _achado(x):
+    a = Achado(_limpo(x.get("title"), 90) + ": " + _limpo(x.get("content"), TRECHO))
+    try:
+        host = (urllib.parse.urlsplit(str(x.get("url") or "")).hostname or "").removeprefix("www.")
+    except ValueError:
+        host = ""
+    if host:
+        titulo, nome = _limpo(_sem_marcas(x.get("title")), 140), ""
+        m = re.match(r"(.{4,}?)\s+[-|–—]\s+([^-|–—]{2,40})$", titulo)
+        if m and any(len(w) > 1 and w in host.replace("-", "") for w in re.findall(r"\w+", plano(m[2]))):      # "O 14-Bis - Wikipédia": o nome do site vem no titulo
+            titulo, nome = m[1], m[2].strip()
+        nome = nome or max([p for p in host.split(".") if p not in COMUNS] or [host], key=len).capitalize()
+        a.pagina = {"nome": nome, "site": host[:60], "titulo": titulo, "trecho": _limpo(_sem_marcas(x.get("content")), 700)}
+    return a
+
+
+def cartao(achados):
+    """As paginas de onde a resposta veio. O texto e de desconhecidos: a tela so escreve, nunca interpreta."""
+    l = {a.pagina["site"] + a.pagina["titulo"]: a.pagina for a in achados if getattr(a, "pagina", None)}
+    return {"tipo": "fontes", "fontes": list(l.values())} if l else {}
+
+
+def tem_net():
+    """A casa esta com internet? Serve para nao culpar a internet quando so os buscadores nao responderam."""
+    try:
+        socket.create_connection(("api.open-meteo.com", 443), 1).close()
+        return True
+    except OSError:
+        return False
+
+
 def _pede(q, f, prazo):
     """-> (trechos, quantos buscadores nao responderam)"""
     h, porta = lugares.busca()
@@ -202,7 +258,7 @@ def _pede(q, f, prazo):
         with urllib.request.urlopen(u, timeout=prazo) as r:
             d = json.loads(r.read(2_000_000))
         r = [_limpo(a, TRECHO) for a in d.get("answers") or [] if isinstance(a, str)] + [_limpo(i.get("content"), TRECHO) for i in d.get("infoboxes") or []]
-        r += [_limpo(x.get("title"), 90) + ": " + _limpo(x.get("content"), TRECHO) for x in d.get("results") or [] if x.get("content")]
+        r += [_achado(x) for x in d.get("results") or [] if x.get("content")]
         ruins = len(d.get("unresponsive_engines") or [])
         certo = [_limpo(x, 90) for x in d.get("corrections") or [] if isinstance(x, str)]
         r = r and [f"O buscador corrigiu a pergunta para: {x}" for x in certo[:1]] + r

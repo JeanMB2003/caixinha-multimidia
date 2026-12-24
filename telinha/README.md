@@ -2,7 +2,7 @@
 
 Controle remoto com tela para a caixinha, numa **ESP32-2432S028R** ("Cheap Yellow Display": ILI9341 320×240 +
 toque resistivo XPT2046). Ela não espelha a tela da central (isso é o Moonlight). Ela desenha a própria
-interface em LVGL e conversa com o `caixinha_bt.py` pelo **servidor de mensagens da própria caixinha** (MQTT). As luzes vêm do Tuya Local, também pela caixinha. Não usa o Home Assistant.
+interface em LVGL e conversa com o `caixinha_bt.py` pelo **servidor de mensagens da própria caixinha** (MQTT). As luzes vêm da Casa da caixinha. Não usa o Home Assistant.
 
 - **Início:** faixa tocando, artista, reprodutor e **capa** (120×120), ⏮ ⏯ ⏭. Sem nada tocando, mostra relógio e data.
 - **Bluetooth:** estado, visível para parear, procurar, desconectar e lista de aparelhos (toque = parear/conectar).
@@ -73,11 +73,11 @@ As fontes embutidas do LVGL só têm ASCII. Por isso `src/fontes/` é gerado a p
 | `telinha/aviso` | aviso na tela dela (`id`, `titulo`, `texto`, `cor`, `cam`) ou `{"fecha": id}` |
 | `telinha/set` | o que a pessoa fez aqui: `musica`, `cena`, `descanso`, `aviso_fecha` |
 
-## Casa pelo Tuya Local (23/12/2026)
+## Casa pela caixinha (23/12/2026)
 
 - A Casa fala com a caixinha na porta 8096 (`casa_pc.telinha`), com a chave dela: ler os botões, buscar, ligar, ajustar e trocar o nome.
 - Vai um ajuste por pedido (brilho, temperatura ou cor): é o que o motor aceita.
-- O nome é um só, o do Tuya Local. **Trocar o nome** aqui muda em todas as telas; se não der, aparece o motivo.
+- O nome é um só, o da caixinha. **Trocar o nome** aqui muda em todas as telas; se não der, aparece o motivo.
 - Duas colunas, com ícone, nome e estado em linha. Tocar em "1 de 2" ou arrastar troca a página. Segurar abre o menu.
 - Lâmpada: barras de brilho, temperatura e cor, sem a roda, que usava emprestada a memória da capa.
 - "Adicionar" já mostra as luzes que faltam; tocar em cima abre o teclado.

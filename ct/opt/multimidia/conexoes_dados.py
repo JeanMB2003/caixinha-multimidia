@@ -64,7 +64,7 @@ def pcs():
             visto = os.stat(f"/run/som/pc-{h[:16]}").st_mtime
         except OSError:
             visto = 0
-        r.append((h, x.get("nome") or "Computador", x.get("desde") or 0, time.time() - visto < 60))
+        r.append((h, (x.get("nome") or "Computador") + (" (só Casa)" if h.startswith("casa:") else ""), x.get("desde") or 0, time.time() - visto < 60))
     return sorted(r, key=lambda x: (not x[3], x[1]))
 
 

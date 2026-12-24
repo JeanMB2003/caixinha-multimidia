@@ -9,7 +9,7 @@ def manda(t):      # noutra linha: quem responde e a propria tela
 
 
 L = {"wifi": ("Internet", "rede"), "bt": ("Bluetooth", "bluetooth"), "som": ("Som", "som"), "casa": ("Casa", "conexoes"), "cams": ("Câmeras", ""), "links": ("Links", "")}
-R = {"dnd": ("Não perturbe", "dnd"), "noite": ("Modo noturno", "noturno"), "descanso": ("Descanso", "descanso"), "kronos": ("Quíron", "voz"), "papel": ("Papel de parede", "papel"), "teclado": ("Teclado", "teclado"),
+R = {"dnd": ("Não perturbe", "dnd"), "noite": ("Modo noturno", "noturno"), "descanso": ("Descanso", "descanso"), "kronos": ("Assistente", None), "papel": ("Papel de parede", "papel"), "teclado": ("Teclado", "teclado"),
      "relogio": ("Relógio", None), "servidor": ("Monitor", None), "foto": ("Foto da tela", None)}      # None: nao tem parte nos Ajustes, segurar nao faz nada
 
 

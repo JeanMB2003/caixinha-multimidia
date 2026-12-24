@@ -17,7 +17,9 @@ A = os.path.dirname(os.path.abspath(__file__))
 D = tempfile.mkdtemp(prefix="quiron-mic-")
 sys.dont_write_bytecode = True
 sys.path[:0] = [A, os.environ.get("QUIRON_CODIGO", os.path.join(A, "../../ct/opt/quiron")), os.environ.get("QUIRON_LVA_COPIA", "/opt/voz/lva")]
-os.environ.update(QUIRON_SOQUETE=D + "/q.sock", RUNTIME_DIRECTORY=D)
+os.environ.update(QUIRON_SOQUETE=D + "/q.sock", RUNTIME_DIRECTORY=D, VOZ_AGORA=D + "/agora.json", VOZ_DESCARTE=D + "/descarte.json")
+sys.path.append(os.path.join(A, "../../ct/opt/voz"))
+import ponte  # noqa: E402
 import satelite  # noqa: E402
 import wyoming  # noqa: E402
 from aioesphomeapi import APIClient  # noqa: E402
@@ -62,7 +64,7 @@ def detector():
                 d, fala, fim = FimDeFala(), [], None
                 for i in range(0, len(x), 1024):
                     o = d.ouve(x[i:i + 1024].tobytes())
-                    if o:
+                    if o and o != "pausa":
                         fala.append(o)
                     if o in ("acabou", "nada"):
                         fim = (i + 1024) / 16000 - antes - len(s) / 16000
@@ -72,11 +74,27 @@ def detector():
                 certo("nao corta a fala", len(d.audio()) / 32000 > len(s) / 16000 - .1, (len(d.audio()) / 32000, len(s) / 16000))
     p = f["Acende a luz da cozinha."]
     x = mistura(p + array.array("h", [0] * 8000) + p, .2, 3, 100)      # meio segundo pensando no meio
-    d = FimDeFala(); o = [r for i in range(0, len(x), 1024) if (r := d.ouve(x[i:i + 1024].tobytes()))]
+    d = FimDeFala(); o = [r for i in range(0, len(x), 1024) if (r := d.ouve(x[i:i + 1024].tobytes())) and r != "pausa"]
     certo("pausa no meio nao encerra", o[:2] == ["comecou", "acabou"] and len(d.audio()) / 32000 > 2 * len(p) / 16000, (o, len(d.audio()) / 32000))
     for ruido in (0, 50, 500):
         d = FimDeFala(); x = mistura(array.array("h"), 6.2, 0, ruido); o = [r for i in range(0, len(x), 1024) if (r := d.ouve(x[i:i + 1024].tobytes()))]
         certo(f"so ruido {ruido}", o[:1] == ["nada"], o)
+    # TV ou conversa ao fundo, bem mais baixa que a pessoa: percebe que ela acabou, sem ficar preso nos 20 s
+    tv = r16(*wyoming.fala("O governo anunciou hoje novas medidas para a economia, e o presidente disse que os preços devem cair nos próximos meses, enquanto a oposição criticou o plano.")[:2]) * 4
+    for g in (.1, .2, .25, .3):
+        x = array.array("h", [int((p[k - 4800] if 4800 <= k < 4800 + len(p) else 0) * .9 + g * tv[k]) for k in range(16000 * 20)]); d = FimDeFala()
+        t = next(((i + 1024) / 16000 - .3 - len(p) / 16000 for i in range(0, len(x), 1024) if d.ouve(x[i:i + 1024].tobytes()) == "acabou"), 99)
+        certo(f"TV ao fundo {g}", 0 < t < 4.5, t)
+    longa = r16(*wyoming.fala("Me explica como funciona um motor a combustão, por que ele esquenta tanto, e qual é a diferença entre um motor flex e um motor a diesel, por favor.")[:2]); d = FimDeFala(); x = mistura(longa, .3, 3, 30)
+    t = next(((i + 1024) / 16000 - .3 - len(longa) / 16000 for i in range(0, len(x), 1024) if d.ouve(x[i:i + 1024].tobytes()) == "acabou"), 99); certo("nao corta quem fala bastante", t > -.6, t)
+    # a mesma fala comprida, com a segunda metade mais baixa: quem perde a forca nao e cortado
+    for k in (.7, .5):
+        d = FimDeFala(); y = array.array("h", [int(v * (1 if i < len(longa) / 2 else k)) for i, v in enumerate(longa)]); x = mistura(y, .3, 3, 30)
+        t = next(((i + 1024) / 16000 - .3 - len(longa) / 16000 for i in range(0, len(x), 1024) if d.ouve(x[i:i + 1024].tobytes()) == "acabou"), 99); certo(f"quem termina com {k} da forca", t > -.6, t)
+    # as voltas da conversa tem limite, e duas vezes sem entender acaba
+    st_ = satelite.Satelite(None, True); q = lambda t, p=False: st_._continua({"resposta": t, "pergunta": p})
+    certo("limite de voltas", [q("E você?") for _ in range(satelite.CONVERSA + 1)] == [True] * satelite.CONVERSA + [False])
+    certo("nao entendi duas vezes", [q("Não entendi. Pode dizer de outro jeito?") for _ in range(2)] == [True, False]); certo("afirmacao nao continua", not q("Acendi a luz.") and q("Qual luz?", True) and q('Quer ouvir "Evidências"?'))
     print("fim de fala: percebe em mediana", round(statistics.median(demora), 2), "s, maior", round(max(demora), 2), "s", flush=True)
 
 
@@ -118,8 +136,32 @@ async def conversas(parte):
     wsrv = await ws_serve(avisos, "127.0.0.1", 0)
     url = f"ws://127.0.0.1:{wsrv.sockets[0].getsockname()[1]}/"
 
+    # a ponte de verdade, sem musica nem volume: o que a tela mostraria a cada mudanca
+    tela, pt = [], ponte.Ponte()
+
+    async def nada_mpd(*_a):
+        return {}
+    ponte.mpd, ponte.abaixa, ponte.levanta = nada_mpd, lambda: None, lambda: False
+    publica = pt.publica
+
+    def anota(**k):
+        publica(**k); tela.append((lp.time(), dict(pt.dados)))
+    pt.publica = anota
+
+    async def recados():
+        while True:
+            await asyncio.sleep(.1); pt.recado()
+    rec = asyncio.create_task(recados())  # noqa: F841
+    fila = asyncio.Queue()
+
+    async def leva():
+        while True:
+            await pt.evento(*await fila.get())
+    lev = asyncio.create_task(leva())  # noqa: F841
+
     def emite(e, d=None):
         eventos.append((e.value, d or {}))
+        lp.call_soon_threadsafe(fila.put_nowait, (e.value, d or {}))
         lp.call_soon_threadsafe(broadcast, set(ouvintes), json.dumps({"event": e.value, "data": d or {}}))
     st.peripheral_api = MagicMock(); st.peripheral_api.emit_event_sync = emite
     srv = await lp.create_server(lambda: VoiceSatelliteProtocol(st), "127.0.0.1", 0)
@@ -203,6 +245,79 @@ async def conversas(parte):
         eventos.clear(); toc.lista.clear(); st.satellite.pipeline.wakeup(palavra); await microfone("", 7.5, resto=mistura(nome, 0, 1.3, 30), ate=lambda: bool(tem("idle")))
         certo("so o nome nao responde", await espera(lambda: tem("idle"), 4) and not any("tts_proxy" in u for u in toc.lista) and not tem("tts_text"), (eventos, toc.lista))
 
+    elif parte == 4:
+        # a tela: escreve o que ouve, diz a etapa e nunca fecha sem dizer por que
+        def viu(**k):
+            return any(all(d.get(a) == b for a, b in k.items()) for _, d in tela)
+
+        def aviso():
+            return next((d["aviso"]["titulo"] for _, d in reversed(tela) if d["estado"] == "erro" and d.get("aviso")), "")
+
+        async def caso(nome, titulo, frase="", fim=7.5, resto=None, ouve=None, prazo=5):
+            eventos.clear(); toc.lista.clear(); tela.clear(); st.satellite.pipeline.wakeup(palavra)
+            with patch.object(wyoming, "transcreve", ouve or wyoming.transcreve):
+                await microfone(frase, fim, resto=resto, ate=lambda: bool(tem("idle")))
+                certo(nome + ": diz por que", await espera(lambda: tem("idle"), prazo) and await espera(lambda: aviso() == titulo, 2) and tem("pipeline_error"), (aviso(), eventos))
+            t = next((t for t, d in tela if d["estado"] == "erro"), 0); certo(nome + ": fica na tela para ler", await espera(lambda: tela[-1][1]["estado"] == "parado", 7) and tela[-1][0] - t > 3, tela[-3:])
+            certo(nome + ": nao inventa resposta", not tem("tts_text"), eventos)
+        nome = r16(*(await asyncio.to_thread(wyoming.fala, "Hey Quíron."))[:2])
+        await caso("silencio", "Não ouvi nada")
+        await caso("so o nome", "Só ouvi o meu nome", resto=mistura(nome, 0, 1.3, 30), ouve=lambda pcm, **k: "Hey Quíron.")
+        dicas = "Luz da cozinha, luz do quarto, spot, soundbar, Bluetooth, próxima música, Luan Santana, YouTube Music, New York."
+        await caso("Whisper repetiu as dicas", "Não entendi", "Acende a luz da cozinha.", 1.6, ouve=lambda pcm, **k: dicas)
+        await caso("texto vazio", "Não entendi", "Acende a luz da cozinha.", 7.5, ouve=lambda pcm, **k: "")
+        async def nunca(*_a):
+            await asyncio.sleep(9)
+        with patch.object(satelite, "LIMITE", 1.5), patch.object(satelite, "pede", nunca):
+            await caso("demorou", "Demorou demais", "Acende a luz da cozinha.", 1.6, ouve=lambda pcm, **k: "x")
+        eventos.clear(); tela.clear(); st.satellite.pipeline.wakeup(palavra); certo("microfone parou: diz por que", await espera(lambda: tem("idle"), 8) and aviso() == "O microfone parou", (aviso(), eventos))
+        await espera(lambda: tela[-1][1]["estado"] == "parado", 7)
+        # despedida fecha sem erro
+        eventos.clear(); tela.clear(); st.satellite.pipeline.wakeup(palavra); await microfone("Pode parar.", 2.5, ate=lambda: bool(tem("idle"))); certo("tchau: fecha sem erro", await espera(lambda: tem("idle"), 5) and not aviso() and not tem("pipeline_error"), (aviso(), eventos)); await espera(lambda: tela[-1][1]["estado"] == "parado", 4)
+        # escreve enquanto a pessoa ainda fala, e a etapa
+        def seco(x):
+            while abs(x[-1]) < 200:
+                x.pop()
+            k = next(i for i, v in enumerate(x) if abs(v) >= 200)
+            return x[k:]
+        vozes["duas"] = array.array("h")
+        for q in ("Acende a luz da cozinha.", "e também a luz do quarto, por favor.", "e depois a do quintal."):
+            vozes["duas"] += seco(r16(*(await asyncio.to_thread(wyoming.fala, q))[:2])) + array.array("h", [0] * 7200)
+        lidos = []
+
+        def conta(pcm, **k):
+            lidos.append(len(pcm)); time.sleep(.3); return ("Acende a luz da cozinha", "Acende a luz da cozinha e do quarto", "Acende a luz da cozinha, do quarto e do quintal")[min(2, len(lidos) - 1)]
+        with patch.object(wyoming, "transcreve", conta):
+            tela.clear(); _, disse, _ = await conversa("duas")
+        vad = next((t for t, d in tela if d.get("etapa") == "entendendo"), 0)
+        certo("escreve antes de a pessoa acabar", any(d["estado"] == "ouvindo" and d["fala"] and t < vad for t, d in tela), [(d["estado"], d.get("etapa"), d["fala"]) for _, d in tela])
+        certo("mostra a etapa entendendo", viu(etapa="entendendo"), tela); certo("texto final inteiro", len(lidos) >= 2 and max(lidos) == lidos[-1], lidos); await espera(lambda: not st.satellite.pipeline.active, 8)
+        lidos.clear()
+        with patch.object(wyoming, "transcreve", lambda pcm, **k: (lidos.append(1), "Próxima música.")[1]):
+            _, disse, _ = await conversa("Acende a luz da cozinha."); certo("uma transcricao so quando nao ha pausa", len(lidos) == 1 and disse == "Próxima música.", (lidos, disse))
+        await espera(lambda: not st.satellite.pipeline.active, 3)
+        # conversa: ele pergunta, a pessoa responde sem chamar de novo
+        ditas = []
+
+        async def papo(texto, ouvir, ensaio):
+            ditas.append(texto); return {"resposta": falas[min(len(ditas), len(falas)) - 1], "pergunta": False}
+        ouvindo_ = lambda: st.satellite.pipeline._is_streaming_audio
+        with patch.object(satelite, "pede", papo), patch.object(wyoming, "transcreve", lambda pcm, **k: "Tudo bem, me conta uma coisa."):
+            falas = ["Olá, tudo bem com você? Como posso te ajudar hoje?", "Claro. Sobre o que você quer falar?", "Então tá, boa noite."]
+            tela.clear(); await conversa("Próxima música."); certo("perguntou: continua ouvindo", await espera(ouvindo_, 9), eventos)
+            await conversa("Acende a luz da cozinha.", chama=False); certo("segunda volta da conversa", await espera(ouvindo_, 9) and len(ditas) == 2, (ditas, eventos[-6:]))
+            await conversa("Próxima música.", chama=False); certo("nao perguntou: fecha", await espera(lambda: not st.satellite.pipeline.active, 9) and len(ditas) == 3, (ditas, eventos[-6:])); await asyncio.sleep(1); certo("e nao reabre", not ouvindo_())
+            falas = ["Como posso te ajudar?"]; ditas.clear(); await espera(lambda: tela[-1][1]["estado"] == "parado", 5); await conversa("Próxima música."); await espera(ouvindo_, 9); eventos.clear(); tela.clear(); await microfone("", 7, ate=lambda: bool(tem("idle")))
+            certo("ninguem respondeu: fecha com calma", await espera(lambda: tem("idle"), 3) and not tem("pipeline_error") and await espera(lambda: any(d["estado"] == "erro" and d["aviso"] and d["aviso"]["titulo"] == "Fico por aqui" and d["aviso"]["leve"] for _, d in tela), 2), (eventos, tela[-3:]))
+            await espera(lambda: tela[-1][1]["estado"] == "parado", 5)
+        # procurando na internet
+        async def pede_devagar(texto, ouvir, ensaio):
+            satelite.mostra(etapa="procurando"); await asyncio.sleep(.5); return {"resposta": "Achei.", "pergunta": False, "cartao": {"tipo": "fontes", "fontes": []}}
+        with patch.object(satelite, "pede", pede_devagar):
+            tela.clear(); await conversa("Próxima música."); certo("mostra que esta procurando", viu(etapa="procurando", estado="pensando"), [(d["estado"], d.get("etapa")) for _, d in tela])
+            certo("o cartao chega com a fala", await espera(lambda: viu(estado="respondendo", cartao={"tipo": "fontes", "fontes": []}), 1), tela[-1])
+        await espera(lambda: tela[-1][1]["estado"] == "parado", 4); certo("na proxima vez nao sobra aviso nem etapa", not tela[-1][1]["aviso"] and not tela[-1][1]["etapa"], tela[-1])
+
     elif parte == 3:
         # o nome: sinal na hora, som retido ate a segunda checagem, cancelamento calado. Codigo de verdade do confirma e do programa de voz; so a resposta do Whisper e de mentira
         from linux_voice_assistant import confirma
@@ -212,7 +327,7 @@ async def conversas(parte):
 
         async def chama(notas, whisper, demora, frase, fim=1.6):
             """O laco do programa de voz: um bloco de 64 ms por vez, com o nome, as notas do detector e a frase colada."""
-            eventos.clear(); toc.lista.clear(); c = confirma.Confirma(); t = {}
+            eventos.clear(); toc.lista.clear(); tela.clear(); c = confirma.Confirma(); t = {}
 
             def pergunta(*_a):
                 time.sleep(demora)
@@ -244,7 +359,10 @@ async def conversas(parte):
         for texto, demora in ((" Obrigado. Obrigado.", 1.0), (" Se inscreva no canal e ative o sininho.", 2.5)):
             t = await chama(bom, texto, demora, "Acende a luz do quarto.", 2.5)
             certo("negou: apaga", await espera(lambda: tem("idle"), 4) and not pipe().active, eventos)
+            certo("negou: a tela diz por que", any(d["estado"] == "erro" and (d.get("aviso") or {}).get("leve") for _, d in tela), tela[-3:])
             certo("negou: calado e sem pedido", len(toc.lista) == 1 and not tem("stt_text") and not tem("tts_text"), (toc.lista, eventos))
+        t = await chama(bom, " Luan Santana, YouTube Music, New York City, New York City, WhatsApp.", 1.0, "Próxima música."); certo("as dicas do Whisper nao derrubam o chamado", await espera(lambda: tem("tts_text"), 8), eventos); await espera(lambda: not pipe().active, 5)
+        t = await chama([.98, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], " e aí você tem que ver o jogo de ontem", 1.0, "Próxima música."); certo("gente falando por cima do nome", await espera(lambda: tem("tts_text"), 8), eventos); await espera(lambda: not pipe().active, 5)
         t = await chama(bom, " Ei, Guido!", 1.0, "Próxima música."); certo("nome mal transcrito vale", await espera(lambda: tem("tts_text"), 8), eventos); await espera(lambda: not pipe().active, 5)
         t = await chama(bom, None, 3.0, "Próxima música.", 3.5); certo("Whisper fora do ar: vale o detector", await espera(lambda: tem("tts_text"), 8), eventos); await espera(lambda: not pipe().active, 5)
         t = await chama([.98, .99], " Só sei que eu te amo.", 1.0, "", 2); certo("nota fraca nem acende", "sinal" not in t and not eventos, eventos)
@@ -288,13 +406,17 @@ async def conversas(parte):
 
 
 async def tudo():
+    if "avisos" in sys.argv[1:]:
+        await conversas(4)
     if "detector" in sys.argv[1:]:
+        for t, q in {"Palavras: luz da cozinha, spot": 1, "Luan Santana, YouTube Music, New York, Telegram": 1, "Toca Luan Santana no YouTube Music": 0, "acende a luz da cozinha, a do quarto e o spot": 0, "aumenta o volume da caixinha": 0}.items():
+            certo("dicas: " + t, satelite.repete_dicas(t) == bool(q))
         for t, q in {"": 1, "Quíron.": 1, "Hey Quíron": 1, "Ei, Kiron!": 1, "Iron": 1, "Ei, Kirum.": 1, "próxima": 0, "quarto": 0, "pausa": 0, "Hey Quíron, pausa": 0, "sim": 0, "cinco": 0, "não": 0}.items():
             certo("so o nome: " + t, satelite.so_o_nome(t) == bool(q))
     if "detector" in sys.argv[1:]:
         for t, q in {"Eu quero.": 1, "Hey Quíron": 1, "Iron": 1, "pausa": 0, "acende o spot": 0, "tchau": 0, "que horas são": 0, "volume 30": 0}.items():
             certo("resto do nome: " + t, satelite.resto_do_nome(t) == bool(q))
-    if "conversas" not in sys.argv[1:] and "falhas" not in sys.argv[1:] and "ativacao" not in sys.argv[1:]:
+    if "conversas" not in sys.argv[1:] and "falhas" not in sys.argv[1:] and "ativacao" not in sys.argv[1:] and "avisos" not in sys.argv[1:]:
         detector()
     if "conversas" in sys.argv[1:]:
         await conversas(1)
@@ -305,7 +427,7 @@ async def tudo():
 
 
 try:
-    asyncio.run(asyncio.wait_for(tudo(), 70))
+    asyncio.run(asyncio.wait_for(tudo(), 170 if "avisos" in sys.argv else 70))
 except BaseException as e:
     import traceback
     traceback.print_exc(); erros += 1; print("ERRO", type(e).__name__)

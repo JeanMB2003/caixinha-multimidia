@@ -125,7 +125,7 @@ WaylandCompositor {
 
                 property var vivas: ({})          // quantas imagens ao vivo de cada camera estao a vista (Video.qml)
                 property Item sobMouse: null      // botao embaixo do mouse (passa.cpp)
-                readonly property var telas: ["relogio", "cameras", "casa", "links", "ajustes", "arquivos", "lixeira", "video", "musicas", "fotos", "monitor", "devtuya", "devquiron"]      // paginas da propria caixinha
+                readonly property var telas: ["relogio", "cameras", "casa", "links", "ajustes", "arquivos", "lixeira", "video", "musicas", "fotos", "monitor", "devquiron"]      // paginas da propria caixinha
                 function guarda(id) { if (visivel(id)) minimiza(uidDe(id)) }
                 function app(id) { return appPorId[id] || null }
                 function simples(s) { return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() }
@@ -306,6 +306,7 @@ WaylandCompositor {
                 Flutuante { id: casaSolta; z: 4.2 }
                 Central { id: centralItem; z: 6 }
                 property string ajustesPag: ""      // pagina para abrir nos Ajustes em tela cheia
+                property var assistentePede: null   // { parte, central, ajustes }: onde abrir o app Assistente de voz
                 Aj.Solto { id: ajustesSolto; z: 6.2 }
                 // barra levantada por cima de um app: tocar fora so a guarda
                 MouseArea { z: 4.5; anchors.fill: parent; visible: raiz.docaSubiu && !raiz.livre && !raiz.docaPresa; onPressed: raiz.docaSubiu = false }
@@ -353,6 +354,7 @@ WaylandCompositor {
                 Tocando { z: 10.2; anchors.fill: parent }
                 Descanso { id: descanso; z: 9.9; anchors.fill: parent }
                 Binding { target: descansa; property: "impedido"; value: raiz.visivel("cameras") || pip.aberta || !!clipe.ev || fotoItem.aberta || passeio.aberto || inicioItem.ocupado || inicioItem.organizando || inicioItem.galeriaItem.aberta || inicioItem.persItem.aberta }
+                RespostaVoz { z: 10.95; anchors.fill: parent }
                 Kronos { id: kronos; z: 11; width: raiz.width }
                 // dentro da tela ja girada: liga deitada ou em pe, como ficou da ultima vez
                 Logo { id: logoItem; z: 18; anchors.fill: parent; Component.onCompleted: if (cx.logoAoLigar) comeca() }

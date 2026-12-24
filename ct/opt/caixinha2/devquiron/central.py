@@ -63,6 +63,19 @@ class DevQuiron(QObject):
     def apagaTropecos(self):
         return self._manda({"faz": "apaga_tropecos"})
 
+    @Slot(result=bool)
+    def limpa(self):
+        return self._manda({"faz": "limpa"})
+
+    @Slot(result=bool)
+    def dita(self):
+        """Ouve o microfone e escreve em v.ditado; nao abre a faixa da voz."""
+        return self._manda({"faz": "dita"})
+
+    @Slot(bool, result=bool)
+    def paraDita(self, larga):
+        return self._manda({"faz": "para_dita", "larga": larga})
+
     def _manda(self, m):
         try:
             self._s.sendall((json.dumps(m, ensure_ascii=False) + "\n").encode())

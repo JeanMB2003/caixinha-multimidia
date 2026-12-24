@@ -79,7 +79,7 @@ x = diz("quem é Meredith Grey", texto="Uma médica de Grey's Anatomy.", origem=
 c = pedido.Conversa(agir.Agir(lambda *x: "ok", None, Motor(), SomFalso().aparelhos()))
 diz("quem é Meredith Grey", texto="Uma médica.", c=c, origem="alexa"); diz("e o marido dela?", texto="Derek.", c=c, origem="alexa"); certo("lembra o assunto", [m["content"] for m in veio[-1]] == ["quem é Meredith Grey", "Uma médica."], veio[-1])
 diz("e o marido dela?", texto="De quem?", c=c, origem="microfone"); certo("outra origem nao enxerga", veio[-1] == [], veio[-1])
-diz("e o marido dela?", texto="Derek.", c=c, origem="alexa"); diz("tá bom então né", texto="Tá.", c=c, origem="alexa"); certo("repetida nao dobra", sum(m["content"] == "e o marido dela?" for m in veio[-1]) == 1, veio[-1])
+diz("e o marido dela?", texto="Derek.", c=c, origem="alexa"); diz("tá bom então né", texto="Tá.", c=c, origem="alexa"); certo("repetida nao dobra", sum(m["role"] == "user" and "marido" in m["content"] for m in veio[-1]) == 1, veio[-1])
 for i in range(9):
     diz(f"pergunta livre número {i}", texto="Sim, claro.", c=c, origem="alexa")
 certo("memoria curta", len(veio[-1]) == 2 * pedido.VOLTAS, len(veio[-1]))

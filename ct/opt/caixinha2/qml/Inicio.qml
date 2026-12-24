@@ -130,7 +130,7 @@ Item {
         for (var i = 0; i < itens.count; i++) { var q = itens.get(i).pag, n = q === a ? b : a < b && q > a && q <= b ? q - 1 : a > b && q >= b && q < a ? q + 1 : q; if (n !== q) itens.setProperty(i, "pag", n) }
         pgs.move(a, b, 1); versao++; salta(indiceDe(eu)); salva() }
     function novaPagina(app) { var i = app ? paginaDoApp(app) : -1; if (i >= 0) return i
-        var p = branca(true); if (app) { p.app = app; p.fica = false } pgs.append(p); versao++; salva(); return pgs.count - 1 }
+        var p = branca(true); if (app) { p.app = app; p.fica = false } pgs.append(p); versao++; movePagina(pgs.count - 1, 0); return 0 }      // pagina nova entra a esquerda: a da casinha fica no meio, como no Android
     function usaComoPagina(app) { var i = novaPagina(app); vaiPagina(i); cx.aviso(raiz.nomeApp(app) + " agora é uma página da tela inicial") }
     function tiraPagina(i) { if (i < 0 || i >= pgs.count) return; if (pgs.count < 2) return cx.aviso("Precisa ficar pelo menos uma página")
         var eu = pgs.get(pagina).pid, l = []; for (var k = 0; k < itens.count; k++) if (itens.get(k).pag === i) l.push(itens.get(k).uid)
@@ -260,7 +260,7 @@ Item {
 
     // ---- desenho
     ListView {
-        id: pg; anchors.fill: parent; opacity: org.aberto ? 0 : 1; orientation: ListView.Horizontal; snapMode: ListView.SnapOneItem; highlightRangeMode: ListView.StrictlyEnforceRange; highlightMoveDuration: 280; boundsBehavior: Flickable.DragOverBounds
+        id: pg; anchors.fill: parent; clip: ini.scale < 1; opacity: org.aberto ? 0 : 1; orientation: ListView.Horizontal; snapMode: ListView.SnapOneItem; highlightRangeMode: ListView.StrictlyEnforceRange; highlightMoveDuration: 280; boundsBehavior: Flickable.DragOverBounds
         interactive: ini.levado === "" && !alcas.mexendo && !ini.presa; model: pgs; cacheBuffer: 20000
         delegate: Item { id: fp; required property int index; required property string app; width: pg.width; height: pg.height
             // dedo: segurar edita. Mouse: arrastar no vazio marca, como no Windows, e o botao direito edita

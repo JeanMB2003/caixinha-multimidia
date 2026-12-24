@@ -1,7 +1,7 @@
 const { app, clipboard, BrowserWindow, Tray, Menu, Notification, ipcMain, nativeImage, nativeTheme, screen, safeStorage, shell, systemPreferences } = require('electron');
 const path = require('node:path'), fs = require('node:fs'), { execFile } = require('node:child_process');
 const { Config } = require('./config'), { Frigate, limpaEndereco } = require('./frigate'), { Alertas, regrasPadrao, nomeObjeto } = require('./regras');
-const { HA } = require('./ha'), { Caixinha } = require('./caixinha'), casa = require('./casa'), { Controle } = require('./controle'), lan = require('./lanmouse'), { Tema, PAPEIS } = require('./tema'), { junta, iguais, curto } = require('./nomes'), { entrar, sair } = require('./entrar');
+const { HA } = require('./ha'), { Caixinha } = require('./caixinha'), { Aparelhos } = require('./aparelhos'), casa = require('./casa'), { Controle } = require('./controle'), lan = require('./lanmouse'), { Tema, PAPEIS } = require('./tema'), { junta, iguais, curto } = require('./nomes'), { entrar, sair } = require('./entrar'), { Links, arruma: arrumaLinks } = require('./links');
 const { RegrasCasa } = require('./regrasCasa'), { Vigia } = require('./vigia');
 
 if (process.env.CAIXINHA_DADOS) app.setPath('userData', process.env.CAIXINHA_DADOS); // testes não mexem nos seus dados
@@ -153,7 +153,7 @@ async function avisoPequeno(camera, a) {
 function avisoWindows(a) { if (a.continua) return; const c = fr.cameras.find((k) => k.id === a.camera); if (!Notification.isSupported()) return; const n = new Notification({ title: a.titulo || `${nomeObjeto(a.objeto)} · ${c ? c.nome : a.camera}`, body: 'Clique para ver a câmera', icon: UI('icone.png'), silent: !a.som }); n.on('click', () => abreJanela(a.camera)); n.show(); }
 function avisoSimples(title, body, tela, silent = true) { if (!Notification.isSupported()) return; const n = new Notification({ title, body, icon: UI('icone.png'), silent }); n.on('click', () => abreJanela('', null, tela && { tela })); n.show(); }
 const vigia = new Vigia((a, b) => { if (cfg.d.avisaQueda) avisoSimples(a, b, 'servicos'); });
-const olhaServicos = () => { const c = cfg.d; vigia.olha([(c.ha || ha.via === 'caixinha') && [ha.via === 'caixinha' ? 'Tuya Local' : 'Home Assistant', ha.estado === 'conectado'], c.frigate && ['Frigate', fr.estado === 'conectado'], c.caixinha && !c.semCaixinha && ['Caixinha', cx.estado === 'conectada']].filter(Boolean)); };
+const olhaServicos = () => { const c = cfg.d; vigia.olha([(c.ha || ha.via === 'caixinha') && [ha.via === 'caixinha' ? 'Casa' : 'Home Assistant', ha.estado === 'conectado'], c.frigate && ['Frigate', fr.estado === 'conectado'], c.caixinha && !c.semCaixinha && ['Caixinha', cx.estado === 'conectada']].filter(Boolean)); };
 const doPip = (e) => [...pips.values()].find((p) => p.w.webContents === e.sender);
 const trata = (c, f) => ipcMain.handle(c, (e, ...a) => { if (!e.senderFrame || !e.senderFrame.url.startsWith('file:')) throw new Error('origem recusada'); return f(e, ...a); });
 trata('estado', () => estado());
@@ -163,7 +163,8 @@ async function mudou(x) {
   if ('frigate' in x) { try { novo.frigate = limpaEndereco(x.frigate); } catch { throw new Error('Endereço inválido'); } }
   if ('semCaixinha' in x) { novo.semCaixinha = !!x.semCaixinha; if (novo.semCaixinha) { cx.desliga(); if (telaCx && !telaCx.isDestroyed()) telaCx.close(); } }
   if ('frigate' in novo && novo.frigate !== cfg.d.frigate) novo.daCaixinha = { ...cfg.d.daCaixinha, frigate: 'nao' };
-  cfg.muda(novo);
+  if (Array.isArray(novo.links)) novo.links = arrumaLinks(novo.links);
+  cfg.muda(novo); links.para(); if (novo.links) links.acerta();
   if (novo.pip) { if ('largura' in novo.pip) tamanhoPips(); if ('tela' in novo.pip || 'x' in novo.pip) levaPips(); if ('segundos' in novo.pip) for (const p of pips.values()) if (p.alerta) { conta(p); mandaPip(p); } }
   if ('semCaixinha' in x) { ligaCaixinha(); ligaHA(); }
   if ('tema' in novo || 'semCaixinha' in x) temaMudou();
@@ -232,7 +233,7 @@ trata('testarAlerta', () => { const r = cfg.d.regras.find((x) => x.ligada) || { 
 const guarda = (k, v) => { const s = { ...cfg.d.segredos }; if (v) s[k] = safeStorage.encryptString(JSON.stringify(v)).toString('base64'); else delete s[k]; cfg.muda({ segredos: s }); };
 const pega = (k) => { try { return JSON.parse(safeStorage.decryptString(Buffer.from(cfg.d.segredos[k], 'base64'))); } catch { return null; } };
 function ligaCaixinha() { const p = !cfg.d.semCaixinha && cfg.d.caixinha && pega('caixinha'); cx.liga(p ? { ...p, host: cfg.d.caixinha.host } : null); olhar(); }
-// com caixinha, a casa vem dela (Tuya Local); o Home Assistant só serve a quem usa o app sem caixinha
+// com caixinha, a casa vem dela; o Home Assistant só serve a quem usa o app sem caixinha
 function ligaHA() { if (cfg.d.caixinha && !cfg.d.semCaixinha) return ha.liga({ cx }); const p = cfg.d.ha && pega('ha'); ha.liga(p ? { url: cfg.d.ha, ...(typeof p === 'string' ? { refresh: p } : { token: p.token }) } : null); }
 // Conexões que a caixinha já tem. daCaixinha.frigate: true = veio dela e acompanha; 'nao' = a pessoa escolheu a própria aqui
 let marca = '';
@@ -250,6 +251,8 @@ async function puxaConexoes() {
 // a caixinha não reconhece mais este PC: as luzes dela saem daqui
 function devolveHA() { marca = ''; if (ha.via === 'caixinha') ha.liga(null); }
 cx.on('mudou', () => { ajustaCtl(); if (cx.estado === 'conectada') { if (ha.via !== 'caixinha') ligaHA(); puxaConexoes(); } else if (cx.estado === 'recusada') devolveHA(); avisa(); }); ha.on('situacao', avisa);
+// os links são os da caixinha: o que muda lá aparece aqui, e o que muda aqui vai para lá (sem conexão, quando ela voltar)
+const links = new Links(cx, () => cfg, avisa); cx.on('mudou', () => { if (cx.estado !== 'conectada') links.em = 0; else links.olha(); }); setInterval(() => links.olha(), 2000); // com a opção da caixinha desligada, nada passa
 // o menu Sistema fica lembrado: a caixinha fora do ar por um momento não tira ele do lugar
 cx.on('tem', async () => {
   acertaNomes(); cfg.muda({ temSistema: !!cx.tem.proxmox }); avisa(); const p = cx.tem.papel; if (!p || JSON.stringify(p) === JSON.stringify(cfg.d.papelCx)) return;
@@ -260,7 +263,7 @@ cx.on('tem', async () => {
 const olhar = () => cx.olha([janela, flut, solto].some((w) => w && !w.isDestroyed() && w.isVisible() && !w.isMinimized()));
 
 // ---- Casa
-const item = (id) => { const v = ha.st.get(id); return v && { id, nome: ha.nome(id), longo: ha.longo(id), desde: v.lc || 0, texto: casa.texto(id, v, ha.nome(id)), on: casa.ligado(v), classe: v.a.device_class || '', area: ha.area.get(id) || '', fora: v.s === 'unavailable', toca: !!casa.toque(id, v), sensivel: casa.sensivel(id, v), ...casa.luz(id, v), doHa: ha.nomeHa(id), alt: id.startsWith('light.') && v.s === 'on' ? Math.round((v.a.brightness || 0) / 2.55) : null }; };
+const item = (id) => { const v = ha.st.get(id); return v && { id, nome: ha.nome(id), longo: ha.longo(id), desde: v.lc || 0, texto: casa.texto(id, v, ha.nome(id)), on: casa.ligado(v), classe: v.a.device_class || '', area: ha.area.get(id) || '', fora: v.s === 'unavailable', toca: !!casa.toque(id, v), sensivel: casa.sensivel(id, v), ...casa.luz(id, v), doHa: ha.nomeHa(id), cam: v.a.cam, outro: v.a.outro, consumo: v.a.consumo || '', alt: id.startsWith('light.') && v.s === 'on' ? Math.round((v.a.brightness || 0) / 2.55) : null }; };
 const usavel = (id) => !casa.FORA.has(casa.dom(id)) && (!ha.escondidos.has(id) || cfg.d.fixados.includes(id) || (!cfg.d.nomes.repetido && ha.repetidos.has(id)));
 let fila = null; // junta as mudanças: sensores falam dezenas de vezes por segundo
 ha.on('entidades', (ids) => {
@@ -282,6 +285,10 @@ trata('casa', () => [...ha.st.keys()].filter(usavel).map(item));
 trata('casaBusca', (_e, q = '') => [...ha.st.keys()].filter(usavel).map((id) => ({ i: item(id), p: casa.pontua(q, ha.nome(id), id) + (casa.pontua(q, ha.area.get(id) || '-', '') >= 80 ? 40 : 0) + (casa.LIGAVEIS.has(casa.dom(id)) ? 5 : 0) })).filter((x) => !q.trim() || x.p > 5).sort((a, b) => b.p - a.p || a.i.nome.localeCompare(b.i.nome)).slice(0, q.trim() ? 40 : 200).map((x) => x.i));
 trata('casaToca', async (_e, id) => { const t = casa.toque(id, ha.st.get(id)); if (!t) return false; await ha.servico(t[0], t[1], id); return true; });
 trata('casaLuz', (_e, id, x) => { const v = ha.st.get(id); return /^light\./.test(id) && v && ha.servico('light', 'turn_on', id, casa.mudaLuz(v, x)); });
+trata('casaCamera', async (_e, id, x) => { await ha.camera(id, x); return true; });
+trata('casaCortina', async (_e, id, x, certeza) => { try { await ha.cortina(id, x, certeza); return {}; } catch (e) { if (e.dados && e.dados.confirma) return { confirma: true }; throw e; } }); // portão: a caixinha só aceita com o sim da pessoa
+const apar = new Aparelhos(cx); apar.on('mudou', (d) => manda({ tipo: 'aparelhos', d })); // cadastro e ajustes dos aparelhos, só com a casa vindo da caixinha
+trata('aparelhos', () => (ha.via === 'caixinha' ? apar.olha() : null)); trata('aparelhosFaz', (_e, d) => apar.faz(d));
 trata('haNome', async (_e, id, nome, noHA) => { nome = curto(nome); if (!ha.st.has(id)) throw new Error('Aparelho não encontrado');
   if (ha.via === 'caixinha') { if (!nome) throw new Error('Escreva um nome'); await ha.renomeia(id, nome); return estado(); } // muda lá, e de lá vai para todos
   const meus = { ...cfg.d.nomes.meus }; if (noHA) { await ha.renomeia(id, nome); delete meus[id]; } else if (nome) meus[id] = nome; else delete meus[id]; cfg.muda({ nomes: { meus }, nomesFalta: { ...(cfg.d.nomesFalta || {}), [id]: meus[id] || '' } }); ha.regras = cfg.d.nomes; manda({ tipo: 'casa', tudo: true }); mandaNomes(); avisa(); return estado(); });
@@ -361,6 +368,13 @@ trata('progIcone', async (_e, p) => { p = doMenu(p); let alvo = p; try { const l
 trata('progAbre', async (_e, p) => { const m = await shell.openPath(doMenu(p)); if (m) throw new Error('Esse programa não abriu'); });
 
 // ---- Flutuante, pela bandeja. O deck fica na Casa, como na caixinha; soltar em janela própria é opcional
+// encolhida, sobra só o cabeçalho, no mesmo lugar; o tamanho guardado continua o inteiro
+function encolhe(j, sim) {
+  if (!j || j.isDestroyed() || !!j.inteira === sim) return !!(j && !j.isDestroyed() && j.inteira); const b = j.getBounds();
+  if (sim) { j.inteira = { b, min: j.getMinimumSize() }; j.setMinimumSize(380, 60); j.setBounds({ ...b, height: 74 }); j.setResizable(false); }
+  else { const { b: a, min } = j.inteira; j.inteira = null; j.setResizable(true); j.setBounds({ ...b, height: a.height }); j.setMinimumSize(...min); j.webContents.send('novidade', { tipo: 'inteiro' }); }
+  return sim;
+}
 let flut, solto, sumiu = 0, abrindoFlut = false, abrindoSolto = false;
 function lugarFlut(w, h) {
   const f = cfg.d.flut, a = screen.getPrimaryDisplay().workArea;
@@ -373,7 +387,7 @@ async function soltaDeck() {
   if (abrindoSolto) return; if (solto && !solto.isDestroyed()) { solto.show(); return solto.focus(); }
   const f = cfg.d.flut, a = screen.getPrimaryDisplay().workArea, w = Math.min(f.largura, a.width - 24), h = Math.min(f.altura, a.height - 24), cabe = f.sx !== null && screen.getAllDisplays().some(({ workArea: b }) => f.sx >= b.x - 20 && f.sy >= b.y - 20 && f.sx + 80 < b.x + b.width && f.sy + 80 < b.y + b.height);
   abrindoSolto = true; let j; try { j = solto = await nova({ x: cabe ? f.sx : a.x + Math.round((a.width - w) / 2), y: cabe ? f.sy : a.y + Math.round((a.height - h) / 2), width: w, height: h, minWidth: 380, minHeight: 320, frame: false, show: false, skipTaskbar: true, alwaysOnTop: true, maximizable: false, fullscreenable: false, backgroundColor: tema.cores().fundo, title: 'Deck', roundedCorners: true, webPreferences: web }, 'flut.html#solto'); } finally { abrindoSolto = false; }
-  tranca(j); j.pronto.then(() => { if (j.isDestroyed()) return; j.show(); j.focus(); }); const g = () => { const b = j.getBounds(); cfg.muda({ flut: { sx: b.x, sy: b.y, largura: b.width, altura: b.height } }); };
+  tranca(j); j.pronto.then(() => { if (j.isDestroyed()) return; j.show(); j.focus(); }); const g = () => { const b = j.getBounds(); cfg.muda({ flut: { sx: b.x, sy: b.y, largura: b.width, altura: j.inteira ? j.inteira.b.height : b.height } }); };
   j.on('resized', g); j.on('moved', g); j.on('show', olhar); j.on('closed', () => { if (solto === j) solto = null; olhar(); });
   if (flut && !cfg.d.flut.fixo) flut.hide();
 }
@@ -382,12 +396,12 @@ async function abreFlut(modo) { // 'deck': já na Casa, em Meu deck; sem nada: n
   if (!flut) {
     abrindoFlut = true; try { flut = await nova({ ...lugarFlut(...tamFlut()), minWidth: 380, minHeight: 420, frame: false, show: false, skipTaskbar: true, alwaysOnTop: true, maximizable: false, fullscreenable: false, backgroundColor: tema.cores().fundo, title: 'Caixinha', roundedCorners: true, webPreferences: web }, modo === 'deck' ? 'flut.html#deck' : 'flut.html'); } finally { abrindoFlut = false; }
     tranca(flut); flut.pronto.then(() => { flut.show(); flut.focus(); });
-    flut.on('blur', () => { if (!cfg.d.flut.fixo && !flut.webContents.isDevToolsOpened()) { sumiu = Date.now(); flut.hide(); } });
+    flut.on('blur', () => { if (!cfg.d.flut.fixo && !flut.inteira && !flut.webContents.isDevToolsOpened()) { sumiu = Date.now(); flut.hide(); } });
     flut.on('close', (e) => { if (!saindo) { e.preventDefault(); flut.hide(); } });
-    flut.on('resized', () => { const b = flut.getBounds(); cfg.muda({ flut: { larguraR: b.width, alturaR: b.height } }); });
+    flut.on('resized', () => { if (flut.inteira) return; const b = flut.getBounds(); cfg.muda({ flut: { larguraR: b.width, alturaR: b.height } }); });
     flut.on('moved', () => { const b = flut.getBounds(); cfg.muda({ flut: { x: b.x, y: b.y } }); });
     flut.on('show', olhar); flut.on('hide', olhar);
-  } else { flut.setBounds(lugarFlut(...tamFlut())); flut.show(); flut.focus(); if (modo === 'deck') flut.webContents.send('novidade', { tipo: 'deck' }); }
+  } else { encolhe(flut, false); flut.setBounds(lugarFlut(...tamFlut())); flut.show(); flut.focus(); if (modo === 'deck') flut.webContents.send('novidade', { tipo: 'deck' }); }
   avisa();
 }
 function clicouBandeja() {
@@ -396,7 +410,7 @@ function clicouBandeja() {
   if (Date.now() - sumiu < 400) return; // o próprio clique na bandeja tirou o foco e já escondeu
   abreFlut(q);
 }
-trata('flut', (e, x, tela, parte) => { const s = solto && !solto.isDestroyed() && e.sender === solto.webContents; if (x === 'solta') return soltaDeck(); if (s && (x === 'fechar' || x === 'encaixa')) { solto.close(); return x === 'encaixa' ? abreFlut('deck') : undefined; } if (x === 'fechar') return flut && flut.hide(); if (x === 'janela') { if (!s && flut && !cfg.d.flut.fixo) flut.hide(); return abreJanela('', null, tela && { tela, parte }); } if (x === 'resumido' || x === 'deck') abreFlut(x); });
+trata('flut', (e, x, tela, parte) => { const s = solto && !solto.isDestroyed() && e.sender === solto.webContents; if (x === 'solta') return soltaDeck(); if (s && (x === 'fechar' || x === 'encaixa')) { solto.close(); return x === 'encaixa' ? abreFlut('deck') : undefined; } if (x === 'encolhe') { const j = s ? solto : flut; return encolhe(j, !(j && j.inteira)); } if (x === 'fechar') return flut && flut.hide(); if (x === 'janela') { if (!s && flut && !cfg.d.flut.fixo && !flut.inteira) flut.hide(); return abreJanela('', null, tela && { tela, parte }); } if (x === 'resumido' || x === 'deck') abreFlut(x); });
 
 const extras = require('./extras')({ trata, cx, ha, cfg: () => cfg, conta: (x) => { if (janela && !janela.isDestroyed()) janela.webContents.send('novidade', x); }, guarda, ligaHA, avisa, estado, abreFlut, simples, screen, mudou });
 

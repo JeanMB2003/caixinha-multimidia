@@ -2,22 +2,9 @@
 // Fica na aba Casa do flutuante; o botão de soltar abre a mesma coisa em janela própria.
 // Editando: puxar o canto muda o tamanho, arrastar troca de lugar e tocar dá outro nome. Nada é recriado no caminho.
 const COLS = 4, VAO = 8, ALTL = 104; let deckTela = localStorage.getItem('deckTela') || 'deck', buscaD = '', filtroD = 'tudo';
-const paginas = () => (est.config.deck.some((p) => p.length) || est.config.deck.length > 1 ? est.config.deck : [sugerido()]); // sem nada montado: o sugerido, como na caixinha
 const guardaDeck = async (d) => { est.config.deck = d; desenhou = chave(); const ok = await muda({ deck: d }); desenhou = chave(); return ok; }; // já anota: o aviso do estado chega antes da resposta e não pode redesenhar
 const poe = async (lista) => { if (await guardaDeck(paginas().map((p, i) => (i === pag ? lista : p)))) desenha(); };
-const noDeck = (id) => paginas().some((p) => p.some((t) => t.t === 'ha' && t.id === id));
-function sugerido() { const c = est.cameras.find((x) => x.id === est.config.camera) || est.cameras[0]; return [...(est.config.semCaixinha || !est.config.caixinha ? [] : [{ t: 'player', w: 4, h: 1 }]), ...(c ? [{ t: 'cam', id: c.id, w: 4, h: 2 }] : []), ...est.config.fixados.slice(0, 8).map((id) => ({ t: 'ha', id, w: 1, h: 1 }))]; }
-const icones1 = new Map();
-function icProg(t) { const s = el('span', { class: 'appic' }), poe1 = (u) => s.replaceChildren(u ? el('img', { src: u, alt: '' }) : icone('win')); if (icones1.has(t.p)) poe1(icones1.get(t.p)); else app.progIcone(t.p).then((u) => { icones1.set(t.p, u); poe1(u); }).catch(() => poe1('')); return s; }
-function miolo(t) {
-  const q = (ic, a, b, f) => el('div', { class: 'quadrinho' }, el('button', { type: 'button', class: 'aparelho', onclick: f }, ic, el('span', { class: 'nm' }, el('strong', {}, a), el('span', { class: 'est' }, b)))), nada = (x) => el('div', { class: 'quadrinho fora' }, el('span', { class: 'sub' }, x));
-  if (t.t === 'ha') return quadro(t.id); if (t.t === 'player') return est.cx.dados ? musica() : nada('Caixinha desconectada');
-  if (t.t === 'cam') { const k = est.cameras.find((x) => x.id === t.id); return k ? cam(k) : nada('Câmera não encontrada'); }
-  if (t.t === 'prog') return q(icProg(t), t.nome, 'Neste PC', () => app.progAbre(t.p).catch(falha));
-  return q(t.t === 'app' && t.nome && (t.glifo || t.icone) ? appIcone(t) : el('span', { class: 'ic' }, icone(t.t === 'app' ? 'win' : 'link')), t.nome, t.t === 'app' || t.onde === 'caixinha' ? 'Na caixinha' : 'Neste PC', () => (t.t === 'app' ? cmd('abrir', t.id) : app.link(t.url, t.onde).catch(falha)));
-}
-const nomeDe = (t) => t.nome || (t.t === 'ha' ? (Casa.itens.get(t.id) || {}).nome : t.t === 'cam' ? (est.cameras.find((c) => c.id === t.id) || {}).nome : 'Música') || 'Quadro';
-
+const noDeck = noMeuDeck;
 let grade = null; // { g, l: [{ t, e }] } da página à vista
 const veste = (p) => { p.e.style.gridColumn = 'span ' + Math.min(COLS, p.t.w); p.e.style.gridRow = 'span ' + p.t.h; p.e.classList.toggle('pe', p.t.w === 1); p.e.classList.toggle('largo1', p.t.w > 1 && p.t.h === 1); };
 // quem mudou de lugar desliza até o lugar novo
@@ -76,7 +63,7 @@ function peca(t) {
   return p;
 }
 function pinta() { // liga e desliga a edição sem mexer nos quadros
-  tudo.querySelector('header').replaceWith(topo()); if (grade) { grade.g.classList.toggle('editando', editando); for (const p of grade.l) p.e.querySelector('.miolo').inert = editando; } const v = tudo.querySelector('footer'); if (v) v.replaceWith(pe());
+  tudo.querySelector('header').replaceWith(topo()); tudo.querySelector('.abasd').replaceWith(abasDeck()); if (grade) { grade.g.classList.toggle('editando', editando); for (const p of grade.l) p.e.querySelector('.miolo').inert = editando; } const v = tudo.querySelector('footer'); if (v) v.replaceWith(pe());
   const n = grade && grade.g.querySelector('.novo'); if (n) n.hidden = !editando;
 }
 function editaDeck(sim) { editando = sim; if (!sim) escolhendo = false; if (!grade || escolhendo) desenha(); else pinta(); }
@@ -85,7 +72,9 @@ function pe() {
   return el('footer', { hidden: ps.length < 2 && !editando ? true : null }, ps.length > 1 || editando ? ps.map((_, i) => { const b = pilula(String(i + 1), i === pag, () => { pag = i; desenha(); }); b.dataset.pag = i; b.setAttribute('aria-label', 'Página ' + (i + 1)); return b; }) : null, editando && ps.length < 6 ? botao('plus', 'Nova página', async () => { if (await guardaDeck([...ps, []])) { pag = ps.length; desenha(); } }) : null,
     editando && ps.length > 1 && !l.length ? bt('Tirar esta página', async () => { if (await guardaDeck(ps.filter((_, i) => i !== pag))) { pag = 0; desenha(); } }) : null, el('span', { class: 'sub cresce dir' }, editando ? 'Puxe o canto, arraste ou toque' : ''));
 }
-const abasDeck = () => segm([['deck', 'deck', 'Meu deck'], ['lista', 'home', 'Tudo']], deckTela, (k) => { deckTela = k; localStorage.setItem('deckTela', k); editando = escolhendo = false; desenha(); });
+// Meu deck ou Tudo; ao lado, editar e soltar da bandeja
+const abasDeck = () => el('div', { class: 'linha junta abasd' }, segm([['deck', null, 'Meu deck'], ['lista', null, 'Tudo']], deckTela, (k) => { deckTela = k; localStorage.setItem('deckTela', k); editando = escolhendo = false; desenha(); }),
+  deckTela === 'deck' ? (editando ? bt('Pronto', () => editaDeck(false), 'check', true) : botao('edita', 'Editar o deck', () => editaDeck(true))) : null, editando || SOLTO ? null : botao('pip', 'Soltar a Casa do flutuante', () => app.flut('solta')));
 function deck() {
   grade = null; if (deckTela === 'lista') return listaTudo(); const ps = paginas(); pag = Math.min(pag, ps.length - 1); const l = ps[pag].map((t) => ({ ...t }));
   if (!l.length && ps.length === 1 && !editando) meio = el('div', { class: 'meio' }, el('div', { class: 'cartao vazio' }, el('h2', {}, 'Monte o seu deck'), el('span', { class: 'sub' }, 'Aparelhos, câmeras, música, links e programas, do tamanho que quiser.'), el('div', { class: 'linha quebra' }, bt('Escolher', () => { editando = escolhendo = true; desenha(); }, 'plus', true))));
@@ -96,19 +85,17 @@ function deck() {
   tudo.replaceChildren(topo(), abasDeck(), meio, pe(), SOLTO ? '' : nav(), escolhendo ? escolher() : ''); pinta(); pintaCx(); pintaDetec();
 }
 // ---- Tudo: a casa inteira por cômodo; o pino põe e tira do deck
-const FILTROSD = [['tudo', 'Tudo'], ['light', 'Luzes'], ['switch', 'Tomadas'], ['climate', 'Clima'], ['ligados', 'Ligados']];
 function listaTudo() {
   const corpo = el('div', { class: 'pilha' }); meio = el('div', { class: 'meio' }, corpo);
   const pino = (id) => { const on = noDeck(id); return el('button', { type: 'button', class: 'redondo pino' + (on ? ' on' : ''), 'aria-pressed': String(on), 'aria-label': 'No meu deck', title: on ? 'Tirar do meu deck' : 'Pôr no meu deck', onclick: async (e) => { const b = e.currentTarget, d = paginas(); if (await guardaDeck(on ? d.map((p) => p.filter((t) => t.t !== 'ha' || t.id !== id)) : d.map((p, i) => (i === Math.min(pag, d.length - 1) ? [...p, { t: 'ha', id, w: 1, h: 1 }] : p)))) b.replaceWith(pino(id)); } }, icone('pin', 18)); };
-  const blocos = (ids) => el('div', { class: 'grade' }, ids.map((id) => quadro(id, pino(id)))), SEM = ['scene', 'script', 'button', 'input_button', 'automation'], dom1 = (i) => i.id.split('.')[0];
+  const porComodo = (l) => comodos(l, pino, 170, SOLTO ? 4 : 2), dom1 = (i) => i.id.split('.')[0];
   const pintaL = async () => {
     if (est.ha.estado !== 'conectado' && !Casa.itens.size) return corpo.replaceChildren(semHA()); const q1 = buscaD.trim(); let l = q1 ? await app.casaBusca(q1).catch(() => []) : [...Casa.itens.values()]; if (!corpo.isConnected) return; Casa.limpa();
     if (filtroD === 'ligados') l = l.filter((i) => i.on && i.toca); else if (filtroD !== 'tudo') l = l.filter((i) => dom1(i) === filtroD);
-    if (q1 || filtroD !== 'tudo') return corpo.replaceChildren(el('span', { class: 'sub' }, l.length ? l.length + (l.length === 1 ? ' aparelho' : ' aparelhos') : 'Nada encontrado'), blocos(l.slice(0, 60).map((i) => i.id)));
-    const m = new Map(); for (const i of l) { if (SEM.includes(dom1(i)) || !(i.toca || ABRE.has(i.classe) || ['light', 'switch', 'climate', 'fan', 'cover', 'lock', 'media_player'].includes(dom1(i)))) continue; const a = i.area || 'Sem cômodo'; if (!m.has(a)) m.set(a, []); m.get(a).push(i); }
+    if (!l.length) return corpo.replaceChildren(el('div', { class: 'nada' }, 'Nada encontrado')); if (q1 || filtroD !== 'tudo') return corpo.replaceChildren(porComodo(l.slice(0, 60)));
     const cenas = l.filter((i) => dom1(i) === 'scene').slice(0, 12);
-    corpo.replaceChildren(...avisosGrupo(), cenas.length ? el('div', { class: 'linha quebra junta' }, cenas.map((i) => pilula(i.nome, false, () => tocar(i, () => recado(i.nome + ' ativada'))))) : '', ...[...m].sort((a, b) => (a[0] === 'Sem cômodo') - (b[0] === 'Sem cômodo') || a[0].localeCompare(b[0])).map(([a, its]) => grupo('dk:' + a, a, resumoCasa(its), () => blocos(its.sort((x, y) => x.nome.localeCompare(y.nome)).map((i) => i.id)), true)));
+    corpo.replaceChildren(...avisosGrupo(), cenas.length ? el('div', { class: 'linha quebra junta' }, cenas.map((i) => pilula(i.nome, false, () => tocar(i, () => recado(i.nome + ' ativada'))))) : '', porComodo(l.filter(ehDaCasa)));
   };
-  const chips = el('div', { class: 'linha quebra junta' }, FILTROSD.map(([k, t]) => { const p = pilula(t, filtroD === k, () => { filtroD = k; for (const x of chips.children) x.setAttribute('aria-pressed', String(x === p)); pintaL(); }); return p; }));
-  tudo.replaceChildren(topo(), abasDeck(), busca('Buscar por nome ou cômodo', buscaD, (x) => { buscaD = x; pintaL(); }), chips, meio, SOLTO ? '' : nav()); pintaL();
+  const chips = el('div', { class: 'linha quebra junta' }, filtrosCasa().map(([k, t]) => { const p = pilula(t, filtroD === k, () => { filtroD = k; for (const x of chips.children) x.setAttribute('aria-pressed', String(x === p)); pintaL(); }); return p; }));
+  if (casaCx()) leApar(); tudo.replaceChildren(topo(), abasDeck(), faixaAp((p, x) => app.flut('janela', 'casa', { p, x })), busca('Buscar por nome ou cômodo', buscaD, (x) => { buscaD = x; pintaL(); }), chips, meio, SOLTO ? '' : nav()); pintaL();
 }

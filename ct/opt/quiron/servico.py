@@ -2,6 +2,7 @@
 """Quiron: conversa direto com a IA local e com a caixinha, sem o Home Assistant. Servico separado da tela: se cair, a tela continua.
 Soquete /run/quiron/quiron.sock, linhas de JSON. Pedidos:
   {"faz": "pede", "texto": "...", "ensaio": true, "voz": "nao|gera|toca"}      {"faz": "quem", "quem": {"nome", "jeito", "faz", "regras"}}      {"faz": "audio", "pcm": "<base64>", "rate": 16000, ...}      {"faz": "olha"}      {"faz": "apaga_tropecos"}
+  {"faz": "limpa"}: tira da tela o que ja foi respondido      {"faz": "dita"}: ouve o microfone e so escreve (dita.py)      {"faz": "para_dita", "larga": true}: larga = joga fora o que ouviu
 Resposta, a cada mudanca: {"estado": {"pecas": {...}, "pedidos": [...]}}. Os pedidos ficam so na memoria."""
 import base64
 import json
@@ -25,6 +26,7 @@ from musica import YTMusic  # noqa: E402
 from tropecos import Tropecos  # noqa: E402
 from pedido import Conversa  # noqa: E402
 
+DITA = [os.environ.get("QUIRON_DITA_PYTHON", "/opt/voz/lva/.venv/bin/python"), "-B", os.path.join(os.path.dirname(os.path.abspath(__file__)), "dita.py")]
 GUARDA, LINHA, SEGUNDOS = 12, 1_600_000, 30      # pedidos lembrados, bytes por linha, audio mais longo
 
 
@@ -37,6 +39,7 @@ class Servico:
         self.trava, self.ouvintes, self.pedidos, self.n = threading.RLock(), [], [], 0
         self.pecas = {k: None for k in ("ouvir", "entender", "pensar", "falar", "tela", "luzes", "musica")}
         self.modelo, self.fila, self.olha = "", queue.Queue(3), threading.Event()
+        self.ditado, self.ouvindo, self.dono = {"vez": 0, "fase": "", "texto": "", "porque": ""}, None, None      # ouvindo: o programa dita.py, se aberto. dono: a ligacao de quem pediu
         self.motor = luzes.Motor(self.olha.set)
         self.musica = musica or YTMusic(lambda: tela("abrir_minimizado", "ytmusic"))
         self.conversa = Conversa(Agir(tela, self.musica, self.motor, aparelhos), lambda p: self.avisa(), som)
@@ -56,8 +59,8 @@ class Servico:
     # -- o que os outros veem
     def estado(self):
         with self.trava:
-            return {"pecas": self.pecas, "modelo": self.modelo, "quem": self.conversa.quem, "guardou": self.guardou, "tropecos": self.conversa.tropecos.lista[:-31:-1], "luzes": [{k: l[k] for k in ("rotulo", "acesa", "ligado")} for l in self.motor.lista()],
-                    "pedidos": [{k: v for k, v in p.items() if k not in ("pcm", "rate")} for p in self.pedidos]}
+            return {"pecas": self.pecas, "modelo": self.modelo, "quem": self.conversa.quem, "guardou": self.guardou, "ditado": self.ditado, "tropecos": self.conversa.tropecos.lista[:-31:-1], "luzes": [{k: l[k] for k in ("rotulo", "acesa", "ligado")} for l in self.motor.lista()],
+                    "pedidos": [{k: v for k, v in p.items() if k not in ("pcm", "rate") and (k != "cartao" or p is self.pedidos[-1])} for p in self.pedidos]}      # o cartao so interessa na hora de responder
 
     def avisa(self):
         with self.trava:
@@ -88,10 +91,71 @@ class Servico:
             self.avisa()
 
     # -- pedidos, um por vez
-    def recebe(self, m):
+    def _dita(self, dono):
+        """Uma pessoa por vez. O programa morre junto com a ligacao de quem pediu: com o app fechado ninguem ouve."""
+        with self.trava:
+            if self.ouvindo:
+                return
+            vez = self.ditado["vez"] + 1
+            self.ditado, self.dono = {"vez": vez, "fase": "ouvindo", "texto": "", "porque": ""}, dono
+            try:
+                p = self.ouvindo = subprocess.Popen(DITA, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf8")
+            except OSError as e:
+                print("dita", type(e).__name__, flush=True)
+                self.ditado.update(fase="fim", porque="mic")
+                return self.avisa()
+        self.avisa()
+        threading.Thread(target=self._le_dita, args=(p, vez), daemon=True).start()
+
+    def _le_dita(self, p, vez):
+        def poe(**k):
+            with self.trava:
+                if self.ditado["vez"] != vez or self.ditado["fase"] == "fim":
+                    return
+                self.ditado = {**self.ditado, **k}
+            self.avisa()
+        for l in p.stdout:
+            try:
+                d = json.loads(l)
+            except ValueError:
+                continue
+            if "fim" in d:
+                poe(fase="fim", texto=str(d["fim"]), porque=str(d.get("porque") or "")); break
+            poe(**({"fase": "entendendo"} if d.get("entendendo") else {"texto": str(d.get("texto") or "")}))
+        p.kill(); p.wait(); p.stdin.close(); p.stdout.close()
+        with self.trava:
+            if self.ouvindo is p:
+                self.ouvindo = self.dono = None
+        poe(fase="fim", porque="mic")      # caiu sem dizer o fim
+
+    def _para_dita(self, larga):
+        with self.trava:
+            p = self.ouvindo
+            if not p:
+                return
+            if larga:
+                self.ditado = {**self.ditado, "fase": "fim", "texto": "", "porque": "largou"}
+                self.ouvindo = self.dono = None
+                p.kill()
+            else:
+                try:
+                    p.stdin.write("\n"); p.stdin.flush()
+                except (OSError, ValueError):
+                    pass
+        self.avisa()
+
+    def recebe(self, m, dono=None):
         o = m.get("faz")
         if o == "olha":
             return self.olha.set()
+        if o == "dita":
+            return self._dita(dono)
+        if o == "para_dita":
+            return self._para_dita(bool(m.get("larga")))
+        if o == "limpa":
+            with self.trava:
+                self.pedidos = [p for p in self.pedidos if p["fase"] != "pronto"]
+            return self.avisa()
         if o == "quem":
             with self.trava:
                 try:
@@ -164,12 +228,14 @@ class Servico:
             *ls, b = b.split(b"\n")
             for x in ls:
                 try:
-                    self.recebe(json.loads(x))
+                    self.recebe(json.loads(x), s)
                 except Exception as e:
                     print("linha", type(e).__name__, flush=True)
         with self.trava:
             if s in self.ouvintes:
                 self.ouvintes.remove(s)
+            if self.ouvindo and self.dono is s:
+                self._para_dita(True)
         s.close()
 
 

@@ -12,6 +12,8 @@ sys.argv[1:] = ["real"] if IA else []      # web.py so poe a busca de mentira qu
 os.environ.setdefault("QUIRON_BUSCA", "127.0.0.1:9")
 sys.path[:0] = [os.path.join(A, "../../ct/opt/quiron")]
 sys.dont_write_bytecode = True
+os.environ["QUIRON_VOZ_PREF"], os.environ["QUIRON_VOZ_PALAVRAS"] = D + "/pref.json", D + "/palavras"
+import chamado  # noqa: E402
 import quem  # noqa: E402
 sys.path.insert(1, A)
 import web  # noqa: E402,F401  (as pecas de mentira; sem rodar as provas dela)
@@ -30,6 +32,19 @@ def com(q, origem="alexa", **quem_):
 if not IA:      # noqa
     certo("sem nada escrito", quem.le() == dict.fromkeys(quem.CAMPOS, ""), quem.le())
     certo("o Quiron de sempre", quem.apresenta({}) == quem.apresenta(quem.le()) == "Você é o Quíron, assistente de voz de uma casa brasileira: simpático, esperto e bem-humorado. ")
+    # o nome segue a palavra que chama
+    os.makedirs(D + "/palavras/custom/openwakeword"); os.makedirs(D + "/palavras/internal/microwakeword")
+    json.dump({"wake_word": "Hey Quíron"}, open(D + "/palavras/custom/openwakeword/hey_quiron.json", "w")); json.dump({"wake_word": "Okay Nabu"}, open(D + "/palavras/internal/microwakeword/okay_nabu.json", "w"))
+    pref = lambda *l: open(D + "/pref.json", "w").write(json.dumps({"active_wake_words": list(l)})); W = lambda i: {"origin": "x", "engine": "oww", "file_id": i}
+    for l, frase, n in (((W("hey_quiron"), None), "Hey Quíron", "Quíron"), ((W("okay_nabu"), W("hey_quiron")), "Okay Nabu", "Nabu"), ((None, W("okay_nabu")), "Okay Nabu", "Nabu"), ((), "", "Quíron"), ((None, None), "", "Quíron"),
+                        ((W("hey_jarvis"),), "hey jarvis", "Jarvis"), (("okay_nabu",), "Okay Nabu", "Nabu"), ((W("../../quem"),), "", "Quíron"), ((3, W(None)), "", "Quíron")):
+        pref(*l); certo(f"palavra {l}", (chamado.palavra(), chamado.nome({})) == (frase, n), (chamado.palavra(), chamado.nome({})))
+        certo("  e o nome escrito fica", chamado.nome({"nome": "Luna"}) == "Luna")
+    for p, n in (("Alexa", "Alexa"), ("Custom - OWW - Hey Quíron", "Quíron"), ("hey home assistant", "Home assistant"), ("Okay", "Okay"), ("", "Quíron")):
+        certo("da palavra: " + p, chamado.da_palavra(p) == n, chamado.da_palavra(p))
+    pref(W("okay_nabu")); certo("a IA se apresenta com ele", quem.apresenta({}).startswith("Seu nome é Nabu. Você é assistente de voz") and quem.apresenta({"nome": "Luna"}).startswith("Seu nome é Luna."), quem.apresenta({}))
+    pref(W("hey_quiron")); certo("Hey Quiron: a mesma frase de sempre", quem.apresenta({}).startswith("Você é o Quíron, "))
+    open(D + "/pref.json", "w").write("{torto"); certo("ajuste estragado: Quíron", chamado.nome({}) == "Quíron")
     g = quem.guarda({"nome": "  Lu<b>na\n", "jeito": "calma\x00  e\n\n divertida", "regras": "x" * 900, "outra": "y"})
     certo("limpa e corta", g == {"nome": "Lu b na", "jeito": "calma e\ndivertida", "faz": "", "regras": "x" * 500}, g); certo("guarda e le", quem.le() == g)
     for ruim in (None, [], "x", {"nome": 3}, {"jeito": None}):

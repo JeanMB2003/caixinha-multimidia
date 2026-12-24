@@ -26,6 +26,7 @@ if "/opt/multimidia" not in sys.path:
 import ajustes_pc
 import arquivos_pc
 import casa_pc
+import links_arq
 import papel_pc
 import sistema_pc
 import ssh_pc
@@ -170,43 +171,21 @@ class Ajustes:
 
 
 # ---------------------------------------------------------------- links (os mesmos do app Links da caixinha)
-_trava_links = threading.Lock()
-
-
 def links(d=None, avisa=None):
+    """GET {"links": [{id, nome, url, glifo, cor, grupo}], "v": 2}, na ordem da caixinha. Toda mudanca responde a lista nova:
+    salvar {id?, nome, url, glifo?, cor?, grupo?} (o que nao veio fica; sem id, um endereco que ja existe e atualizado) | tirar {id}
+    ordem {ids} (quem faltar vai para o fim) | juntar {links} (so acrescenta os enderecos que faltam)"""
     arq = VAR + "/links.json"
-    with _trava_links:
-        dados = _json(arq, None) or {"paginas": [[None] * 24], "trava": True}
-        if d:
-            op, pgs = d.get("op"), dados["paginas"]
-            if op == "salvar":
-                url = str(d.get("url") or "").strip()[:2000]
-                if "://" not in url:
-                    url = "https://" + url
-                if not re.fullmatch(r"https?://([\w.-]+|\[[0-9a-f:]+\])(:\d{1,5})?([/?#]\S*)?", url, re.I):
-                    raise Falha("Endereço inválido")
-                nome = " ".join(str(d.get("nome") or "").split())[:40] or url.split("://", 1)[1].split("/")[0]
-                velho = next((x for pg in pgs for x in pg if x and x["id"] == d.get("id")), None)
-                if velho:
-                    velho.update(nome=nome, url=url)
-                else:
-                    novo = {"id": uuid.uuid4().hex[:10], "nome": nome, "url": url, "glifo": "public"}
-                    vaga = next(((pg, i) for pg in pgs for i, x in enumerate(pg) if x is None), None)
-                    if vaga:
-                        vaga[0][vaga[1]] = novo
-                    else:
-                        pgs.append([novo] + [None] * (len(pgs[0]) - 1 if pgs else 23))
-            elif op == "tirar":
-                for pg in pgs:
-                    for i, x in enumerate(pg):
-                        if x and x["id"] == d.get("id"):
-                            pg[i] = None
-            else:
-                raise Falha("Pedido inválido")
-            _grava(arq, dados)
+    try:
+        l = links_arq.pedido(arq, d) if d else links_arq.lista(arq)
+    except links_arq.Erro as e:
+        raise Falha(str(e)) from None
+    except (OSError, ValueError) as e:
+        print("links", repr(e), flush=True)
+        raise Falha("A caixinha não conseguiu abrir os links agora") from None
     if d and avisa:
         avisa("pc", "links=1")
-    return {"links": [{k: x.get(k, "") for k in ("id", "nome", "url")} for pg in dados["paginas"] for x in pg if x]}
+    return links_arq.para_fora(l)
 
 
 # ---------------------------------------------------------------- servicos
@@ -724,7 +703,7 @@ class Mais:
         f = {"/pc/ajustes": self.aj.le, "/pc/preferencias": lambda: ajustes_pc.rota(None, self.cx.acao), "/pc/links": links, "/pc/servicos": servicos, "/pc/arquivos": lambda: lista(p),
              "/pc/ssh": lambda: ssh_pc.le(self.eu(h)), "/pc/ftp": self.ftp.le, "/pc/pessoas": pessoas, "/pc/rede": rede, "/pc/ponte": ponte, "/pc/modelo/baixar": self.baixa.le,
              "/pc/tem": lambda: {"wifi": bool(sistema_pc.placa()), "proxmox": sistema_pc.configurado(), "arquivos2": arquivos_pc.tem(), "ssh": os.path.exists(ssh_pc.PRONTO), "papel": papel_pc.resumo(), "nomes": _json(VAR + "/casa_nomes.json", {})},
-             "/pc/papel": papel_pc.le, "/pc/casa": lambda: self._casa(q), "/pc/voz": casa_pc.voz,
+             "/pc/papel": papel_pc.le, "/pc/casa": lambda: self._casa(q), "/pc/aparelhos": lambda: self._aparelhos(self.eu(h), q), "/pc/voz": casa_pc.voz,
              "/pc/sistema": sistema_pc.sistema, "/pc/wifi": lambda: sistema_pc.wifi(p == "procura")}.get(rota)
         return self._faz(h, f)
 
@@ -736,7 +715,7 @@ class Mais:
              "/pc/servicos": lambda: salva_servico(str(d.get("id")), d.get("valores") or {}, self.cx.acao),
              "/pc/papel": lambda: papel_pc.muda(d, self.cx.acao), "/pc/texto": lambda: copia_texto(d.get("texto"), self.cx.acao),
              "/pc/nome": lambda: nome_aparelho(d, self.cx.acao),
-             "/pc/casa": lambda: casa_pc.faz(d), "/pc/voz": lambda: casa_pc.voz(d), "/pc/conversa": lambda: casa_pc.conversa(d.get("texto")),
+             "/pc/casa": lambda: casa_pc.faz(d), "/pc/aparelhos": lambda: casa_pc.aparelhos().faz(self.eu(h), d), "/pc/voz": lambda: casa_pc.voz(d), "/pc/conversa": lambda: casa_pc.conversa(d.get("texto")),
              "/pc/sistema": lambda: sistema_pc.mexe(d), "/pc/wifi": lambda: sistema_pc.muda_wifi(d),
              "/pc/pessoas": lambda: pessoas(d), "/pc/modelo/baixar": lambda: self.baixa.comeca(d.get("modelo")),
              "/pc/arquivos": lambda: mexe(d), "/pc/ssh": lambda: ssh_pc.muda(d, self.eu(h)), "/pc/ftp": lambda: self.ftp.muda(d)}.get(rota)
@@ -748,14 +727,19 @@ class Mais:
         return casa_pc.le(p.get("v", [None])[0], int(p.get("espera", ["0"])[0]))
 
     @staticmethod
+    def _aparelhos(eu, q):
+        p = urllib.parse.parse_qs(q)
+        return casa_pc.aparelhos().le(eu, p.get("v", [None])[0], int(p.get("espera", ["0"])[0]))
+
+    @staticmethod
     def _faz(h, f):
         if not f:
             return h._resp(404, {"erro": "?"})
         try:
             return h._resp(200, f())
         except Falha as e:
-            return h._resp(409, {"erro": str(e)})
-        except (ValueError, TypeError, KeyError):
+            return h._resp(409, {"erro": str(e), **getattr(e, "mais", {})})
+        except (ValueError, TypeError, KeyError, AttributeError):
             return h._resp(400, {"erro": "Pedido inválido"})
         except FileNotFoundError:
             return h._resp(404, {"erro": "Não existe mais"})

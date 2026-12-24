@@ -64,7 +64,7 @@ from som.deapp import SomDoApp  # noqa: E402
 from som.saidas import Som  # noqa: E402
 from relogio.tempo import Tempo  # noqa: E402
 from papel.estilo import Estilo  # noqa: E402
-from partes import apps, giro as _giro, prateleira, voz  # noqa: E402
+from partes import apps, giro as _giro, mudou, prateleira, voz  # noqa: E402
 from partes.encerra import encerra  # noqa: E402
 from partes.arquivos import RUN, VAR, le  # noqa: E402
 from partes.faixas import Faixas  # noqa: E402
@@ -374,6 +374,7 @@ def liga_tudo(cx, wd, ds):
 
 
 def main():
+    mudou.leva()      # antes de qualquer um ler os atalhos
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     signal.signal(signal.SIGTERM, lambda *_a: QCoreApplication.quit())
     QCoreApplication.setAttribute(Qt.AA_ShareOpenGLContexts)

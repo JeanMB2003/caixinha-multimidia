@@ -2,12 +2,13 @@
 pc - conector do app do Windows (porta 8098, HTTPS com certificado proprio da caixinha).
 
   GET  /pc/info                    -> id, nome, versao (sem segredo)
-  POST /pc/codigo {nome}           -> mostra um codigo de 6 digitos na tela (vale 3 min)
-  POST /pc/parear {codigo, nome}   -> {chave}: o PC guarda; aqui fica so o resumo (sha256)
+  POST /pc/codigo {nome, modo}     -> mostra um codigo de 6 digitos na tela (vale 3 min). Com modo "casa" a tela avisa, e o codigo so da esse acesso
+  POST /pc/parear {codigo, nome, modo} -> {chave}: o PC guarda; aqui fica so o resumo (sha256). modo "casa": chave que so ve e mexe na Casa e nas cameras
+                                      (PODE); o resto e 403. Sem modo: acesso inteiro
 Com "Authorization: Bearer <chave>":
   GET  /pc/estado | /pc/capa | /pc/apps | /pc/modelo
   GET  /pc/conexoes                -> endereco do Frigate
-  GET  /pc/casa | POST /pc/casa     -> luzes da casa (casa_pc.py); voz, conversa e fala do PC tambem estao la
+  GET  /pc/casa | POST /pc/casa     -> luzes da casa (casa_pc.py); /pc/aparelhos cadastra e arruma (aparelhos_pc.py); voz, conversa e fala do PC tambem estao la
   GET  /pc/tela                    -> a tela em video (tela_pc.py)
   POST /pc/entrada                 -> teclado e mouse do PC, conexao aberta (tela_pc.py)
   ajustes, links, servicos, arquivos, ftp, pessoas, rede -> pc_mais.py; tem, sistema, wifi -> sistema_pc.py;
@@ -38,6 +39,18 @@ APPS = "/var/lib/multimidia/apps.json"
 VOZ_MAX = 16000 * 2 * 20      # vinte segundos de microfone do PC
 CONEXOES = {"frigate": "/etc/multimidia/frigate.env"}
 VALE = 180
+# A chave so da Casa fica em aparelhos.json como "casa:<resumo>": a versao de antes procura so pelo resumo, nao acha e recusa. Nunca vira inteira.
+CASA = "casa:"
+PODE = {("GET", "/pc/estado"), ("GET", "/pc/casa"), ("POST", "/pc/casa"), ("GET", "/pc/conexoes"), ("POST", "/pc/sair")}      # rota nova nasce fechada para ela
+# em POST /pc/casa: ligar, brilho, cor, cortina e controles da camera. Trocar o nome fica de fora, e o que vier de novo tambem
+PODE_CASA = {"id", "on", "faz", "brilho", "tom", "cor", "certeza", "olha", "gira", "posicao", "dp", "v"}
+NAO_PODE = 403, {"erro": "Este PC só tem acesso à Casa e às câmeras"}
+
+
+def modo_ruim(d):
+    return "modo" in d and d["modo"] != "casa"
+
+
 # o que o PC pode mandar; "link" e "abrir" vao para a tela, o resto e o comando() de sempre
 COMANDOS = {"midia", "saida", "volume", "procurar", "parear", "conectar", "desconectar", "esquecer", "visivel",
             "bt_ligado", "pin", "abrir", "link"}
@@ -50,7 +63,7 @@ class Conector:
     def __init__(self, caixinha):
         self.cx = caixinha
         self.trava = threading.Lock()
-        self.par = {"codigo": None, "ate": 0, "erros": 0, "pedido": 0}
+        self.par = {"codigo": None, "ate": 0, "erros": 0, "pedido": 0, "modo": ""}
         os.makedirs(PASTA, mode=0o700, exist_ok=True)
         self.arq, self.arq_em, self.vistos = os.path.join(PASTA, "aparelhos.json"), 0, {}
         try:
@@ -66,15 +79,15 @@ class Conector:
         os.replace(self.arq + ".tmp", self.arq)
 
     # ---- pareamento
-    def pede_codigo(self, nome):
+    def pede_codigo(self, nome, modo=""):
         nome = " ".join(str(nome or "").split())[:40] or "Um computador"
         with self.trava:
             agora = time.time()
             if agora - self.par["pedido"] < 5 or (self.cx.tem_pin() and not self.par["codigo"]):
                 return 429, {"erro": "Espere alguns segundos e tente de novo"}
             cod = f"{secrets.randbelow(10 ** 6):06d}"
-            self.par.update(codigo=cod, ate=agora + VALE, erros=0, pedido=agora)
-            self.cx.pin({"aparelho": nome, "codigo": cod, "tipo": "pc"})
+            self.par.update(codigo=cod, ate=agora + VALE, erros=0, pedido=agora, modo=modo)
+            self.cx.pin({"aparelho": nome, "codigo": cod, "tipo": "pc", **({"modo": modo} if modo else {})})
         t = threading.Timer(VALE + 1, self._vence)
         t.daemon = True
         t.start()
@@ -89,7 +102,7 @@ class Conector:
         self.par["codigo"] = None
         self.cx.pin(None)
 
-    def pareia(self, codigo, nome):
+    def pareia(self, codigo, nome, modo=""):
         with self.trava:
             certo = self.par["codigo"] and time.time() < self.par["ate"] and \
                 hmac.compare_digest(str(codigo or "").encode(), self.par["codigo"].encode())
@@ -98,18 +111,23 @@ class Conector:
                 if self.par["erros"] >= 5 and self.par["codigo"]:  # chute: o codigo morre, tem que pedir outro
                     self._esquece()
                 return 403, {"erro": "Código errado ou vencido"}
+            if self.par["modo"] and not modo:      # a tela disse que era so a Casa
+                return 403, {"erro": "Este código só vale para Casa e câmeras"}
             self._esquece()
             chave = secrets.token_urlsafe(32)
-            self.pcs[hashlib.sha256(chave.encode()).hexdigest()] = {
+            self.pcs[(CASA if modo else "") + hashlib.sha256(chave.encode()).hexdigest()] = {
                 "nome": " ".join(str(nome or "").split())[:40] or "Computador", "desde": int(time.time())}
             self._salva()
-        print(f"[pc] pareado: {nome}", flush=True)
-        return 200, {"chave": chave, **self.cx.info()}
+        print(f"[pc] pareado: {nome}{' (so Casa)' if modo else ''}", flush=True)
+        return 200, {"chave": chave, **({"modo": modo} if modo else {}), **self.cx.info()}
 
     def dono(self, cabecalho):
+        """A linha do PC em aparelhos.json, ou None. Comeca com CASA: so a Casa e as cameras."""
         t, _, chave = (cabecalho or "").partition(" ")
         h = hashlib.sha256(chave.encode()).hexdigest()
         self._rele()
+        if h not in self.pcs:
+            h = CASA + h
         if t != "Bearer" or h not in self.pcs:
             return None
         if time.time() - self.vistos.get(h, 0) > 15:  # a tela mostra quem esta conectado agora
@@ -238,8 +256,14 @@ def inicia(caixinha, porta=PORTA):
             rota = self.path.split("?")[0]
             if rota == "/pc/info":
                 return self._resp(200, con.cx.info())
-            if not con.dono(self.headers.get("Authorization")):
+            dono = con.dono(self.headers.get("Authorization"))
+            if not dono:
                 return self._resp(401, {"erro": "Este PC não está pareado"})
+            if dono.startswith(CASA):
+                if ("GET", rota) not in PODE:
+                    return self._resp(*NAO_PODE)
+                if rota == "/pc/estado":
+                    return self._resp(200, {"modo": "casa", "agora": time.time(), "conexoes": con.marca_conexoes()})
             if rota == "/pc/estado":
                 return self._resp(200, {**con.cx.estado(), "conexoes": con.marca_conexoes()})
             if rota == "/pc/capa":
@@ -261,7 +285,11 @@ def inicia(caixinha, porta=PORTA):
         def do_PUT(self):  # arquivo vindo do PC: nao passa pela memoria
             rota, _, q = self.path.partition("?")
             tam = self.headers.get("Content-Length", "")
-            if not con.dono(self.headers.get("Authorization")) or rota not in ("/pc/arquivo", "/pc/papel", "/pc/fala") or not tam.isdigit():
+            dono = con.dono(self.headers.get("Authorization"))
+            if dono and dono.startswith(CASA):
+                self.close_connection = True      # sem ler o que vinha
+                return self._resp(*NAO_PODE)
+            if not dono or rota not in ("/pc/arquivo", "/pc/papel", "/pc/fala") or not tam.isdigit():
                 self.close_connection = True
                 return self._resp(401 if tam.isdigit() else 411, {"erro": "Este PC não está pareado"})
             import pc_mais
@@ -292,13 +320,17 @@ def inicia(caixinha, porta=PORTA):
                 self.close_connection = True
                 return self._resp(400, {"erro": "Pedido inválido"})
             rota = self.path.split("?")[0]
+            if rota in ("/pc/codigo", "/pc/parear") and modo_ruim(d):
+                return self._resp(400, {"erro": "Modo desconhecido"})
             if rota == "/pc/codigo":
-                return self._resp(*con.pede_codigo(d.get("nome")))
+                return self._resp(*con.pede_codigo(d.get("nome"), d.get("modo", "")))
             if rota == "/pc/parear":
-                return self._resp(*con.pareia(d.get("codigo"), d.get("nome")))
+                return self._resp(*con.pareia(d.get("codigo"), d.get("nome"), d.get("modo", "")))
             dono = con.dono(self.headers.get("Authorization"))
             if not dono:
                 return self._resp(401, {"erro": "Este PC não está pareado"})
+            if dono.startswith(CASA) and (("POST", rota) not in PODE or rota == "/pc/casa" and d.keys() - PODE_CASA):
+                return self._resp(*NAO_PODE)
             if rota == "/pc/entrada":
                 import tela_pc
                 return tela_pc.recebe(self)

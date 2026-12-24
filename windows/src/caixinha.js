@@ -22,7 +22,7 @@ function pede(agente, host, metodo, caminho, { chave, dados, foto, ms = 8000, br
         const b = Buffer.concat(p); if (bruto && res.statusCode === 200) return ok(b);
         let d = {}; try { d = JSON.parse(b.toString('utf8')); } catch { /* sem corpo */ }
         if (res.statusCode === 200) return ok(d);
-        erro(Object.assign(new Error(d.erro || 'A caixinha respondeu com erro ' + res.statusCode), { codigo: res.statusCode }));
+        erro(Object.assign(new Error(d.erro || 'A caixinha respondeu com erro ' + res.statusCode), { codigo: res.statusCode, dados: d }));
       });
     });
     r.on('timeout', () => r.destroy(new Error('A caixinha demorou para responder')));
@@ -30,7 +30,7 @@ function pede(agente, host, metodo, caminho, { chave, dados, foto, ms = 8000, br
     if (corpo) r.write(corpo); r.end();
   });
 }
-const agenteDe = (cert) => new https.Agent({ keepAlive: true, maxSockets: 4, ca: cert, checkServerIdentity: () => undefined });
+const agenteDe = (cert) => new https.Agent({ keepAlive: true, maxSockets: 6, ca: cert, checkServerIdentity: () => undefined });
 
 class Caixinha extends EventEmitter {
   constructor() { super(); this.estado = 'sem-par'; this.dados = null; this.olhando = false; this.tem = {}; this.temEm = 0; }

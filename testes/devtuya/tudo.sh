@@ -1,5 +1,8 @@
 #!/bin/bash
-# As sete rodadas, uma tela virtual por vez. uso: PROXMOX=... tudo.sh pasta-das-fotos
-A="$(cd "$(dirname "$0")" && pwd)"; mkdir -p "$1"; unset REUSA
-for r in "passos 1280x720" "passos2 1280x720" "passos3 1280x720" "passos4 720x1280" ${SO_DEITADA:+fim} "passos 720x1280" "passos2 720x1280" "passos3 720x1280"; do
-  [ "$r" = fim ] && break; set -- "$1" $r; echo "== $2 $3"; timeout 130 bash "$A/leva.sh" "$1/$3-$2" $2.py $3; export REUSA=1; done
+# Uma tela virtual por vez. uso: PROXMOX=... tudo.sh pasta-das-fotos ["passos.py 1280x720" ...]; sem rodadas: todas, em pe e deitada
+A="$(cd "$(dirname "$0")" && pwd)"; F="$1"; shift; mkdir -p "$F"; unset REUSA
+[ $# -gt 0 ] || for p in passos_unida passos_unida2 passos_unida3 passos_unida4 passos_portao passos_codigo passos_casa passos_casa2 passos_casa3; do set -- "$@" "$p 720x1280"; [ -n "$SO_EM_PE" ] || set -- "$@" "$p 1280x720"; done
+for r; do
+  read -r p t <<< "$r"; p="${p%.py}"; echo "== $p $t"
+  for v in $(seq 12); do timeout 130 bash "$A/leva.sh" "$F/$t-$p" $p.py $t; e=$?; [ $e = 9 ] || break; sleep 15; done      # 9: outra tela virtual aberta; espera a vez
+  [ $e = 0 ] || { echo "parou aqui: codigo $e"; exit $e; }; export REUSA=1; done

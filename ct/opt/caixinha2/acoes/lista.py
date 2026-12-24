@@ -5,7 +5,9 @@ import unicodedata
 
 from PySide6.QtCore import QObject, Signal, Slot
 
-APELIDOS = {"home": "inicio", "tela inicial": "inicio", "youtube music": "ytmusic", "yt music": "ytmusic", "youtube": "ytmusic", "musica": "ytmusic",
+APELIDOS = {"devtuya": "casa", "tuya local": "casa", "tuya": "casa",      # o app de antes, que agora mora na Casa
+            "quiron": "devquiron", "assistente": "devquiron", "assistente de voz": "devquiron",
+            "home": "inicio", "tela inicial": "inicio", "youtube music": "ytmusic", "yt music": "ytmusic", "youtube": "ytmusic", "musica": "ytmusic",
             "shortwave": "radio", "camera": "cameras", "frigate": "cameras", "home assistant": "casa", "painel casa": "casa",
             "configuracoes": "ajustes", "configuracao": "ajustes", "navegador": "chromium", "chrome": "chromium", "internet": "chromium",
             "gerenciador de arquivos": "arquivos", "minhas musicas": "musicas", "player de video": "video", "galeria": "fotos", "minhas fotos": "fotos", "monitor do sistema": "monitor", "servidor": "monitor", "sistema": "monitor", "despertador": "relogio", "alarme": "relogio", "bluetooth": "ajustes bluetooth"}

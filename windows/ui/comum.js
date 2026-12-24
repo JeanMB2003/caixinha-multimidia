@@ -6,13 +6,21 @@ const item = (n, a, b, ...r) => el('div', { class: 'linha' }, bola(n), dois(a, b
 const vaiCx = (parte) => { listaSel.cx = parte; vai('cxajustes'); }; // Ajustes da caixinha, já no assunto
 const itemVai = (k, n, a, b, ...r) => el('div', { class: 'linha' }, el('button', { type: 'button', class: 'irpara', title: 'Abrir ' + a, onclick: () => (typeof k === 'function' ? k() : vai(k)) }, bola(n), dois(a, b)), r);
 const bt = (txt, f, n, forte) => el('button', { type: 'button', class: 'bt' + (forte ? ' forte' : ''), onclick: f }, n ? icone(n, 18) : null, txt);
+const segm = (ops, v, f) => el('div', { class: 'segmentos', role: 'group' }, ops.map(([k, n, l]) => el('button', { type: 'button', 'aria-pressed': String(v === k), onclick: () => f(k) }, n ? icone(n, 18) : null, l)));
+// barra cheia, a mesma da caixinha: ícone à esquerda, valor à direita, e pega em qualquer ponto. poe(valor, texto) pinta sem avisar
+function barraCheia(n, rotulo, f, { min = 0, max = 100, valor = null, un = '%' } = {}) {
+  const r = el('input', { type: 'range', min, max, 'aria-label': rotulo }), t = el('b'), e = el('div', { class: 'bz' }, n ? icone(n, 19) : null, el('u', { 'aria-hidden': 'true' }, n ? icone(n, 19) : null), t, r); // perto do fim, o número entra inteiro na parte cheia: nunca fica cortado no meio
+  const pinta = (x) => { const p = (Number(r.value) - min) / (max - min) * 100; e.style.setProperty('--v', p + '%'); e.classList.toggle('alta', p > 82); t.textContent = x === undefined ? r.value + un : x; };
+  e.poe = (v, x) => { r.value = v === null || v === undefined ? min : v; r.disabled = v === null || v === undefined; pinta(r.disabled ? x || '—' : x); };
+  r.oninput = () => { pinta(); f(Number(r.value)); }; e.poe(valor); return e;
+}
 const pilula = (txt, on, f) => el('button', { type: 'button', class: 'pilula', 'aria-pressed': String(!!on), onclick: f }, txt);
-function recado(t) { document.querySelector('.recado')?.remove(); const r = el('div', { class: 'recado', role: 'status' }, t); document.body.append(r); setTimeout(() => r.remove(), 4000); }
+function recado(t) { document.querySelector('.recado')?.remove(); const r = el('div', { class: 'recado', role: 'status' }, t); (document.querySelector('dialog[open]') || document.body).append(r); setTimeout(() => r.remove(), 4000); }
 const falha = (e) => recado(String(e.message || e).replace(/^Error invoking.*?': (Error: )?/, ''));
 
 const ICONE_DOM = { light: 'bulb', switch: 'plug', fan: 'fan', climate: 'snow', media_player: 'spk', cover: 'gara', lock: 'lock', scene: 'star', script: 'play', button: 'play', input_button: 'play', camera: 'cam', input_boolean: 'check', automation: 'restart', alarm_control_panel: 'bell', humidifier: 'gota' };
 const ICONE_CLASSE = { temperature: 'term', humidity: 'gota', moisture: 'gota', door: 'door', window: 'door', opening: 'door', motion: 'user', occupancy: 'user', presence: 'user', battery: 'plug', power: 'plug', energy: 'plug', illuminance: 'sun' };
-const iconeDe = (i) => (['sensor', 'binary_sensor'].includes(i.id.split('.')[0]) && ICONE_CLASSE[i.classe]) || ICONE_DOM[i.id.split('.')[0]] || 'chip';
+const iconeDe = (i) => (i.outro && (i.outro.tipo === 'cor' ? 'cortina' : 'medidor')) || (['sensor', 'binary_sensor'].includes(i.id.split('.')[0]) && ICONE_CLASSE[i.classe]) || ICONE_DOM[i.id.split('.')[0]] || 'chip';
 
 // espelho dos aparelhos; cada quadro na tela se atualiza sozinho, sem redesenhar a página
 const Casa = {
@@ -30,6 +38,22 @@ function resumoCasa(l) {
   for (const id of ids) Casa.liga(id, f);
   return s;
 }
+const luzesAcesas = () => { const n = [...Casa.itens.values()].filter((i) => i.on && i.id.startsWith('light.')).length; return n ? n + (n === 1 ? ' luz acesa' : ' luzes acesas') : 'Tudo apagado'; };
+// o que vale a pena mostrar na casa inteira (cenas e sensores soltos ficam de fora)
+const ehDaCasa = (i) => { const d = i.id.split('.')[0]; return (i.toca || i.cam || i.outro || ABRE.has(i.classe) || ['light', 'switch', 'climate', 'fan', 'cover', 'lock', 'media_player'].includes(d)) && !['scene', 'script', 'button', 'input_button', 'automation'].includes(d); };
+const dobrados = new Set(JSON.parse(localStorage.getItem('dobrados') || '[]')); // cômodos que a pessoa dobrou; vale também no flutuante
+// cômodos lado a lado, e tocar no nome dobra: quem tem um aparelho só ocupa um lugar; com mais, ocupa mais
+function comodos(l, extra, lado = 236, maximo = 4) {
+  const m = new Map(), SEM = 'Sem cômodo'; for (const i of l) { const a = i.area || SEM; if (!m.has(a)) m.set(a, []); m.get(a).push(i); }
+  let vezes = 0;
+  const partes = [...m].sort((a, b) => (a[0] === SEM) - (b[0] === SEM) || b[1].length - a[1].length || a[0].localeCompare(b[0])).map(([a, its]) => {
+    its.sort((x, y) => x.nome.localeCompare(y.nome)); const g = el('div', { class: 'gq' }, its.map((i) => quadro(i.id, extra(i.id)))), r = el('button', { type: 'button', class: 'quadrinho dobrado', 'aria-label': 'Abrir ' + a, onclick: () => dobra() }, resumoCasa(its)), t = el('button', { type: 'button', class: 'nomec1', onclick: () => dobra() }), s = el('section', {}, el('h3', {}, t), g, r);
+    const pinta = () => { const f = dobrados.has(a); g.hidden = f; r.hidden = !f; t.replaceChildren(a, icone(f ? 'chev' : 'down', 14)); t.setAttribute('aria-expanded', String(!f)); t.title = f ? 'Abrir' : 'Dobrar'; };
+    const dobra = () => { dobrados.has(a) ? dobrados.delete(a) : dobrados.add(a); localStorage.setItem('dobrados', JSON.stringify([...dobrados])); pinta(); arruma(); }; pinta(); return { s, g, n: () => (dobrados.has(a) ? 1 : its.length) };
+  }), cx = el('div', { class: 'com' }, partes.map((p) => p.s));
+  const arruma = () => { if (!vezes) return; cx.style.setProperty('--c', vezes); for (const p of partes) { const k = Math.min(vezes, p.n()); p.s.style.gridColumn = 'span ' + k; p.g.style.setProperty('--c', k); } };
+  new ResizeObserver(() => { const c = Math.max(1, Math.min(maximo, Math.floor((cx.clientWidth + 10) / (lado + 10)))); if (c === vezes || !cx.clientWidth) return; vezes = c; arruma(); }).observe(cx); return cx;
+}
 let confirmar = null; // porta e portão: só no segundo toque
 async function tocar(i, depois) {
   if (!i || !i.toca) return;
@@ -43,12 +67,13 @@ function faz(i) { if (!i.on || !i.desde || !ABRE.has(i.classe)) return ''; const
 setInterval(() => { for (const id of Casa.quadros.keys()) { const i = Casa.itens.get(id); if (i && i.on && ABRE.has(i.classe)) Casa.pinta(id); } }, 30000);
 function quadro(id, extra) {
   const ic = el('span', { class: 'ic' }), n = el('strong', {}), s = el('span', { class: 'est' });
-  const b = el('button', { type: 'button', class: 'aparelho', onclick: () => tocar(Casa.itens.get(id)) }, ic, el('span', { class: 'nm' }, n, s)), aj = extra && extra.classList.contains('pino') ? el('button', { type: 'button', class: 'redondo pino aj', 'aria-label': 'Brilho e cor', title: 'Brilho e cor', onclick: () => abreAparelho(id) }, icone('cor', 18)) : null, cx = el('div', { class: 'quadrinho', 'data-id': id }, b, aj, extra || null);
+  const b = el('button', { type: 'button', class: 'aparelho', onclick: () => { const i = Casa.itens.get(id); if (i && (i.cam || i.outro)) abreAparelho(id); else tocar(i); } }, ic, el('span', { class: 'nm' }, n, s)), aj = !extra || extra.classList.contains('pino') ? el('button', { type: 'button', class: 'redondo pino aj', 'aria-label': 'Brilho e cor', title: 'Brilho e cor', onclick: () => abreAparelho(id) }, icone('cor', 18)) : null, nv = el('u'), nivel = el('span', { class: 'nv' }, nv), abre = extra ? null : el('span', { class: 'abre' }, icone('chev', 18)), cx = el('div', { class: 'quadrinho', 'data-id': id }, b, aj, extra || abre, nivel);
   let icAtual = '';
   Casa.liga(id, (i) => {
     const novo = i ? iconeDe(i) : 'chip'; if (novo !== icAtual) { icAtual = novo; ic.replaceChildren(icone(novo)); }
     n.textContent = i ? i.nome : id; s.textContent = !i ? 'Não encontrado' : confirmar === id ? 'Toque de novo para confirmar' : i.texto + faz(i);
-    cx.classList.toggle('ligado', !!i && i.on && i.toca); cx.classList.toggle('atento', !!i && i.on && !i.toca && ABRE.has(i.classe)); cx.classList.toggle('fora', !i || i.fora); b.disabled = !i || !i.toca; if (aj) { aj.hidden = !i || !i.regula; const r = !i ? '' : i.colorida ? 'Brilho e cor' : 'Brilho'; aj.title = r; aj.setAttribute('aria-label', r); }
+    const camOn = !!i && !!i.cam && !i.fora && i.cam.opcoes.some((o) => ['138', '159'].includes(o.dp) && o.v === true); if (abre) abre.hidden = !i || !(i.cam || i.outro);
+    cx.classList.toggle('ligado', camOn || (!!i && i.on && i.toca)); cx.classList.toggle('atento', !!i && i.on && !i.toca && ABRE.has(i.classe)); cx.classList.toggle('fora', !i || i.fora); b.disabled = !i || !(i.toca || i.cam || i.outro); if (aj) { aj.hidden = !i || !i.regula; const r = !i ? '' : i.colorida ? 'Brilho e cor' : 'Brilho'; aj.title = r; aj.setAttribute('aria-label', r); } nivel.hidden = !i || !i.regula || !i.on; nv.style.width = (i && i.alt || 0) + '%';
     if (i && i.toca && !['scene', 'script', 'button', 'input_button'].includes(id.split('.')[0])) b.setAttribute('aria-pressed', String(i.on));
   });
   return cx;
@@ -65,9 +90,8 @@ let mexendoVol = 0;
 const cmd = (c, v) => app.cxComando(c, v).catch(falha);
 function musica() { return el('div', { class: 'musica', 'data-cx': 'musica' }); }
 function volume() {
-  const r = el('input', { type: 'range', min: 0, max: 100, 'aria-label': 'Volume da caixinha' }), t = el('span', { class: 'sub pct' }); let espera;
-  r.oninput = () => { mexendoVol = Date.now(); t.textContent = r.value + '%'; clearTimeout(espera); espera = setTimeout(() => cmd('volume', Number(r.value)), 120); };
-  return el('div', { class: 'linha', 'data-cx': 'volume' }, icone('vol', 22), r, t);
+  let espera; const b = barraCheia('vol', 'Volume da caixinha', (v) => { mexendoVol = Date.now(); clearTimeout(espera); espera = setTimeout(() => cmd('volume', v), 120); });
+  b.dataset.cx = 'volume'; return b;
 }
 function pintaCx() {
   const d = est.cx.dados || {}, t = d.tocando || {}, tocando = /playing/i.test(t.estado || '');
@@ -76,7 +100,7 @@ function pintaCx() {
     m.replaceChildren(est.cx.capa ? el('img', { src: est.cx.capa, alt: '' }) : el('span', { class: 'capa' }, icone('nota', 26)), dois(t.titulo || 'Nada tocando', t.artista || (t.titulo ? t.player : 'Na caixinha')),
       botao('prev', 'Música anterior', () => cmd('midia', 'Previous')), botao(tocando ? 'pause' : 'play', tocando ? 'Pausar' : 'Tocar', () => cmd('midia', 'PlayPause'), 'redondo forte'), botao('next', 'Próxima música', () => cmd('midia', 'Next')));
   }
-  if (Date.now() - mexendoVol > 2000) for (const v of document.querySelectorAll('[data-cx=volume]')) { const [r, p] = [v.querySelector('input'), v.querySelector('.pct')]; if (d.volume !== undefined && d.volume !== null) { r.value = d.volume; p.textContent = d.volume + '%'; } }
+  if (Date.now() - mexendoVol > 2000) for (const v of document.querySelectorAll('[data-cx=volume]')) v.poe(d.volume);
 }
 function bluetooth() {
   const d = est.cx.dados || {}, con = d.conectado, linhaBt = (x, sub, ...r) => item('bt', x.nome || x.mac, sub, r);
@@ -200,9 +224,8 @@ const ajPeca = (e, f) => { e.dataset.aj = ''; e.aj = f; f(cxOk() ? Aj.v : null);
 async function poeAj(chave, valor, junto) { if (!cxOk()) return recado('A caixinha não está conectada.'); Aj.mexeu = Date.now(); if (Aj.v && junto) { Object.assign(Aj.v, junto); pintaAj(); } try { await app.cxAjustes({ chave, valor }); } catch (e) { falha(e); Aj.mexeu = 0; } setTimeout(leAj, 1300); }
 setInterval(() => { if (!document.hidden && document.querySelector('[data-aj]')) leAj(); }, 10000);
 function brilho() {
-  const r = el('input', { type: 'range', min: 0, max: 100, 'aria-label': 'Brilho da tela da caixinha' }), t = el('span', { class: 'sub pct' }); let e;
-  r.oninput = () => { Aj.mexeu = Date.now(); t.textContent = r.value + '%'; clearTimeout(e); e = setTimeout(() => poeAj('brilho', Number(r.value), { brilho: Number(r.value) }), 150); };
-  return ajPeca(el('div', { class: 'linha' }, icone('sun', 22), r, t), (v) => { r.disabled = !v; if (v) r.value = v.brilho; t.textContent = v ? v.brilho + '%' : '—'; });
+  let e; const b = barraCheia('sun', 'Brilho da tela da caixinha', (v) => { Aj.mexeu = Date.now(); clearTimeout(e); e = setTimeout(() => poeAj('brilho', v, { brilho: v }), 150); });
+  return ajPeca(b, (v) => b.poe(v ? v.brilho : null));
 }
 function naoPerturbe() { const d = el('div'); return ajPeca(d, (v) => d.replaceChildren(itemVai(() => vaiCx('dnd'), 'nao', 'Não perturbe', !v ? 'Sem conexão' : v.nao_perturbe ? 'Ligado, sem avisos na tela' : 'Desligado', seletor(v && v.nao_perturbe, 'Não perturbe na caixinha', () => poeAj('nao_perturbe', !(v && v.nao_perturbe), { nao_perturbe: !(v && v.nao_perturbe) }))))); }
 const NOTURNO = [['colorido', 'Desligado'], ['noturno', 'Ligado'], ['auto', 'Automático']], GIRO = [['paisagem', 'Paisagem'], ['retrato', 'Retrato'], ['paisagem-inversa', 'Paisagem (virado)'], ['retrato-inverso', 'Retrato (virado)']];
@@ -234,5 +257,7 @@ function escolheAparelhos(mudou) {
 // alertas que a pessoa pediu, os mais novos primeiro
 async function alertasRecentes(n, soHoje) { const l = await app.eventos({ de: (soHoje ? zera(Date.now()) : somaDias(zera(Date.now()), -1)).getTime() / 1000, limite: 60 }); return l.filter((e) => est.config.regras.some((r) => r.ligada && r.camera === e.camera && r.objeto === e.label)).slice(0, n); }
 const avisosCasa = () => [...Casa.itens.values()].filter((i) => i.on && (ABRE.has(i.classe) || ['moisture', 'smoke', 'gas', 'problem', 'carbon_monoxide'].includes(i.classe)) && !i.toca);
-// de onde vem a casa: da caixinha (Tuya Local) ou, só em quem usa o app sem caixinha, do Home Assistant
-const casaCx = () => !!est.config.caixinha && !est.config.semCaixinha, temCasa = () => casaCx() || !!est.config.ha, casaDe = () => (casaCx() ? 'Tuya Local' : 'Home Assistant'), oDaCasa = () => 'o ' + casaDe();
+// de onde vem a casa: da caixinha ou, só em quem usa o app sem caixinha, do Home Assistant
+const casaCx = () => !!est.config.caixinha && !est.config.semCaixinha, temCasa = () => casaCx() || !!est.config.ha, casaDe = () => (casaCx() ? 'Casa' : 'Home Assistant'), oDaCasa = () => (casaCx() ? 'a caixinha' : 'o Home Assistant');
+// os filtros de Tudo: a caixinha tem cortina; clima só existe no Home Assistant
+const filtrosCasa = () => [['tudo', 'Tudo'], ['light', 'Luzes'], ['switch', 'Tomadas'], ['camera', 'Câmeras'], casaCx() ? ['cover', 'Cortinas'] : ['climate', 'Clima'], ['ligados', 'Ligados']];

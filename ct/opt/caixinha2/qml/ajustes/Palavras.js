@@ -9,3 +9,6 @@ function lista(ops, atual) {
     for (var o of ops) { if (o === "no_wake_word") continue; var c = chave(o); if (v[c] === undefined) { v[c] = r.length; r.push(o) } else if (o === atual) r[v[c]] = o }
     return r }
 function sua(o) { return PRONTAS.indexOf(nome(o).toLowerCase()) < 0 }
+// a primeira que chama, "" se ele nao acorda pelo nome; e o nome que sai dela: "Okay Nabu" -> Nabu. Igual a /opt/quiron/chamado.py
+function usa(v) { for (var k of ["palavra1", "palavra2"]) if (v[k] && v[k].v !== "no_wake_word") return nome(v[k].v); return v.palavra1 ? "" : "Hey Quíron" }
+function chamado(p) { var s = p.replace(/^(hey|okay|ok|ei|oi) (?=\S)/i, ""); return s ? s.charAt(0).toUpperCase() + s.slice(1) : "Quíron" }

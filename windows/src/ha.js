@@ -10,6 +10,10 @@ async function ficha(base, campos) {
   if (!r.ok) throw Object.assign(new Error('O Home Assistant recusou o acesso'), { recusado: r.status === 400 || r.status === 403 });
   return r.json();
 }
+// a câmera da caixinha entra como mais um aparelho, só com os controles; a imagem é com o Frigate
+const cameras = (l) => Object.fromEntries(Object.entries(l || {}).map(([id, c]) => [id, { nome: c.nome, area: c.area, s: c.fora ? 'unavailable' : 'idle', a: { cam: c } }]));
+// cortina e aparelho que só mostra números: aparecem na Casa e abrem de perto
+const outros = (l) => Object.fromEntries(Object.entries(l || {}).map(([id, c]) => [id, { nome: c.nome, area: c.area, s: c.fora ? 'unavailable' : 'idle', a: { outro: { tipo: c.tipo, medidas: c.medidas || [], pergunta: c.pergunta } } }]));
 class HA extends EventEmitter {
   constructor() { super(); this.estado = 'sem-login'; this.st = new Map(); this.nomes = new Map(); this.area = new Map(); this.escondidos = new Set(); this.espera = new Map(); this.n = 0; this.demora = 1000; this.regras = { curto: true, meus: {} }; this.repetidos = new Set(); }
   muda(e, d = '') { if (this.estado !== e || this.detalhe !== d) { this.estado = e; this.detalhe = d; this.emit('situacao'); } }
@@ -25,14 +29,14 @@ class HA extends EventEmitter {
       let r; try { r = await cx.pede('GET', `/pc/casa?v=${v}&espera=25`, { ms: 33000 }); } catch (e) { if (vez !== this.vez) return; v = ''; this.foraDoAr(); this.muda('caiu', e.message); await dorme(this.demora); this.demora = Math.min(this.demora * 2, 15000); continue; }
       if (vez !== this.vez) return; this.demora = 1000;
       if (r.fonte !== 'tuya') { this.muda('caiu', 'A caixinha voltou ao Home Assistant'); await dorme(3000); continue; } // puxaConexoes troca o caminho
-      v = r.v; this.chegou(r.itens || {}, novo); novo = false; this.muda(r.ok ? 'conectado' : 'caiu', r.erro || '');
+      v = r.v; this.chegou({ ...r.itens, ...cameras(r.cameras), ...outros(r.outros) }, novo); novo = false; this.muda(r.ok ? 'conectado' : 'caiu', r.erro || '');
     }
   }
   foraDoAr() { const ids = []; for (const [id, x] of this.st) if (x.s !== 'unavailable') { this.st.set(id, { ...x, s: 'unavailable' }); ids.push(id); } if (ids.length) this.emit('entidades', ids); }
   chegou(itens, tudo) {
     const ids = [], trocas = []; let nomes = tudo;
     for (const [id, i] of Object.entries(itens)) {
-      const a = this.st.get(id), n = { s: i.s, a: i.a || {}, lc: i.lc || 0 };
+      const a = this.st.get(id), n = { s: i.s, a: i.consumo ? { ...i.a, consumo: i.consumo } : i.a || {}, lc: i.lc || 0 };
       if (this.nomes.get(id) !== i.nome || this.area.get(id) !== i.area) nomes = true; this.nomes.set(id, i.nome); this.area.set(id, i.area || '');
       if (!a || JSON.stringify(a) !== JSON.stringify(n)) { this.st.set(id, n); ids.push(id); if (a && a.s !== n.s) trocas.push([id, a.s, n.s]); }
     }
@@ -42,6 +46,15 @@ class HA extends EventEmitter {
   pedeCx(dominio, servico, id, d) {
     const p = d.rgb_color ? { cor: '#' + d.rgb_color.map((x) => x.toString(16).padStart(2, '0')).join('') } : d.color_temp_kelvin ? { tom: Math.max(0, Math.min(1, (d.color_temp_kelvin - 2700) / 3800)) } : d.brightness_pct ? { brilho: d.brightness_pct } : servico === 'toggle' ? { faz: 'toca' } : { on: servico === 'turn_on' };
     return this.acesso.cx.pede('POST', '/pc/casa', { dados: { id, ...p } });
+  }
+  camera(id, x) { // um pedido só, dos que a caixinha entende
+    const v = this.st.get(id); if (this.via !== 'caixinha' || !v || !v.a.cam) throw new Error('Câmera não encontrada');
+    const p = x && x.olha ? { olha: true } : x && typeof x.gira === 'string' ? { gira: x.gira } : x && x.posicao ? { posicao: String(x.posicao) } : { dp: String(x && x.dp), v: x && x.v };
+    return this.acesso.cx.pede('POST', '/pc/casa', { dados: { id, ...p } });
+  }
+  cortina(id, faz, certeza) {
+    const v = this.st.get(id); if (this.via !== 'caixinha' || !v || !v.a.outro || v.a.outro.tipo !== 'cor' || !['abre', 'para', 'fecha'].includes(faz)) throw new Error('Cortina não encontrada');
+    return this.acesso.cx.pede('POST', '/pc/casa', { dados: { id, faz, ...(certeza === true ? { certeza } : {}) } });
   }
   async acessoAtual() { // o acesso dura 30 min; renova um pouco antes
     if (this.acesso.token) return this.acesso.token;
@@ -102,7 +115,7 @@ class HA extends EventEmitter {
   // nome curto do registro: um interruptor mostrado como lâmpada vem com o nome repetido no friendly_name
   longo(id) { const v = this.st.get(id); return (v && v.a.friendly_name) || this.nomes.get(id) || id; }
   nomeHa(id) { return (this.regras.curto && this.nomes.get(id)) || this.longo(id); } // sem o nome dado aqui
-  // na caixinha o nome é um só, o do Tuya Local
+  // na caixinha o nome é um só, para a casa toda
   nome(id) { return (this.via !== 'caixinha' && this.regras.meus[id]) || (this.regras.curto && this.nomes.get(id)) || this.longo(id); }
   async renomeia(id, nome) { if (this.via === 'caixinha') { await this.acesso.cx.pede('POST', '/pc/casa', { dados: { id, nome } }); this.nomes.set(id, nome); const v = this.st.get(id); if (v) v.a = { ...v.a, friendly_name: nome }; return this.emit('entidades', null); } await this.manda({ type: 'config/entity_registry/update', entity_id: id, name: nome || null }); this.poeNomes(await this.manda({ type: 'config/entity_registry/list_for_display' })); this.emit('entidades', null); }
   servico(dominio, servico, id, dados = {}) { if (this.via === 'caixinha') return this.pedeCx(dominio, servico, id, dados); return this.manda({ type: 'call_service', domain: dominio, service: servico, service_data: dados, target: { entity_id: id } }); }

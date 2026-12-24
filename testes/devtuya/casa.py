@@ -7,7 +7,7 @@ CASA = {"a1": ap("id-interruptor-1", "Interruptor de trás", "kg", "int", teclas
         "c3": ap("id-morta-0001", "Abajur", "cz", "tom", area="Sala", teclas={"1": {"num": "n7", "nome": ""}}),
         "d4": ap("id-camera-0001", "Câmera da rua", "sp", "cam", area="Rua", pontos=[{"id": "p1", "n": "1", "nome": "Portão", "apelidos": ["entrada"]}, {"id": "p2", "n": "2", "nome": "Carro", "apelidos": [], "confere": True}, {"id": "p3", "n": "", "nome": "Jardim", "apelidos": []}])}
 if __name__ == "__main__":
-    if len(sys.argv) > 2 and sys.argv[2] == "passos3.py":
+    if len(sys.argv) > 2 and sys.argv[2] in ("passos_casa.py", "passos_casa2.py", "passos_unida.py", "passos_unida2.py", "passos_unida3.py", "passos_unida4.py", "passos_portao.py"):
         CASA["b2"]["produto"] = "keytg5kq8gvkv9dh"
         CASA["e5"] = ap("id-tomada-0001", "Cafeteira", "cz", "tom", area="Cozinha", teclas={"1": {"num": "n8"}})
         CASA["f6"] = dict(ap("id-cortina-001", "Cortina da sala", "cl", "cor"), pronto=False)

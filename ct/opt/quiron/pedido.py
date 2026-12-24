@@ -16,7 +16,7 @@ import seguida
 import wyoming
 from ferramentas import DE_CASA, MAXIMO, SO_REGRA, Invalida, passo_de_fora, valida
 from tropecos import Tropecos
-from texto import arruma, chave, palavras, plano, quarto
+from texto import arruma, chave, palavras, plano, por_extenso, quarto
 
 LEMBRA, VOLTAS = 300, 4      # o que a IA ve ao escolher uma ferramenta: so o assunto de agora (com mais, ela erra). A conversa ve tudo o que memoria.py guarda
 VALE = 30      # segundos que uma pergunta nossa espera resposta
@@ -27,6 +27,7 @@ NADA = "Não entendi. Pode dizer de outro jeito?"
 SEM_ESSA_LUZ = "Não achei essa luz."
 NA_TELA = re.compile(r"\b(na tela|google|youtube|imagens?|fotos?|videos?)\b|^(?:bota|coloca)\b")
 NAO_QUERO = re.compile(r"(?:nada|nao|deixa|esquece|cancela|deixa pra la|nada nao|nao precisa)(?: (?:nao|obrigad[ao]|pra la))*")
+TOCA_ESSA = re.compile(r"(?:sim|isso|pode|claro|quero|ok|uhum|aham|beleza|ta bom|ta|toca|toque|tocar|bota|coloca|poe)(?: (?:essa|esse|esta|ela|sim|mesmo|mesma|entao|ai|pode|ser|toca|toque|tocar|colocar|por favor|quero))*")      # "Toco essa?" "Toque entao!"
 SO_SIM = re.compile(r"(?:(?:sim|pode|podes|quero|isso|claro|ok|ta|bom|bem|beleza|uhum|aham|vai|por favor|ai|mesmo|eu|que|quiron)(?: |$))+")
 
 
@@ -88,7 +89,7 @@ class Conversa:
             return self._fim(p, "Não ouvi nada.")
         ensaio = p.get("ensaio", False)
         ls = self.agir.motor.lista()
-        dito = quarto(p["texto"], ls)
+        dito = quarto(por_extenso(p["texto"]), ls)
         pendente = self._pendente(_de_quem(p), ensaio)
         sabe = self._da_memoria(p, dito)
         if sabe:
@@ -152,9 +153,18 @@ class Conversa:
             dito = pesquisa if agora or pendente and "web" in pendente else dito
         if passos is None or regras.incerta(passos):
             tudo, papo = (self.agir.memoria.falas(_de_onde(p), t, ensaio) for t in (memoria.DIA, LEMBRA)); papo = papo[-VOLTAS:]
+            def procurando():
+                if not p.get("procurando"):
+                    p["procurando"] = True; self.avisa(p)
+            modelo.ao_pesquisar = procurando
             try:
                 r = self._etapa(p, "pensar", self.pensa, dito, ls, antes=[m for *_, ms in papo for m in ms], papo=not pendente, **({"lembra": [m for *_, ms in tudo for m in ms]} if len(tudo) > len(papo) else {}), **({"meus": ms} if (ms := self._meus()) else {}), **({"pontos": ps} if (ps := self._pontos()) else {}), **({"pesquisa": pesquisa} if pesquisa else {}), **({"quem": self.quem} if any(self.quem.values()) else {}))
                 p["pesquisou"] = bool(r.get("web"))
+                if "marca" in p:      # veio do microfone: a tela mostra de onde saiu a resposta
+                    p["cartao"] = r.get("cartao") or {}
+                    if r.get("texto") in (modelo.NAO_PESQUISEI, modelo.SEM_PREVISAO):
+                        p["cartao"] = {"tipo": "sem", "net": busca.tem_net(), "tempo": r["texto"] == modelo.SEM_PREVISAO}
+                        r["texto"] = r["texto"] if p["cartao"]["net"] else modelo.SEM_INTERNET      # a fala e a tela contam o mesmo motivo
                 r["texto"] = saudacao.tira(p["texto"], r.get("texto", ""))
                 da_ia = self._do_modelo(dito, r, ls, papo[-1][1] if papo else "")
                 if passos is None or da_ia != [{"diz": NADA}]:
@@ -176,6 +186,8 @@ class Conversa:
         if not l or not (busca.pode(l[-1][1]) or any(m.get("web") for m in l[-1][2])) or not seguida.depende(dito, "?" in p["texto"]) or clima.le(dito) or clima.continua(dito, l[-1][1]) or self._entende(dito, ls) is not None:
             return ""
         r = self._etapa(p, "pensar", seguida.completa, dito, l)
+        if not r and any(m.get("web") for m in l[-1][2]) and not (assunto.PRONOME.search(plano(dito)) and assunto.recente([l[-1][1]], dito)):      # "ela" com o nome dito antes: o caminho de sempre poe o nome
+            r = seguida.junta(dito, l[-1][1])
         return "" if plano(arruma(r)) == plano(arruma(dito)) or busca.falta(r) else r      # nada mudou, ou ainda falta o time ou a cidade: segue o caminho de sempre, que pergunta
 
     def _quem_foi(self, p, dito):
@@ -232,7 +244,7 @@ class Conversa:
             quais = [l for l in ls if L.quem(l) in ids]
             return f"{'Acendi' if liga else 'Apaguei'} {L.fala(quais, ls)}." if quais else f"Não lembro de ter {'acendido' if liga else 'apagado'} nenhuma luz de ontem para cá."
         fim = r"(?: (?:antes|anteriormente|agora ha pouco|agora|por ultimo|da ultima vez))*"
-        if not re.fullmatch(r"(?:voce )?(?:ainda )?(?:(?:se )?lembra |sabe |me diz |me fala )?(?:d?o que|(?:qual|d?a) (?:foi |e )?(?:a )?ultima coisa que) (?:foi que )?(?:eu (?:te |lhe )?(?:pedi|falei|disse|mandei)(?: (?:para|pra) voce| voce fazer| fazer)?|voce (?:fez|acabou de fazer|respondeu))" + fim + r"|qual foi (?:o )?(?:meu )?ultimo pedido" + fim, t):
+        if not re.fullmatch(r"(?:voce )?(?:ainda )?(?:(?:se )?lembra |sabe |me diz |me fala )?(?:d?o que|(?:qual|d?a) (?:foi |e )?(?:a )?ultima coisa que) (?:foi que )?(?:eu (?:te |lhe )?(?:pedi|falei|disse|mandei|perguntei)(?: (?:para|pra) voce| voce fazer| fazer)?|voce (?:fez|acabou de fazer|respondeu))" + fim + r"|qual (?:foi |e |era )?(?:(?:o )?(?:meu )?ultimo pedido|(?:a )?(?:minha )?(?:ultima pergunta|pergunta (?:anterior|de antes)))" + fim, t):
             return None
         f = [x for x in m.feitos if x[1] == _de_onde(p)][-1:]
         return f"Você disse: {f[0][2].strip().rstrip('.!?')}. E eu respondi: {f[0][3]}" if f else "Não lembro de nenhum pedido de ontem para cá."
@@ -250,9 +262,9 @@ class Conversa:
 
     def _entende(self, texto, ls, pendente=None):
         r = regras.entende(texto, ls, {**self.agir.memoria.das_luzes(), "meus": self._meus(), "pontos": self._pontos()})
+        if pendente and "toca" in pendente and TOCA_ESSA.fullmatch(plano(" ".join(palavras(texto)))):
+            return [pendente]
         if pendente and (r is None or len(palavras(texto)) <= 3):
-            if "toca" in pendente and re.match(r"(sim|isso|pode|claro|quero|toca|ok|uhum|beleza)( essa| ela| sim)?$", plano(" ".join(palavras(texto)))):
-                return [pendente]
             c = regras.completa(texto, pendente, ls)
             if c is not None:
                 return c
@@ -344,6 +356,8 @@ class Conversa:
         self.pendentes = {k: v for k, v in self.pendentes.items() if v[1] > time.monotonic()}
         self.pendentes[_de_quem(p)] = x, time.monotonic() + VALE, bool(p.get("ensaio"))
         p["pergunta"] = True
+        if "entre" in x and "luz" in x:      # os botoes da conversa. Passado o prazo da pergunta, vale a frase inteira
+            p["opcoes"], p["ate"] = [[l["rotulo"], f"{'Acende' if x['luz'] else 'Apaga'} {l['rotulo']}"] for l in self.agir.motor.lista() if L.quem(l) in x["entre"]][:8], time.time() + VALE - 2
         return x["pergunta"]
 
     def _age(self, p, passos):

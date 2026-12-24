@@ -1,4 +1,5 @@
 import QtQuick
+import "ajustes/Indice.js" as I
 // o lado da tela das acoes (acoes/lista.py): botao, tecla, Quíron, Home Assistant e app do PC caem todos aqui
 Item {
     id: q
@@ -17,7 +18,7 @@ Item {
         pesquisar_falando: v => { acorda(); pesqSolta.abre(null, /^youtube/i.test(v || "") ? "y" : "g", "", true) },
         busca: () => { acorda(); buscaMus.abre() },
         casa_solta: v => casaSolta.abre(v), flutuante: v => casaSolta.abre(v),
-        ajustes: v => { acorda(); raiz.gaveta = false; if (raiz.visivel("ajustes")) { raiz.central = false; if (v) raiz.ajustesPag = v } else ajustesSolto.abre(v) },
+        ajustes: v => { if (I.noApp(v)) return q.assistente(v); acorda(); raiz.gaveta = false; if (raiz.visivel("ajustes")) { raiz.central = false; if (v) raiz.ajustesPag = v } else ajustesSolto.abre(v) },
         app_info: v => { if (!raiz.app(v)) return raiz.avisa("Não achei esse app"); raiz.appInfo = v; q.mapa.ajustes("app") },
         // paginas da tela inicial: numero, nome do app, proxima, anterior ou vazio (a da casinha)
         pagina: v => { acorda(); raiz.vaiInicio(); var i = q.qualPagina(v); if (i < 0) raiz.avisa("Não achei essa página"); else inicioItem.vaiPagina(i) },
@@ -39,6 +40,8 @@ Item {
         foto_tela: () => foto(), logo: () => { acorda(); logoItem.comeca() },
         poe_no_inicio: v => { acorda(); raiz.vaiInicio(); inicioItem.adiciona("app", { app: v }) }, esvazia_lixeira: () => { acorda(); raiz.esvaziaLixo() },
         escapa: () => raiz.escapa() })
+    // as partes do assistente moram no app dele. Vindo da central ou dos Ajustes, a seta de voltar cai la de novo
+    function assistente(v) { var c = raiz.central, j = c ? "" : ajustesSolto.aberto ? "solto" : raiz.visivel("ajustes") ? "cheia" : ""; acorda(); raiz.gaveta = false; raiz.central = false; ajustesSolto.aberto = false; raiz.assistentePede = { parte: v, central: c, ajustes: j }; raiz.mostra("devquiron", "cheia") }
     function appDe(v) { var s = raiz.simples(v || "").trim(); return inicioItem.appsPagina.find(a => a === s || raiz.simples(raiz.nomeApp(a)) === s) || "" }
     function qualPagina(v) { var s = raiz.simples(v || "").trim(), i = inicioItem.pagina; if (!s || s === "inicio") return inicioItem.casaIndice
         if (s === "proxima") return Math.min(i + 1, inicioItem.pags.count - 1); if (s === "anterior") return Math.max(0, i - 1); if (/^\d+$/.test(s)) return +s >= 1 && +s <= inicioItem.pags.count ? +s - 1 : -1

@@ -1,13 +1,15 @@
-"""O objeto "lk" da tela. Guarda em links.json no mesmo formato da interface antiga (paginas de 24), que o app do Windows tambem le."""
+"""O objeto "lk" da tela. Guarda em links.json no mesmo formato da interface antiga (paginas de 24), que o app do Windows e a Web tambem mudam:
+cada mudanca daqui rele o arquivo e mexe so no que a pessoa mexeu (multimidia/links_arq.py)."""
 import os
 import uuid
 from urllib.parse import urlsplit
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
-from partes.arquivos import VAR, grava, le
+import links_arq
+from partes.arquivos import VAR
 
-ARQ, N = "links.json", 24
+ARQ = os.path.join(VAR, "links.json")
 CAMPOS = ("id", "nome", "url", "glifo", "cor", "grupo", "w", "h")
 
 
@@ -25,11 +27,6 @@ def endereco(t):
         return ""
 
 
-def nome_de(url):
-    h = (urlsplit(url).hostname or "").removeprefix("www.")
-    return h if h.replace(".", "").isdigit() else h.split(".")[0].capitalize()
-
-
 class Links(QObject):
     mudou = Signal()
 
@@ -41,31 +38,32 @@ class Links(QObject):
 
     def _ve(self):
         try:
-            m = os.path.getmtime(os.path.join(VAR, ARQ))
+            m = os.stat(ARQ).st_mtime_ns
         except OSError:
             m = 0
         if m == self._m:
             return
-        self._m, l, ja = m, [], set()
-        for s in (s for p in le(ARQ, {}).get("paginas", []) for s in p or []):
-            if not s or not endereco(s.get("url")):
-                continue
-            s = {k: s[k] for k in CAMPOS if s.get(k) not in (None, "")}
-            if not s.get("id") or s["id"] in ja:
-                s["id"] = uuid.uuid4().hex[:10]
-            ja.add(s["id"])
-            s.setdefault("nome", nome_de(s["url"]))
-            l.append(s)
+        try:
+            l = [self._meu(s) for s in links_arq.lista(ARQ)]
+        except (OSError, ValueError) as e:      # estragado: fica o que ja estava na tela
+            print("links", repr(e), flush=True)
+            return
+        self._m = m
         if l != self._l:
             self._l = l
             self.mudou.emit()
 
+    @staticmethod
+    def _meu(s):
+        return {k: s[k] for k in CAMPOS if s.get(k) not in (None, "")}
+
     def _salva(self, l):
-        self._l = l
-        pg = [l[i:i + N] for i in range(0, len(l), N)] or [[]]
-        pg[-1] = pg[-1] + [None] * (N - len(pg[-1]))
-        grava(ARQ, {**le(ARQ, {}), "paginas": pg})
-        self._m = os.path.getmtime(os.path.join(VAR, ARQ))
+        base = self._l
+        try:
+            self._l = [self._meu(s) for s in links_arq.muda(ARQ, lambda agora: links_arq.junta3(base, l, agora))]
+        except (OSError, ValueError) as e:
+            print("links", repr(e), flush=True)
+        self._m = None      # a proxima olhada confere com o arquivo
         self.mudou.emit()
 
     @Slot("QVariantList")
@@ -78,7 +76,7 @@ class Links(QObject):
         u = endereco(s.get("url"))
         if not u:
             return False
-        s = {**s, "url": u, "nome": (s.get("nome") or "").strip() or nome_de(u), "id": s.get("id") or uuid.uuid4().hex[:10]}
+        s = {**s, "url": u, "nome": (s.get("nome") or "").strip() or links_arq.nome_de(u), "id": s.get("id") or uuid.uuid4().hex[:10]}
         tem = any(x["id"] == s["id"] for x in self._l)
         self.guarda([s if x["id"] == s["id"] else x for x in self._l] if tem else self._l + [s])
         return True
@@ -93,7 +91,7 @@ class Links(QObject):
 
     @Slot(str, result=str)
     def nomeDe(self, t):
-        return nome_de(endereco(t)) if endereco(t) else ""
+        return links_arq.nome_de(endereco(t)) if endereco(t) else ""
 
     def acha(self, v):
         v = (v or "").strip().lower()

@@ -29,6 +29,14 @@ def chave(t):
     return " ".join(p for p in palavras(t) if p not in VAZIAS and p not in ("luz", "luzes", "lampada", "lampadas"))
 
 
+_CURTAS = {"q": "que", "oq": "o que", "qria": "queria", "qro": "quero", "vc": "você", "vcs": "vocês", "pq": "por que", "tbm": "também", "n": "não", "hj": "hoje", "mto": "muito", "kd": "cadê", "qm": "quem", "qnd": "quando", "qnt": "quanto", "qto": "quanto"}
+
+
+def por_extenso(t):
+    """"eu qria saber oq é": o jeito de escrever em conversa, por extenso. So em minuscula: "Q" pode ser nome."""
+    return re.sub(r"(?<![\w.'-])(?:" + "|".join(sorted(_CURTAS, key=len, reverse=True)) + r")(?![\w'-])", lambda m: _CURTAS[m[0]], t)
+
+
 def quarto(t, luzes):
     """O Whisper escreve "o 4" quando se diz "o quarto". So troca em pedido de luz, e se nenhuma lampada tem 4 no nome."""
     p = plano(t)

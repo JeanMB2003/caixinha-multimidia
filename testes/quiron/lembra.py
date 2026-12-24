@@ -93,7 +93,7 @@ if not IA:
     # o que ele responde sobre a memoria
     c = zera(); x = diz(c, "o que eu pedi antes?"); certo("nada ainda", "Não lembro" in x["resposta"], x)
     diz(c, "acende a cozinha e o banheiro"); c = liga()
-    for q in ("o que eu pedi antes?", "você lembra o que eu falei?", "qual foi a última coisa que eu pedi?", "o que você fez agora há pouco?", "o que foi que eu te disse antes?", "qual foi meu último pedido?"):
+    for q in ("o que eu pedi antes?", "você lembra o que eu falei?", "qual foi a última coisa que eu pedi?", "o que você fez agora há pouco?", "o que foi que eu te disse antes?", "qual foi meu último pedido?", "o que eu te perguntei anteriormente?", "qual foi minha última pergunta?"):
         x = diz(c, q); certo("sabe: " + q, "acende a cozinha e o banheiro" in x["resposta"] and "Acendi" in x["resposta"], x)
     for q in ("quais luzes eu acendi?", "quais foram as luzes que você acendeu antes?", "que lâmpadas eu liguei hoje?"):
         x = diz(c, q); certo("quais: " + q, "cozinha" in x["resposta"].lower() and "banheiro" in x["resposta"].lower() and len(motor.on) == 2, x)
@@ -117,4 +117,10 @@ else:
     certo("as duas", not motor.on, motor.on)
     for q, quer in (("meu time é o Palmeiras", ""), ("minha filha se chama Bia e faz aniversário em maio", ""), ("qual é a capital da França?", ""), ("qual é o meu time?", "palmeiras"), ("como se chama a minha filha?", "bia"), ("em que mês é o aniversário dela?", "maio"), ("hoje eu vou fazer lasanha no jantar", ""), ("quem escreveu Dom Casmurro?", "machado"), ("o que eu vou fazer no jantar?", "lasanha"), ("para que time eu torço?", "palmeiras"), ("qual é o nome do meu cachorro?", "")):
         x = diz(liga(), q); passa(1); print(f"  {q!r} -> {x['resposta']}", flush=True); certo(q, quer in x["resposta"].lower() and not x["feito"], x)
+    # a conversa de ontem nao se mistura com a de agora
+    zera()
+    for q in ("meu time é o Palmeiras", "quem é a atriz Ellen Pompeo?"):
+        print(f"  ontem {q!r} -> {diz(liga(), q)['resposta']}", flush=True)
+    passa(1); c = liga(); diz(c, "quem é a Xuxa?"); x = diz(c, "o que eu te perguntei antes?"); print("  antes ->", x["resposta"], flush=True); certo("a pergunta de antes e a de agora", "xuxa" in x["resposta"].lower() and "pompeo" not in x["resposta"].lower(), x)
+    x = diz(c, "para que time eu torço?"); print("  time ->", x["resposta"], flush=True); certo("o que contou ontem continua valendo", "palmeiras" in x["resposta"].lower(), x)
 print(web.certas, "certas,", web.erros, "erradas"); sys.stdout.flush(); os._exit(bool(web.erros))

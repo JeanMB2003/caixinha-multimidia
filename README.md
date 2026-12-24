@@ -12,7 +12,7 @@ Ela roda dentro de um **container LXC no Proxmox** e desenha **direto numa saíd
 Ela junta num lugar só:
 
 - **Música:** YouTube Music, rádio (Shortwave), MPD e Music Assistant, e celular por Bluetooth.
-- **Casa:** luzes, tomadas e câmera Tuya direto pela rede (app Tuya Local) ou painel do Home Assistant, câmeras do Frigate com alertas e controle do Proxmox.
+- **Casa:** luzes, tomadas e câmera Tuya direto pela rede (pelo app Casa, que também adiciona e ajusta) ou painel do Home Assistant, câmeras do Frigate com alertas e controle do Proxmox.
 - **Quíron:** assistente de voz com IA local, que também pesquisa na internet e atende pela Alexa.
 - **Caixinha Web:** a caixinha numa página da rede da casa, para celular e computador.
 - **Uso no dia a dia:** apps (Chromium, Loja do Flathub), tela dividida e teclado virtual próprio.
@@ -101,7 +101,7 @@ ct/                 arquivos de DENTRO do container, no mesmo caminho em que fic
   opt/caixinha2/        a interface 2.0 (Qt 6), separada por assunto
   opt/caixinha-bt/      ponte Bluetooth/MQTT, telinha e app do Windows
   opt/caixinha-web/     Caixinha Web (página da rede da casa)
-  opt/dispositivos/     motor do Tuya Local (aparelhos Tuya pela rede, sem nuvem no dia a dia)
+  opt/dispositivos/     motor dos aparelhos da Casa (os Tuya pela rede, sem nuvem no dia a dia)
   opt/quiron/           o assistente Quíron
   opt/alexa/            porta da skill da Alexa para o Quíron
   opt/voz/              palavra de ativação e conferência

@@ -231,7 +231,7 @@ try:
 
     def ses(i, v, sid, nova=False, at=None):
         e = json.loads(pede("IntentRequest", i, v, sessao=at, nova=nova)); e["session"]["sessionId"] = sid; return s2.atende(e)
-    r = ses("Quem", "é Meredith Grey", "s1", True); ve("pergunta solta inteira", visto[-1][0] == "quem é Meredith Grey" and visto[-1][2], visto)
+    r = ses("Quem", "é Meredith Grey", "s1", True); ve("pergunta solta inteira", visto[-1][0] == "quem é Meredith Grey?" and visto[-1][2], visto)
     ve("conversa continua aberta", r["response"]["outputSpeech"]["text"] == "Uma médica de série de TV." and not r["response"]["shouldEndSession"] and r["response"]["directives"][0]["slotToElicit"] == "pedido")
     ses("Livre", "e quem fez o papel", "s1", at=r["sessionAttributes"]); ve("mesma conversa, uma chamada so", len(visto) == 2 and visto[0][1] == visto[1][1], visto)
     ses("Conta", "uma piada engraçada", "s2", True); ve("outra conversa", visto[-1][0] == "conta uma piada engraçada" and visto[-1][1] != visto[0][1], visto)
@@ -260,6 +260,9 @@ try:
     # -- o modelo de fala
     m = gera.modelo()["interactionModel"]["languageModel"]; nomes = [i["name"] for i in m["intents"]]; frases = [a for i in m["intents"] for a in i["samples"]]
     ve("intencoes sem repetir", len(nomes) == len(set(nomes))); ve("amostras sem repetir", len(frases) == len(set(frases)))
+    for i, v, espera in [("Livre", "agendar da xuxa", "qual a idade da xuxa?"), ("Quantos", "anos tem a xuxa", "quantos anos tem a xuxa?"), ("Idade", "do tony ramos", "qual a idade do tony ramos?"), ("Pesquisa", "a idade da xuxa", "pesquisa a idade da xuxa"),
+                         ("Livre", "e quem fez o papel", "e quem fez o papel?"), ("Livre", "agendar uma reunião", "agendar uma reunião"), ("Livre", "apaga a luz da sala", "apaga a luz da sala"), ("Livre", "pesquise", "pesquise")]:
+        f = S.frase({"intent": {"name": i, "slots": {"pedido": {"value": v}}}}); ve("frase: " + v, f == espera, f)
     ve("toda frase livre tem apoio", all(a.replace("{pedido}", "").strip() for i in m["intents"] for a in i["samples"] if "{pedido}" in a))
     with open(R + "/skill-alexa/skill-package/interactionModels/custom/pt-BR.json", encoding="utf8") as h:
         ve("arquivo em dia", json.load(h) == gera.modelo())

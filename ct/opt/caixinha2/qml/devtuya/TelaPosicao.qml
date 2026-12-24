@@ -13,7 +13,7 @@ Tela { id: f; readonly property var a: dv.ap; property var p: null; property boo
     onOcupadaChanged: if (!ocupada && apagando) { apagando = false; if (!dv.v.erro) Qt.callLater(() => acaba("Posição apagada")) }
     onQuantasChanged: if (salvou) Qt.callLater(acaba)
     onGravadaChanged: if (salvou && velha) Qt.callLater(acaba)
-    function acaba(t) { if (dv.pagina === "posicao") { cx.aviso(t || "Guardado"); dv.pagina = "ap" } }
+    function acaba(t) { if (dv.pagina === "posicao") { cx.aviso(t || "Guardado"); dv.volta() } }
     function guarda() { no.larga(); ap.larga(); const m = { ref: a.ref, quer: peloNumero ? "guarda" : "salva", nome: no.texto, apelidos: ap.texto }; if (peloNumero) m.v = n; if (velha) m.id = p.id; salvou = true; dt.faz("ponto", m); if (velha) fecha.restart() }
     Timer { id: fecha; interval: 700; onTriggered: if (f.salvou && !dv.v.erro) f.acaba() }      // guardou sem mudar nada: a lista fica igual
 

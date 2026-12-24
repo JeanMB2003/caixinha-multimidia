@@ -1,6 +1,5 @@
 // Telas Casa e Caixinha da janela (usa as peças de comum.js e o estado de app.js)
-let buscaCasa = '', filtro = 'tudo';
-const FILTROS = [['tudo', 'Tudo'], ['light', 'Luzes'], ['switch', 'Tomadas'], ['climate', 'Clima'], ['ligados', 'Ligados']];
+let buscaCasa = '', filtro = 'tudo', casaVer = localStorage.getItem('casaVer') || 'tudo', pagCasa = 0;
 const conta = (n, p) => `${n} ${p}${n === 1 ? '' : 's'}`;
 function entrarHA(m) {
   if (casaCx()) return m.append(el('section', { class: 'cartao vazio' }, bola('spk', 'forte'), el('h2', {}, 'A caixinha não reconhece mais este PC'), el('span', { class: 'sub' }, 'Conecte de novo para as luzes voltarem.'), bt('Conectar', () => vai('caixinha'), null, true)));
@@ -11,32 +10,38 @@ function entrarHA(m) {
     est.config.semCaixinha ? null : bt('Tenho uma caixinha', () => vai('caixinha'), 'spk')));
 }
 async function casaTela(m) {
-  const ok = est.ha.estado === 'conectado';
-  m.append(titulo('Casa', casaDe() + (ok ? ' · conectado' : temCasa() ? ' · ' + (est.ha.detalhe || 'conectando') : ''), temCasa() ? [casaCx() ? null : bt('Abrir o Home Assistant', () => app.link(est.config.ha, 'pc').catch(falha), 'win'), bt('Soltar o deck', () => app.flut('solta'), 'deck', true), botao('gear', 'Nomes dos aparelhos', abreNomes)] : null));
-  if (!temCasa() || est.ha.estado === 'recusado' || (casaCx() && est.cx.estado === 'recusada')) return entrarHA(m);
-  const corpo = el('div', { class: 'colunas' });
-  m.append(el('div', { class: 'linha quebra' }, busca('Buscar por nome ou cômodo', buscaCasa, (q) => { buscaCasa = q; lista(); }), FILTROS.map(([k, l]) => { const p = pilula(l, filtro === k, () => { filtro = k; for (const x of p.parentNode.querySelectorAll('.pilula')) x.setAttribute('aria-pressed', String(x === p)); lista(); }); return p; })), corpo);
-  const fixa = async (l) => { if (await muda({ fixados: l })) { desenhada = chaveTela(); lista(); } }, grade = (ids) => el('div', { class: 'grade' }, ids.map((id) => quadro(id, botaoPin(id, fixa))));
+  const ok = est.ha.estado === 'conectado', sub = () => (ok ? luzesAcesas() : temCasa() ? est.ha.detalhe || 'Conectando' : casaDe()), entra = !temCasa() || est.ha.estado === 'recusado' || (casaCx() && est.cx.estado === 'recusada');
+  const top = titulo('Casa', sub(), temCasa() ? [entra ? null : el('div', { class: 'segt' }, segm([['deck', null, 'Meu deck'], ['tudo', null, 'Tudo']], casaVer, (k) => { casaVer = k; ordenando = false; localStorage.setItem('casaVer', k); desenha(); })), casaCx() ? adicionar(() => abreCadastro()) : bt('Abrir o Home Assistant', () => app.link(est.config.ha, 'pc').catch(falha), 'win'), bt('Soltar na tela', () => app.flut('solta'), 'pip'), botao('gear', 'Nomes dos aparelhos', abreNomes)] : null);
+  m.append(top); if (entra) return entrarHA(m); casaTela.sub = () => { top.querySelector('.sub').textContent = sub(); };
+  if (casaCx()) leApar(); if (casaVer === 'tudo') m.append(faixaAp((p, x) => Jan.abre(p, x)));
+  const corpo = el('div', { class: 'pilha' }), fixa = async (l) => { if (await muda({ fixados: l })) { desenhada = chaveTela(); lista(); } };
+  if (casaVer === 'tudo') m.append(el('div', { class: 'linha quebra' }, busca('Buscar por nome ou cômodo', buscaCasa, (q) => { buscaCasa = q; lista(); }), el('div', { class: 'linha quebra filtros' }, filtrosCasa().map(([k, l]) => { const p = pilula(l, filtro === k, () => { filtro = k; for (const x of p.parentNode.children) x.setAttribute('aria-pressed', String(x === p)); lista(); }); return p; }))));
+  m.append(corpo);
   // ordem dos fixados: setas em cada quadro ou arrastar
   const emOrdem = (f) => el('div', { class: 'grade' }, f.map((id, i) => {
     const troca = (n) => { const l = [...f]; l.splice(n, 0, ...l.splice(i, 1)); fixa(l); }, q = quadro(id, el('span', { class: 'ordem' }, i ? botao('left', 'Mover para antes', () => troca(i - 1)) : null, i < f.length - 1 ? botao('chev', 'Mover para depois', () => troca(i + 1)) : null, botao('x', 'Tirar do flutuante', () => fixa(f.filter((x) => x !== id)))));
     q.querySelector('.aparelho').inert = true; q.draggable = true; q.classList.add('edita'); q.ondragstart = (e) => { emOrdem.de = i; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', ''); }; q.ondragover = (e) => { if (emOrdem.de >= 0) e.preventDefault(); };
     q.ondrop = (e) => { e.preventDefault(); const d = emOrdem.de; emOrdem.de = -1; if (d < 0 || d === i) return; const l = [...f]; l.splice(i, 0, ...l.splice(d, 1)); fixa(l); }; return q;
   }));
-  async function lista() {
-    let l; const q = buscaCasa.trim();
-    try { l = q ? await app.casaBusca(q) : [...Casa.itens.values()]; } catch (e) { return falha(e); }
-    if (!corpo.isConnected) return; Casa.limpa();
-    if (filtro === 'ligados') l = l.filter((i) => i.on && i.toca); else if (filtro !== 'tudo') l = l.filter((i) => i.id.startsWith(filtro + '.'));
-    if (q || filtro !== 'tudo') return corpo.replaceChildren(el('div', { class: 'larga larga1' }, cartao(el('h2', {}, l.length ? conta(l.length, 'aparelho') : 'Nada encontrado'), grade(l.slice(0, 60).map((i) => i.id)))));
-    const util = l.filter((i) => (i.toca || ABRE.has(i.classe) || ['light', 'switch', 'climate', 'fan', 'cover', 'lock', 'media_player'].includes(i.id.split('.')[0])) && !['scene', 'script', 'button', 'input_button', 'automation'].includes(i.id.split('.')[0])), cenas = l.filter((i) => i.id.startsWith('scene.')), porArea = new Map();
-    for (const i of util) { const a = i.area || 'Sem cômodo'; if (!porArea.has(a)) porArea.set(a, []); porArea.get(a).push(i); }
-    const f = est.config.fixados;
-    corpo.replaceChildren(el('div', { class: 'larga larga1' }, cenas.length ? cartao(el('h2', {}, 'Cenas'), el('div', { class: 'linha quebra junta' }, cenas.map((i) => pilula(i.nome, false, () => tocar(i, () => recado(i.nome + ' ativada')))))) : '', cartao(el('div', { class: 'linha' }, el('h2', { class: 'cresce' }, 'No flutuante'), el('span', { class: 'sub' }, conta(f.length, 'fixado')), f.length > 1 ? bt(ordenando ? 'Pronto' : 'Mudar a ordem', () => { ordenando = !ordenando; lista(); }) : null), f.length ? (ordenando ? emOrdem(f) : grade(f)) : el('span', { class: 'sub' }, 'Toque no pino de um aparelho para ele aparecer aqui e na janela flutuante.')),
-      ...[...porArea].sort((a, b) => (a[0] === 'Sem cômodo') - (b[0] === 'Sem cômodo') || a[0].localeCompare(b[0])).map(([a, its]) => grupo('casa:' + a, a, resumoCasa(its), () => grade(its.sort((x, y) => x.nome.localeCompare(y.nome)).map((i) => i.id)))),
-      util.length ? '' : cartao(el('span', { class: 'sub' }, ok ? casaDe() + ' não mostrou nenhum aparelho.' : 'Esperando ' + oDaCasa() + '…'))));
+  // o mesmo deck do flutuante, com a música em cima. Arrumar é na janela solta
+  function meuDeck() {
+    solta(); const ps = paginas(); pagCasa = Math.min(pagCasa, ps.length - 1); const l = ps[pagCasa] || [], som = l.filter((t) => t.t === 'player'), resto = l.filter((t) => t.t !== 'player'), f = est.config.fixados, proprio = est.config.deck.some((p) => p.length);
+    const lado = el('div', { class: 'pilha' }, som.map(() => cartao(est.cx.dados ? musica() : item('nota', 'Música', est.cx.detalhe || 'Caixinha desconectada'))), el('div', { class: 'gq dupla' }, resto.map((t) => miolo(t))));
+    corpo.replaceChildren(...[ps.length > 1 ? el('div', { class: 'linha junta' }, ps.map((_, n) => { const b = pilula(String(n + 1), n === pagCasa, () => { pagCasa = n; lista(); }); b.setAttribute('aria-label', 'Página ' + (n + 1)); return b; })) : null,
+      !l.length ? cartao(nota('O deck está vazio. Toque em Soltar na tela para montar.')) : lado, l.length ? el('div', { class: 'linha' }, el('span', { class: 'sub cresce' }, 'Para arrumar os quadros, toque em Soltar na tela.'), !proprio && !ordenando && f.length > 1 ? bt('Mudar a ordem', () => { ordenando = true; lista(); }) : null) : null,
+      f.length && (proprio || ordenando) ? cartao(el('div', { class: 'linha' }, el('h2', { class: 'cresce' }, 'Fixados'), nota(conta(f.length, 'aparelho')), f.length > 1 ? bt(ordenando ? 'Pronto' : 'Mudar a ordem', () => { ordenando = !ordenando; lista(); }) : null), ordenando ? emOrdem(f) : proprio ? el('div', { class: 'grade' }, f.map((id) => quadro(id, botaoPin(id, fixa)))) : null) : null].filter(Boolean)); pintaCx(); pintaDetec();
   }
-  casaTela.lista = lista; if (!Casa.itens.size && ok) await Casa.carrega().catch(falha); if (corpo.isConnected) lista();
+  async function lista() {
+    if (casaVer === 'deck') { Casa.limpa(); return meuDeck(); } let l; const q = buscaCasa.trim();
+    try { l = q ? await app.casaBusca(q) : [...Casa.itens.values()]; } catch (e) { return falha(e); }
+    if (!corpo.isConnected) return; Casa.limpa(); const pino = (id) => botaoPin(id, fixa);
+    if (filtro === 'ligados') l = l.filter((i) => i.on && i.toca); else if (filtro !== 'tudo') l = l.filter((i) => i.id.startsWith(filtro + '.'));
+    if (q || filtro !== 'tudo') return corpo.replaceChildren(l.length ? comodos(l.slice(0, 60), pino) : el('div', { class: 'nada' }, 'Nada encontrado'));
+    const util = l.filter(ehDaCasa), cenas = l.filter((i) => i.id.startsWith('scene.'));
+    corpo.replaceChildren(cenas.length ? cartao(el('h2', {}, 'Cenas'), el('div', { class: 'linha quebra junta' }, cenas.map((i) => pilula(i.nome, false, () => tocar(i, () => recado(i.nome + ' ativada')))))) : '',
+      util.length ? comodos(util, pino) : cartao(nota(!ok ? 'Esperando ' + oDaCasa() + '…' : casaCx() ? 'Nenhum aparelho ainda.' : casaDe() + ' não mostrou nenhum aparelho.'))); marcaNovos();
+  }
+  casaTela.lista = lista; if (!Casa.itens.size && ok) await Casa.carrega().catch(falha); if (corpo.isConnected) { casaTela.sub(); lista(); }
 }
 let ordenando = false, renomeando = null;
 // nomes: o Home Assistant repete o nome do interruptor quando ele é mostrado como lâmpada

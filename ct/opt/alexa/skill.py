@@ -17,14 +17,19 @@ VERBOS = {
     "Volume": ("volume", ["volume", "volume em", "volume para"]), "Coloca": ("coloca", ["coloca", "coloque", "colocar", "bota", "põe"]),
     "Marca": ("marca", ["marca", "marque", "marcar", "cria", "criar"]), "Cancela": ("cancela", ["cancela o", "cancela a", "cancelar o", "cancelar a"]),
     "Pergunta": ("", ["pergunta", "pergunte", "responde", "me diz", "me fala", "me explica", "quero saber"]),
+    "Pesquisa": ("pesquisa", ["pesquisa", "pesquise", "pesquisar", "procura", "procurar"]), "Idade": ("qual a idade", ["qual a idade", "qual é a idade", "a idade"]),
     # perguntas soltas: a palavra que comeca a pergunta volta para a frase
     "Quem": ("quem", ["quem"]), "OQue": ("o que", ["o que"]), "Qual": ("qual", ["qual"]), "Quais": ("quais", ["quais"]), "Quando": ("quando", ["quando"]), "Onde": ("onde", ["onde"]),
     "Como": ("como", ["como"]), "Quanto": ("quanto", ["quanto"]), "Quantos": ("quantos", ["quantos"]), "Quantas": ("quantas", ["quantas"]), "PorQue": ("por que", ["por que", "porque"]), "Conta": ("conta", ["conta", "conte", "me conta", "me conte", "contar"])}
 # frases inteiras que nao tem o que preencher. A Alexa aceita outras parecidas com estas
 PRONTAS = ["que horas são", "pausa a música", "pausa", "continua a música", "próxima música", "música anterior", "quais luzes estão acesas", "apaga tudo", "acende tudo",
-           "acende a luz", "apaga a luz", "sim", "não", "pode", "isso", "todas", "a da sala", "a da cozinha", "a do quarto", "e aí", "aumenta o volume", "abaixa o volume"]
+           "acende a luz", "apaga a luz", "sim", "não", "pode", "isso", "todas", "a da sala", "a da cozinha", "a do quarto", "e aí", "aumenta o volume", "abaixa o volume", "pesquise", "pode pesquisar"]
 ONDE = r"(?:voce|este echo|esse echo|esta alexa|essa alexa|aqui) (?:esta|ta|fica|e) (?:n[oa] |[oa] )?(.{2,30})"
 LUZ_SOLTA = r"((?:acend|apag|lig|deslig)\w*(?: a| as)? (?:luz|luzes))(?: daqui| aqui| deste comodo)?"
+
+# a Alexa nao escreve o "?", e o Quiron usa ele para saber que e pergunta
+PERGUNTA = re.compile(r"(?:(?:e|mas|entao) )?(?:(?:em|de|por|para|com) )?(?:quem|qual|quais|quando|onde|como|quant[oa]s?|o que|por ?que|que (?:ano|dia|horas?|idade))\b.* .+")
+OUVIDO = [(re.compile(r"^(?:(?:pesquis\w+|procur\w+) )?agendar (?=d[aeo] )", re.I), "qual a idade ")]      # "a idade da Xuxa" chega como "agendar da xuxa"
 
 
 def arruma(s):
@@ -47,7 +52,10 @@ def frase(pedido):
     i = pedido.get("intent") or {}
     v = next((s.get("value") for s in (i.get("slots") or {}).values() if s.get("value")), "")
     verbo = VERBOS.get(i.get("name"), ("",))[0]
-    return arruma(f"{verbo} {v}") if v else ""
+    f = arruma(f"{verbo} {v}") if v else ""
+    for errado, certo in OUVIDO:
+        f = errado.sub(certo, f)
+    return f + "?" if PERGUNTA.fullmatch(plano(f)) else f
 
 
 def aviso_de(pedido):

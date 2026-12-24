@@ -229,7 +229,7 @@ class Pessoas(Fundo):
             else:
                 self._cad = None
                 self._cala(False)
-                self.cx.aviso.emit(f"O Quíron já conhece {c['nome']}")
+                self.cx.aviso.emit(f"O assistente já conhece {c['nome']}")
                 self.le()
                 self.acabou.emit()
         self.fora(f, pronto)

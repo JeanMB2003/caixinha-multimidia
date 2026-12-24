@@ -3,10 +3,10 @@ import ".."
 import "../pecas"
 // painel que sobe por cima da tela, do tamanho do que tem dentro. Com o teclado aberto ele vai para o alto
 Item { id: f; property bool aberta: false; property string titulo; default property alias dentro: ro.dentro
-    parent: dv; anchors.fill: parent; z: 10; visible: k > 0
+    parent: dv.palco; anchors.fill: parent; z: 10; visible: k > 0
     property real k: aberta ? 1 : 0; Behavior on k { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
     onAbertaChanged: { ro.contentY = 0; if (!aberta) raiz.teclado = false }
-    readonly property real fundo: Math.min(height, dv.limite)
+    readonly property real fundo: raiz.teclado && parent ? Math.min(height, Math.max(240, parent.mapFromItem(raiz, 0, raiz.pe).y - 8)) : height
     Rectangle { anchors.fill: parent; color: "black"; opacity: f.k * .5 }
     MouseArea { anchors.fill: parent; enabled: f.aberta; onClicked: f.aberta = false; onWheel: {} }
     Item { anchors.fill: parent; clip: true

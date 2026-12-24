@@ -48,6 +48,16 @@ for q, v in (("pesquisa bolo de cenoura no google", "bolo de cenoura"), ("pesqui
 # a conta da idade
 h = time.strptime("2026-12-23", "%Y-%m-%d")
 certo("57, e nao 39", "hoje tem 57 anos" in idade.ajuda(QUEM, WIKI, h), idade.ajuda(QUEM, WIKI, h))
+h26 = time.strptime("24/12/2026", "%d/%m/%Y")
+XU = ["Xuxa celebra aniversário com viagem: 27 de mar. de 2026 ... A Rainha dos Baixinhos, Xuxa Meneghel, completa 63 anos de vida", "Xuxa – Wikipédia: Xuxa Meneghel começou a carreira como modelo em 1979"]
+AOS = ["GQ: 27 de nov. de 2026 ... Aos 63 anos, Xuxa fala de saúde", "Leo Dias: 15 de out. de 2025 ... Aos 62 anos, Xuxa faz show"]
+for nome_, x, quer in (("completa 63 anos", XU, "use esta: 63 anos"), ("aos 63 anos, a mais nova vale", AOS, "use esta: 63 anos"), ("pagina velha nao serve", [y.replace("2026", "2019") for y in XU], "Cuidado"), ("anos de carreira nao e idade", ["27 de mar. de 2026 ... Xuxa completa 40 anos de carreira"], "Cuidado"), ("outra pessoa", ["27 de mar. de 2026 ... Sasha completa 28 anos"], "Cuidado")):
+    certo("sem data: " + nome_, quer in idade.ajuda("Qual a idade da Xuxa?", x, h26), idade.ajuda("Qual a idade da Xuxa?", x, h26))
+certo("garante a noticia", idade.garante(idade.ajuda("Qual a idade da Xuxa?", XU, h26), "Poxa, não achei a idade exata.") == "Tem 63 anos.")
+FEITA = idade.ajuda("Qual a idade da Xuxa?", ["Xuxa: Maria da Graça Xuxa Meneghel nasceu em 27 de março de 1963"], h26)
+for r, quer in (("Poxa, não achei a idade exata da Xuxa nos resultados.", "Tem 63 anos. Nasceu em 27 de março de 1963."), ("A Xuxa tem 25 anos.", "Tem 63 anos. Nasceu em 27 de março de 1963."), ("A Xuxa tem 63 anos.", "A Xuxa tem 63 anos."), ("Ela nasceu em Santa Rosa.", "Ela nasceu em Santa Rosa.")):
+    certo("garante: " + r, idade.garante(FEITA, r) == quer, idade.garante(FEITA, r))
+certo("sem conta nao mexe", idade.garante(idade.AVISO, "Não achei.") == "Não achei.")
 certo("antes do aniversario: 56", "hoje tem 56 anos" in idade.ajuda(QUEM, WIKI, time.strptime("2026-11-09", "%Y-%m-%d")))
 certo("so a data da filha: avisa", idade.ajuda(QUEM, WIKI[:1], h) == idade.AVISO)
 certo("a data de outra pessoa nao vale", idade.ajuda("idade do neymar", ["Futebol: Davi Lucca nasceu em 24 de agosto de 2011"], h) == idade.AVISO)
@@ -56,6 +66,10 @@ certo("data impossivel", idade.ajuda("idade da ellen", ["Ellen: Ellen nasceu em 
 XUXA = ["Xuxa - Idade | Famous Birthdays: Xuxa é uma atriz de televisão e modelo brasileira que nasceu em 27 de março de 1963 em Santa Rosa. Ela tem 61 anos de idade."]
 certo("pagina velha diz 61: a conta da 63", "hoje tem 63 anos" in idade.ajuda("quantos anos tem a Xuxa", XUXA, h), idade.ajuda("quantos anos tem a Xuxa", XUXA, h))
 certo("que nasceu, de outra pessoa", idade.ajuda("idade da xuxa", ["Xuxa: Xuxa foi à festa com Bruna, que nasceu em 3 de maio de 1990"], h) == idade.AVISO)
+TONY = "qual a idade do tony ramos"
+certo("titulo com dois pontos no meio, e a data da pagina: 78, e nao 0", "hoje tem 78 anos" in idade.ajuda(TONY, ["Idade de Tony Ramos: quantos anos ele tem hoje | idade.net: Nascido em 25 de agosto de 1948 ... Idade exata hoje (21 de dezembro de 2026): 78 anos"], h26))
+certo("so a data da pagina: avisa", idade.ajuda(TONY, ["Tony Ramos: Idade exata hoje (21 de dezembro de 2026)"], h26) == idade.AVISO)
+certo("Aniversario Maio 27, 1972", "hoje tem 54 anos" in idade.ajuda("quantos anos tem fulano beltrano", ["Fulano Beltrano | Famous Birthdays: Aniversário Maio 27, 1972"], h26))
 certo("nao perguntou a idade", idade.ajuda("quem é ellen pompeo", WIKI, h) == "")
 diz(web.nova(), "pesquise a idade da Ellen Pompeo", "app"); certo("a conta chega na IA", "hoje tem" in lidas[-1], lidas)
 # buscadores principais mudos: com a reserva, cada vez espera o dobro

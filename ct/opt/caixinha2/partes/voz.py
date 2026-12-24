@@ -10,7 +10,8 @@ def estado():
         return None
     if time.time() - d.get("em", 0) > 200:
         d["estado"] = "parado"
-    n = {"estado": d.get("estado", "parado"), "fala": d.get("fala") or "", "resposta": d.get("resposta") or "", "em": d.get("em", 0), "i": -1}
+    n = {"estado": d.get("estado", "parado"), "fala": d.get("fala") or "", "resposta": d.get("resposta") or "", "em": d.get("em", 0), "i": -1,
+         "etapa": d.get("etapa") or "", "aviso": d.get("aviso") or {}, "cartao": d.get("cartao") or {}, "nome": d.get("nome") or "Quíron"}
     t = d.get("tempos") or []
     if n["estado"] == "respondendo" and t:
         try:

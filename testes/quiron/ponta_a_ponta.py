@@ -182,7 +182,7 @@ for i in (1, 2):      # a mesma falha duas vezes seguidas conta as duas
 motor.erro = ""
 motor.como_antes(); time.sleep(.3)
 
-x = pede("abre o DEV: Quíron"); certo("abre o proprio app", tela.ordens[-1] == "abrir devquiron" and x["resposta"] == "Abrindo o Quíron.", (tela.ordens[-1], x))
+x = pede("abre o DEV: Quíron"); certo("abre o proprio app", tela.ordens[-1] == "abrir devquiron" and x["resposta"] == "Abrindo o assistente de voz.", (tela.ordens[-1], x))
 # mudo, gravacao e perguntas
 ap.volume = 40; x = pede("muta o som"); ultima_tela("mudo", x); ap.volume = 0; n = len(tela.ordens); x = pede("mudo"); certo("ja mudo nao alterna", len(tela.ordens) == n and "Já está" in x["resposta"], x)
 x = pede("tira do mudo"); ultima_tela("mudo", x); ap.volume = 40; n = len(tela.ordens); x = pede("tira do mudo"); certo("ja com som nao alterna", len(tela.ordens) == n, x)

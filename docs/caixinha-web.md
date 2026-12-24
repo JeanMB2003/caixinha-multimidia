@@ -30,12 +30,25 @@ Mudou algo em Conexões: `systemctl restart caixinha-web` (os tokens são lidos 
 
 As luzes vêm direto do motor Tuya da caixinha (`dispositivos.service`), sem o Home Assistant.
 
+- "Tudo": busca por nome ou cômodo, filtros (Tudo, Luzes, Tomadas, Ligados) e os cômodos lado a lado. Tocar no nome do cômodo mostra só ele. "Tomadas" só aparece quando há alguma.
+- "Meu deck": música, controles da câmera e os aparelhos escolhidos no lápis. Começa com os do deck da caixinha (só lido); depois de mexer, vale a escolha feita aqui, guardada no `arrumacao.json` da página.
+- Câmera do Tuya Local: só controle, sem imagem (a imagem fica na página Câmeras). Tocar abre girar, posições, holofote, sirene, privado e as outras opções que o motor conta. O servidor só aceita o que está nessa lista e confere o valor; ligar a sirene e o modo privado pede um segundo toque, desligar as detecções pergunta antes, e o servidor recusa sem isso. Criar e mudar posições fica no Tuya Local.
 - Luzes: ligar, apagar e brilho, com confirmação do aparelho. São guardadas pelo `num`: renomear ou substituir o aparelho não perde a luz.
-- Lâmpada com tom ou cor: o botão de paleta abre brilho, temperatura e cor, como na tela da caixinha. As contas são as de `/opt/multimidia/casa_local.py`, que precisa estar instalado.
-- Nome: o lápis ao lado de "Casa" (ou botão direito na luz) troca o nome no próprio motor, então vale na casa toda.
-- Tomadas: só para ver. Portões, energia e sensores: o motor ainda não tem, e a página não mostra.
+- Segurar, botão direito ou a paleta abre a página da luz: brilho, temperatura, cor, nome e atalho no início, como na tela da caixinha. As contas são as de `/opt/multimidia/casa_local.py`, que precisa estar instalado.
+- Nome: o lápis ao lado de "Casa" (ou o da página da luz) troca o nome no próprio motor, então vale na casa toda.
+- Tomadas: ligar e desligar, com confirmação, pelo mesmo pedido das luzes. "Apagar as N" não mexe nelas. Portões, energia e sensores: o motor ainda não tem, e a página não mostra.
 - O jeito antigo, pelo Home Assistant, saiu; está no histórico do git (`02c8de9`).
 - Prova (Linux): `python3 testes/casa_motor.py`. Com uma porta no fim, deixa a página aberta 3 minutos.
+
+### Aparelhos na Casa
+- Botão + no alto da Casa: código do app Tuya, QR, escolher os achados, tipo, nome e cômodo. Aparelho novo entra só em Tudo.
+- Engrenagem na janela do aparelho: nome, cômodo, outros jeitos de falar, tipo, Meu deck, substituir e tirar. Fora do ar, o toque abre o que fazer.
+- Cortina, portão, medidor e câmera aparecem em Tudo, com os filtros Câmeras e Cortinas. A setinha dobra o cômodo só naquele navegador. A imagem da câmera só aparece ao guardar uma posição.
+- Rotas: `GET /api/aparelhos` (espera novidade por até 20 s), `POST /api/aparelhos` e `POST /api/cortina`, só com a página aberta pelo PIN. Todo navegador com o PIN pode cadastrar: não há níveis de acesso. `/pc/aparelhos` continua só do PC; a Web usa `aparelhos_pc.py` direto no motor.
+- Substituir, tirar, apagar posição e mexer no portão pedem `sim` no servidor também. Parar o portão vai direto. A chave do aparelho não sai do motor.
+- Um cadastro por vez; sair da página cancela o cadastro daquela entrada.
+- Precisa do `/opt/caixinha-bt/aparelhos_pc.py`: instale a caixinha antes da Web.
+- Prova: `python3 testes/casa_unida_web.py` no Linux; com uma porta, abre a página com a casa de mentira.
 
 ## Início
 
@@ -52,7 +65,9 @@ Os widgets ficam numa grade (24 colunas na tela larga, 8 em pé), cada formato c
 
 ## Links
 
-Os da caixinha são só lidos. O que se cria, edita ou tira aqui fica em `/var/lib/caixinha-web/links.json` e vale só na Caixinha Web.
+Uma lista só para a caixinha, a Web e o app do Windows. A Web lê o `links.json` da caixinha e pede as mudanças em `127.0.0.1:8095/links` (mesmo contrato de `/pc/links`, `v: 2`); o serviço não escreve em `/var/lib/multimidia`. Caixinha antiga ou sem resposta: a lista aparece e a mudança é recusada com aviso.
+
+O que só existia na Web entra uma vez com `juntar`; depois o arquivo antigo vira `links.json.antes` e não é mais lido.
 
 ## Música
 

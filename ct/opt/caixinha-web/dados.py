@@ -4,9 +4,11 @@
   som, comandos  API local da caixinha (127.0.0.1:8095)
   servidor       caixinha-bt/sistema_pc.py, o mesmo do app do Windows (Proxmox)
   cameras        Frigate (cameras_web.py)     luzes   motor de dispositivos da caixinha (casa_motor.py)
-  maquinas       ligar e desligar pelo Proxmox (maquinas_web.py)     links   os da caixinha e os daqui (links_web.py)
+  aparelhos      adicionar, ajustar, substituir e tirar: as regras do app do Windows (caixinha-bt/aparelhos_pc.py) sobre a nossa conversa com o motor
+  maquinas       ligar e desligar pelo Proxmox (maquinas_web.py)     links   a lista da caixinha (links_web.py)
 Cada leitura so acontece quando alguem esta com a pagina aberta, fora do pedido, e vale por alguns segundos.
 """
+import http.client
 import json
 import os
 import re
@@ -27,6 +29,7 @@ from cores import json_de
 SEGREDOS = os.environ.get("CREDENTIALS_DIRECTORY", "")
 CX = os.environ.get("CXWEB_CX", "http://127.0.0.1:8095")
 sys.path.insert(0, os.environ.get("CXWEB_BT", "/opt/caixinha-bt"))
+import aparelhos_pc  # noqa: E402  so as regras. A rota /pc/aparelhos continua so do PC pareado
 
 MUSICA = ("PlayPause", "Next", "Previous")
 TIPOS = ("relogio", "musica", "busca", "camera", "grupo", "luzes", "alertas", "uso", "discos", "maquinas", "icones", "links")      # os widgets do inicio
@@ -53,12 +56,25 @@ def pede(url, corpo=None, cab=None, prazo=6):
         return json.loads(f.read() or b"null")
 
 
+def links_cx(corpo=None):
+    """A rota de links da caixinha, so dentro da maquina. So vai o corpo ja conferido: nenhum cabecalho do navegador passa daqui."""
+    try:
+        return 200, pede(CX + "/links", corpo)
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.load(e)
+        except ValueError:
+            return e.code, {}
+    except (OSError, ValueError, http.client.HTTPException):
+        return 0, {}
+
+
 class Fonte:
     """Le em segundo plano quando alguem pede e o que tem ja envelheceu."""
 
     def __init__(self, nome, le, idade):
         self.nome, self._le, self.idade = nome, le, idade
-        self.valor, self.erro, self._em, self._lendo, self._trava = None, "", 0, False, threading.Lock()
+        self.valor, self.erro, self._em, self._lendo, self._trava = None, "", float("-inf"), False, threading.Lock()      # nunca lido: com 0, a maquina recem-ligada esperava a idade inteira
 
     def pega(self, ja=False):
         with self._trava:
@@ -236,9 +252,9 @@ class Casa:
         self.cam = cameras_web.Frigate(frigate, pede, self.musica.publica)
         self.avisos = avisos_web.Avisos(lambda: self.f["alertas"].pega(True))
         self.maq = maquinas_web.Maquinas(proxmox(), lambda: self.f["servidor"].pega(True))
-        self.links = links_web.Links(pasta, lambda: json_de("links.json", {}))
         self.f = {f.nome: f for f in (Fonte("som", som, 3), Fonte("servidor", lambda: servidor(self.maq), 4), Fonte("cameras", self.cam.lista, 120), Fonte("alertas", self.cam.alertas, 8),
                                       casa_motor.Motor(), Fonte("gravacoes", gravacoes, 60), Fonte("tema", cores.tema, 3))}
+        self.ap, self.esperas = aparelhos_pc.Aparelhos(self.f["luzes"]), threading.BoundedSemaphore(20)
         self.musica.olha = self.avisos.viu      # so agora: antes disto faltava o self.f
         try:
             with open(self.arq, encoding="utf8") as g:
@@ -246,7 +262,16 @@ class Casa:
         except (OSError, ValueError):
             a = {}
         self.icones = a.get("icones")      # nunca mexida: acompanha a ordem da caixinha
+        self.deck = a.get("deck")      # "Meu deck" da pagina Casa; nunca mexido: acompanha o da caixinha
         self.grade = {k: v for k, v in (a.get("grade") or {}).items() if k in COLUNAS}      # onde fica cada widget; sem nada, o arranjo de fabrica da pagina
+        self.links = links_web.Links(pasta, lambda: json_de("links.json", {}), links_cx, self._links_novos)
+
+    def _links_novos(self, ids):
+        """Os icones do inicio seguem o link que ganhou outro numero ao entrar na caixinha."""
+        with self.trava:
+            if self.icones is not None:
+                self.icones = list(dict.fromkeys("link:" + ids.get(i[5:], i[5:]) if i.startswith("link:") else i for i in self.icones))
+                self._salva()
 
     def estado(self):
         v = {n: f.pega() for n, f in self.f.items()}
@@ -255,7 +280,7 @@ class Casa:
         v["servidor"] = serv and {k: x for k, x in serv.items() if k not in ("disco", "gpu")}
         if serv and serv.get("maquinas"):      # o que esta sendo feito e de agora, nao da ultima leitura
             v["servidor"]["maquinas"] = [{**m, **self.maq.conta(m["id"])} for m in serv["maquinas"]]
-        return {**v, "avisos": self.avisos.lista(), "links": self.links.lista(), "escondidos": self.links.escondidos(), "grade": self.grade, "casa": self.f["luzes"].extra(), "musica": self.musica.agora(), "icones": self.icones if self.icones is not None else self.da_caixinha(), "mexida": self.icones is not None,
+        return {**v, "avisos": self.avisos.lista(), "links": self.links.lista(), "grade": self.grade, "deck": self.deck, "fixos": self.fixos(), "casa": self.f["luzes"].extra(), "musica": self.musica.agora(), "icones": self.icones if self.icones is not None else self.da_caixinha(), "mexida": self.icones is not None,
                 "barra": json_de("barra.json", {}).get("fixados") or [], "erros": [n for n, f in self.f.items() if f.erro] + ([] if self.musica.ligado else ["musica"])}
 
     def da_caixinha(self):
@@ -264,8 +289,40 @@ class Casa:
         l = sorted((i for i in d.get("pe") or [] if i.get("pid") == d.get("casa")), key=lambda i: (i.get("lin", 0), i.get("col", 0)))
         return [i["cfg"].get("app") for i in l if i.get("tipo") == "app"] + [f"link:{x['id']}" for i in l if i.get("tipo") == "link" for x in self.links.lista() if x["url"] == i["cfg"].get("url")]
 
+    @staticmethod
+    def fixos():
+        """As luzes do deck da caixinha (sem ele, as fixadas), pelo num do motor: a tela ainda guarda algumas com o nome antigo."""
+        a, nums = json_de("ajustes.json", {}), json_de("casa_local.json", {}).get("luzes") or {}
+        l = [i.get("k") for i in a.get("deck") or [] if i.get("t") == "ha"] or a.get("casa_fixos") or []
+        return ["luz:" + (nums.get(e) or e.split(".", 1)[-1]) for e in l if isinstance(e, str)][:12]
+
+    # ---- aparelhos: quem comeca um cadastro e dono dele, pela sessao. A chave do aparelho nao passa por aqui
+    def aparelhos(self, eu, q):
+        """Espera ate 20 s por novidade. Com paginas demais esperando, responde na hora."""
+        espera = q.get("espera", "")
+        if not espera.isdigit() or not self.esperas.acquire(blocking=False):
+            return self.ap.le(eu)
+        try:
+            return self.ap.le(eu, q.get("v"), min(int(espera), 20))
+        finally:
+            self.esperas.release()
+
+    def _aparelhos(self, eu, d):
+        if d.get("faz") == "testa" and not isinstance(d.get("v"), bool):      # cortina e portao vao por /api/cortina, que pergunta antes
+            return 400, {"erro": "Pedido inválido"}
+        try:
+            return 200, self.ap.faz(eu, d)
+        except aparelhos_pc.Falha as e:
+            return 409, {"erro": str(e), **getattr(e, "mais", {})}
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return 400, {"erro": "Pedido inválido"}
+
+    def saiu(self, eu):
+        """Saiu da pagina: o cadastro que essa sessao tinha comecado acaba."""
+        self._aparelhos(eu, {"faz": "cancela"})
+
     # ---- comandos: cada um aceita so o que conhece
-    def faz(self, rota, d):
+    def faz(self, rota, d, eu=""):
         if rota == "musica" and d.get("acao") in MUSICA:
             comando("midia", d["acao"])
         elif rota == "volume" and type(d.get("v")) is int and 0 <= d["v"] <= 100:
@@ -279,7 +336,14 @@ class Casa:
         elif rota == "maquina":
             return self._diz(self.maq.faz(d.get("id"), d.get("acao")))
         elif rota == "gira":
-            return self._diz(self.cam.gira(d.get("cam"), d.get("para")))
+            r = self.f["luzes"].gira(d.get("cam"), d.get("para"))      # as da Casa pelo motor; as outras, pelo Frigate
+            return self._diz(self.cam.gira(d.get("cam"), d.get("para")) if r is False else r)
+        elif rota == "camera":
+            return self._diz(self.f["luzes"].camera(d))
+        elif rota == "aparelhos" and eu:
+            return self._aparelhos(eu, d)
+        elif rota == "cortina":
+            return self._diz(self.f["luzes"].cortina(d))
         elif rota == "link":
             return self._diz(self.links.faz(d))
         elif rota == "buscamus" and isinstance(d.get("q"), str) and d["q"].strip():
@@ -292,6 +356,8 @@ class Casa:
             return self._diz(self.f["luzes"].renomeia(d.get("id"), d.get("nome")))
         elif rota == "arrumacao":
             return self._arruma(d.get("icones"))
+        elif rota == "deck":
+            return self._deck(d.get("itens"))
         elif rota == "grade":
             return self._grade(d.get("modo"), d.get("itens"))
         else:
@@ -307,7 +373,7 @@ class Casa:
         return " ".join(q.split())[:80]
 
     def _luz(self, d):
-        l = next((x for x in self.f["luzes"].valor or [] if x["id"] == d.get("id")), None)      # so luz que esta na lista; portao e fechadura nem entram nela
+        l = next((x for x in (self.f["luzes"].valor or []) + self.f["luzes"].extra()["tomadas"] if x["id"] == d.get("id")), None)      # so luz e tomada da lista; portao e fechadura nem entram nela
         if not l:
             return 400, {"erro": "Essa luz não existe"}
         return self._diz(self.f["luzes"].luz(l["id"], {k: d[k] for k in ("on", "brilho", "tom", "cor") if k in d}))
@@ -317,6 +383,14 @@ class Casa:
             return 400, {"erro": "Pedido inválido"}
         with self.trava:
             self.icones = None if l is None else list(dict.fromkeys(l))
+            self._salva()
+        return 200, {"ok": True}
+
+    def _deck(self, l):
+        if l is not None and not (isinstance(l, list) and len(l) <= 60 and all(isinstance(i, str) and re.fullmatch(r"musica|(cam|luz|ap):[\w.-]{1,80}", i) for i in l)):
+            return 400, {"erro": "Pedido inválido"}
+        with self.trava:
+            self.deck = None if l is None else list(dict.fromkeys(l))
             self._salva()
         return 200, {"ok": True}
 
@@ -333,5 +407,5 @@ class Casa:
 
     def _salva(self):
         with open(self.arq + ".tmp", "w", encoding="utf8") as f:
-            json.dump({"icones": self.icones, "grade": self.grade}, f)
+            json.dump({"icones": self.icones, "grade": self.grade, "deck": self.deck}, f)
         os.replace(self.arq + ".tmp", self.arq)

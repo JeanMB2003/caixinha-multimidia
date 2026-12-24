@@ -5,6 +5,7 @@ C=/opt/cx2tuya; O=$C/ct/opt; export XDG_RUNTIME_DIR=/run/som/tktuya; R=$XDG_RUNT
 export CX_VAR=$V/var CX_CASA=$V/casa XDG_CACHE_HOME=$V/casa/.cache CX_ARRUMACAO=inicio2-tuya.json CX_BANDEJA=bandeja-tuya.json CX_MINUTO=60 CX_GIRO=0 CX_LOGO=0 CX_FTP=$R/ftp.sock CX_CHROMIUM="--user-data-dir=$V/crt" HOME=/home/som LANG=pt_BR.UTF-8 TZ=America/Sao_Paulo
 export DISP_SOQUETE=$R/motor.sock DISP_DADOS=$V/disp TUYA_CLIENTE=x QUIRON_SOQUETE=$R/quiron.sock PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1 CXV=$V CXO=$O CXM=$C/motor
 export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman LIBSEAT_BACKEND=noop __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=wayland QT_QUICK_CONTROLS_STYLE=Basic QT_WAYLAND_DISABLE_WINDOWDECORATION=1
+export VOZ_URL=ws://127.0.0.1:9/ QUIRON_VOZ_AJUSTES=/nao-existe      # nunca a voz nem o microfone de verdade
 unset WAYLAND_DISPLAY DISPLAY SWAYSOCK
 python3 $C/motor/casa.py $V/disp/aparelhos.json $1; rm -f $C/motor/{morre,novos,escaneou}; timeout 90 python3 $C/motor/falso_mais.py > $V/motor.txt 2>&1 &
 printf 'output HEADLESS-1 mode %s\ndefault_border none\nexec python3 %s > %s/log.txt 2>&1\n' "${2:-720x1280}" "$C/testes/devtuya/painel_passos.py $C/testes/devtuya/$1" $V > $R/sway.cfg

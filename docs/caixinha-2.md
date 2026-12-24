@@ -44,11 +44,11 @@ Se você usa algum destes itens, fique na 1.4 por enquanto.
 - **Arquivos** com Lixeira e FTP, **Vídeo**, **Música**, **Monitor** (servidor e containers) e **Relógio** completo.
 - **Tuya Local:** luzes, tomadas, interruptores e câmera Tuya pela rede da casa, sem o Home Assistant. Só foi testado com poucos aparelhos; os de
   protocolo 3.5 e os dimmers ainda precisam de prova.
-- **App Quíron:** conversa escrita, quem ele é (nome e jeito) e o estado de cada parte. Pesquisa na internet pelo seu SearXNG.
+- **App Assistente de voz (Quíron):** conversa escrita, quem ele é (nome e jeito), o estado de cada parte e os ajustes de voz (palavra, voz, pessoas e microfone). Pesquisa na internet pelo seu SearXNG.
 - **Alexa:** skill pessoal que leva a frase ao Quíron ([skill-alexa/LEIA-ME.md](../skill-alexa/LEIA-ME.md)).
 - **Caixinha Web:** a caixinha no celular e no computador, só na rede da casa ([caixinha-web.md](caixinha-web.md)).
 - **Modo Música** na caixinha e na telinha: Disco, Montanhas, Barras e Líquido.
-- **Quíron por voz** (antes "Kronos"): faixa embaixo na cor do tema, palavras de ativação, voz e pessoas nos Ajustes.
+- **Quíron por voz** (antes "Kronos"): faixa embaixo na cor do tema, palavras de ativação, voz e pessoas no app Assistente de voz, em Ajustes.
 - **ia-local** (`ia-local/hub.py`): Whisper, Piper e palavra de ativação numa conexão Wyoming só.
 - **App do Windows** ([windows/README.md](../windows/README.md)) e **extensão 2.1** para Chrome e Edge (o YouTube do PC vira o controle da caixinha).
 - Tudo pode ser acionado por fora (`acoes/`), para o assistente de voz.

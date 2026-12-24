@@ -15,6 +15,6 @@ Rectangle { id: tp; property string fase: ""       // "", ouve, ouviu, nada, mud
         Item { width: 1; height: a.solto ? 0 : 6 }
         Txt { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: !tp.p1 ? "Sem resposta" : tp.tem ? W.nome(tp.p1) : "Sem palavra"; tam: a.solto ? 24 : 30; font.weight: Font.DemiBold; maximumLineCount: 1; elide: Text.ElideRight }
         Txt { width: parent.width; height: 40; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 2; tam: 15; opacity: .8
-            text: !tp.p1 ? "O programa de voz não respondeu" : !tp.tem ? "Ele não acorda pelo nome" : tp.fase === "ouve" ? "Fale agora…" : tp.fase === "ouviu" ? "Ouvi você!" : tp.fase === "nada" ? "Não ouvi. Fale mais perto ou escolha Fácil aqui embaixo" : tp.fase === "mudo" ? "Ele não está escutando agora. Ligue em Quíron e voz"
+            text: !tp.p1 ? "O programa de voz não respondeu" : !tp.tem ? "Ele não acorda pelo nome" : tp.fase === "ouve" ? "Fale agora…" : tp.fase === "ouviu" ? "Ouvi você!" : tp.fase === "nada" ? "Não ouvi. Fale mais perto ou escolha Fácil aqui embaixo" : tp.fase === "mudo" ? "Ele não está escutando agora. Ligue em Ajustes"
                 : tp.p2 !== "no_wake_word" ? "Também atende por " + W.nome(tp.p2) : "É assim que você chama" }
         BotaoTexto { visible: tp.tem; anchors.horizontalCenter: parent.horizontalCenter; destaque: tp.fase !== "ouve"; icone: "hearing"; texto: tp.fase === "ouve" ? "Ouvindo…" : tp.fase ? "Testar de novo" : "Testar agora"; onTocou: if (tp.fase !== "ouve") tp.comeca() } } }

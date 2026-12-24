@@ -16,5 +16,5 @@ t=$(mktemp -d); V=/opt/voz/lva/.venv/bin/python
 # as que usam a IA vao uma depois da outra: ela atende um pedido por vez e os tempos sairiam errados
 um python3 ponta_a_ponta.py > "$t/1" &
 { [ "$1" = microfone ] || LIMITE=115 um python3 ponta_a_ponta.py ia > "$t/2"; } &
-{ [ "$1" != microfone ] || { um $V microfone.py detector > "$t/3"; um $V microfone.py conversas > "$t/4"; um $V microfone.py falhas > "$t/5"; um $V microfone.py ativacao > "$t/6"; }; } &
+{ [ "$1" != microfone ] || { um $V microfone.py detector > "$t/3"; um $V microfone.py conversas > "$t/4"; um $V microfone.py falhas > "$t/5"; um $V microfone.py ativacao > "$t/6"; LIMITE=175 um $V microfone.py avisos > "$t/7"; }; } &
 wait; for x in "$t"/*; do echo "== $x"; cat "$x"; done

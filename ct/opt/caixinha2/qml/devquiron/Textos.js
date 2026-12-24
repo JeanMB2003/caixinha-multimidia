@@ -1,11 +1,11 @@
 .pragma library
 // tudo o que o app escreve sobre o que o Quiron fez e sobre as partes dele
 var PARTES = [["ouvir", "mic", "#5b4bc4", "Ouvir"], ["entender", "chat", "#3b86dc", "Entender"], ["pensar", "psychology", "#8a5bd6", "Pensar"], ["tela", "bolt", "#c98a0c", "Fazer"], ["falar", "volume_up", "#149a72", "Falar"]]
-var SOBRE = { ouvir: "Escuta “Hey Quíron”", entender: "Pedidos do dia a dia, na hora", pensar: "Conversas e perguntas", tela: "Luzes, música, tela e câmera", falar: "Sai na caixa de som" }
+var SOBRE = { entender: "Pedidos do dia a dia, na hora", pensar: "Conversas e perguntas", tela: "Luzes, música, tela e câmera", falar: "Sai na caixa de som" }
 var PAROU = { ouvir: ["A parte de ouvir parou", "Escrever aqui continua funcionando."], pensar: ["A parte de pensar parou", "Pedidos do dia a dia, como luz e música, continuam."],
     tela: ["A parte de fazer parou", "Ele ainda conversa, mas não mexe na música nem na tela."], falar: ["A parte de falar parou", "As respostas continuam aparecendo escritas."], luzes: ["As luzes não estão respondendo", "Conversas, música e tela continuam."] }
-// quem a IA e: [campo, icone, cor, nome, dica, explicacao, tamanho]
-var QUEM = [["nome", "badge", "#5b4bc4", "Nome", "Quíron", "Para chamar, continua sendo “Hey Quíron”.", 24],
+// quem a IA e: [campo, icone, cor, nome, dica, explicacao, tamanho]. O nome tem folha propria (EscolheNome.qml)
+var QUEM = [["nome", "badge", "#5b4bc4", "Nome"],
     ["jeito", "face", "#c2527a", "Jeito", "Exemplo: uma companhia calma e divertida, que fala de um jeito simples", "Muda as conversas e as pesquisas. Respostas prontas, como “Acendi a luz”, continuam iguais.", 300],
     ["faz", "flag", "#149a72", "O que faz", "Exemplo: ajuda a família no dia a dia e tira dúvidas das crianças", "É o objetivo dele. Não dá acesso a nada novo na casa.", 300],
     ["regras", "list_alt", "#c98a0c", "Instruções", "Exemplo: responda em uma frase só e não use gírias", "Não escreva senhas: isto pode ser falado em voz alta. A hora e a data ele já sabe.", 500]]

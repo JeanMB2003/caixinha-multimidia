@@ -1,4 +1,4 @@
-"""As opcoes dos aparelhos do Tuya Local, falando: holofote, sirene, seguir movimento, visao noturna... da camera, girar, e brilho e cor das lampadas.
+"""As opcoes dos aparelhos da Casa, falando: holofote, sirene, seguir movimento, visao noturna... da camera, girar, e brilho e cor das lampadas.
 Quem sabe o que cada aparelho aceita e o motor (/opt/dispositivos): aqui so se entende o pedido. A camera dorme, e o motor so conta as opcoes dela
 depois de falar com ela; por isso a frase e entendida pela lista daqui, e agir.py confere na camera na hora."""
 import re
@@ -53,7 +53,7 @@ def _passo(p, cams, dp, valor):
     ws = set(p.split())
     ditas = [a for a in cams if ws & _nomes([a])] if len(cams) > 1 else cams
     if not cams:
-        return {"diz": "Não vi nenhuma câmera no Tuya Local.", "so_casa": True}
+        return {"diz": "Não vi nenhuma câmera na Casa.", "so_casa": True}
     if len(ditas) != 1:
         return {"diz": f"Tem mais de uma câmera. Diga o nome dela junto: {L.lista([a['nome'] for a in cams])}.", "so_casa": True}
     f = ("opcao_camera", {"ref": ditas[0]["ref"], "dp": dp, "valor": valor})

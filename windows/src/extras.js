@@ -1,5 +1,5 @@
-// Funções das páginas Arquivos, IA local, Extensão e Ajustes. main.js liga cada uma no lugar.
-const ext = require('./extensao'), { Fala } = require('./fala');
+// Funções das páginas Arquivos, Assistente de voz, Extensão e Ajustes. main.js liga cada uma no lugar.
+const ext = require('./extensao'), { Fala } = require('./fala'), { mesmo } = require('./links');
 const { app, dialog, shell, globalShortcut, BrowserWindow } = require('electron'), fs = require('node:fs'), path = require('node:path'), { execFile } = require('node:child_process');
 const REPO = 'JeanMB2003/caixinha-multimidia', RAMOS = ['main', 'caixinha-2.0-beta'], CRU = (r) => `https://raw.githubusercontent.com/${REPO}/${r}/`; // vale a versão mais nova entre a estável e a beta
 
@@ -124,7 +124,7 @@ module.exports = ({ trata, cx, ha, cfg, conta, guarda, ligaHA, avisa, estado, ab
   trata('cfgVolta', async (e) => {
     const d = await abreJson(e, 'Restaurar configurações', app.getPath('documents')); if (!d) return null; const c = d.config; if (d.app !== 'caixinha-windows' || !c || typeof c !== 'object') throw new Error('Esse arquivo não é uma cópia deste app');
     const novo = {}; for (const k of GUARDA) if (k !== 'ha' && k in c && c[k] !== null && typeof c[k] === typeof cfg().d[k] && (cfg().d[k] === null || Array.isArray(c[k]) === Array.isArray(cfg().d[k]))) novo[k] = c[k];
-    if (Array.isArray(novo.links)) novo.links = novo.links.filter((x) => x && /^https?:\/\//i.test(x.url) && x.nome); await mudou(novo); return estado();
+    if (Array.isArray(novo.links)) novo.links = novo.links.filter((x) => x && /^https?:\/\//i.test(x.url) && x.nome); if (novo.links && cfg().d.linksCx) novo.links = [...cfg().d.links, ...novo.links.filter((x) => !cfg().d.links.some((y) => mesmo(y.url) === mesmo(x.url))).map(({ nome, url, grupo }) => ({ nome, url, grupo: grupo || '' }))]; /* lista única: a cópia acrescenta, sem apagar os da caixinha */ await mudou(novo); return estado();
   });
   trata('casaImporta', async (e) => {
     const onde = await new Promise((ok) => { execFile('powershell.exe', ['-NoProfile', '-Command', '(Get-Process Casa -ErrorAction SilentlyContinue | Select-Object -First 1).Path'], { windowsHide: true, timeout: 6000 }, (_x, t) => ok(String(t || '').trim())); });

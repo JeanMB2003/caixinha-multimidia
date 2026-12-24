@@ -1,11 +1,17 @@
 import QtQuick
 import ".."
-// a Casa como pagina da tela inicial: o mesmo deck da central (mudar num lugar muda no outro)
-Item { id: p; readonly property bool larga: width > height; readonly property real mg: larga ? 20 : 16
-    Item { id: cab; x: p.mg; y: p.larga ? 12 : 18; width: p.width - 2 * p.mg; height: 50
-        Rectangle { visible: !pn.temVolta; width: 48; height: 48; radius: 24; color: raiz.realce; anchors.verticalCenter: parent.verticalCenter; Icone { anchors.centerIn: parent; text: "home"; tam: 27; color: raiz.sobreRealce } } Redondo { visible: pn.temVolta; icone: "arrow_back"; tam: 48; anchors.verticalCenter: parent.verticalCenter; onTocou: pn.volta() }
-        Column { x: 62; width: lp.x - 74; anchors.verticalCenter: parent.verticalCenter; Txt { width: parent.width; text: pn.titulo; tam: 23; font.weight: Font.DemiBold; elide: Text.ElideRight } Txt { width: parent.width; tam: 14; opacity: .78; text: pn.sub } }
-        Redondo { id: lp; visible: pn.deck; icone: pn.editando ? "check" : "edit"; destaque: pn.editando; tam: 48; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; onTocou: pn.edita() } }
-    Painel { id: pn; x: p.mg; y: cab.y + cab.height + 14; width: p.width - 2 * p.mg; height: p.height - y - 12; largo: true }
+import "../devtuya" as Dt
+// a Casa em pagina inteira, no inicio e no app: o mesmo deck da central (mudar num lugar muda no outro)
+Item { id: p; property alias painel: pn; property bool solta: false      // solta: mostra o botao que poe a Casa por cima dos apps
+    readonly property real mg: width < 560 ? 14 : 22
+    Redondo { id: vo; visible: pn.temVolta; x: p.mg; y: 21; tam: 44; icone: "arrow_back"; onTocou: pn.volta() }
+    Column { x: pn.temVolta ? vo.x + 58 : p.mg + 2; width: ac.x - x - 12; anchors.verticalCenter: vo.verticalCenter
+        Txt { width: parent.width; text: pn.titulo; tam: 21; font.weight: Font.DemiBold; elide: Text.ElideRight } Row { visible: !!pn.sub; width: parent.width; spacing: 7; Rectangle { id: pt; visible: pn.ponto.a > 0; width: 10; height: 10; radius: 5; color: pn.ponto; anchors.verticalCenter: parent.verticalCenter } Txt { width: parent.width - (pt.visible ? 17 : 0); tam: 13; opacity: .8; text: pn.sub } } }
+    Row { id: ac; anchors.right: parent.right; anchors.rightMargin: p.mg; anchors.verticalCenter: vo.verticalCenter; spacing: 8
+        Dt.Pequeno { visible: !pn.dentro && !pn.editando; height: 44; radius: 22; enabled: dt.ligado; opacity: enabled ? 1 : .5; icone: "add"; texto: "Adicionar"; onTocou: pn.adiciona() }
+        Redondo { visible: p.solta && !pn.editando && (!pn.dentro || !!pn.onde); icone: "picture_in_picture_alt"; tam: 44; onTocou: { const v = pn.onde || pn.tela; raiz.guarda("casa"); acoes.faz("casa_solta", v) } }
+        Redondo { visible: !!pn.topo; icone: pn.topo; tam: 44; onTocou: pn.tocaTopo() }
+        Redondo { visible: pn.arruma; icone: pn.editando ? "check" : "edit"; destaque: pn.editando; tam: 44; onTocou: pn.edita() } }
+    Painel { id: pn; x: p.mg; y: 84; width: p.width - 2 * p.mg; height: p.height - y - 14; largo: true; palco: p }
     onVisibleChanged: if (!visible && pn.editando) pn.edita()
 }

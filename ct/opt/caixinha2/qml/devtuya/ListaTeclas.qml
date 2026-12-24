@@ -3,7 +3,7 @@ import ".."
 import "../pecas"
 import "Tipos.js" as T
 // as teclas para dar nome. Apertou na parede: ela acende aqui
-Caixa { id: c; property var a: ({}); readonly property var ts: T.todasTeclas(a); readonly property var mexeu: a.mexeu || ({}); property int vez: -1; property string apertou; visible: ts.length > 0; signal abriu(string dp)
+Caixa { id: c; property var a: ({}); property string menos; readonly property var ts: T.todasTeclas(a).filter(k => k.dp !== menos); readonly property var mexeu: a.mexeu || ({}); property int vez: -1; property string apertou; visible: ts.length > 0; signal abriu(string dp)
     Component.onCompleted: vez = mexeu.vez || 0
     onMexeuChanged: if (vez >= 0 && mexeu.vez && mexeu.vez !== vez) { vez = mexeu.vez; apertou = mexeu.dp; apaga.restart() }
     Timer { id: apaga; interval: 6000; onTriggered: c.apertou = "" }

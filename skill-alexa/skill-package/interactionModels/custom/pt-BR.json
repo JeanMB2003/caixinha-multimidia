@@ -236,6 +236,36 @@
           ]
         },
         {
+          "name": "Pesquisa",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "pesquisa {pedido}",
+            "pesquise {pedido}",
+            "pesquisar {pedido}",
+            "procura {pedido}",
+            "procurar {pedido}"
+          ]
+        },
+        {
+          "name": "Idade",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "qual a idade {pedido}",
+            "qual é a idade {pedido}",
+            "a idade {pedido}"
+          ]
+        },
+        {
           "name": "Quem",
           "slots": [
             {
@@ -509,6 +539,16 @@
             {
               "name": {
                 "value": "abaixa o volume"
+              }
+            },
+            {
+              "name": {
+                "value": "pesquise"
+              }
+            },
+            {
+              "name": {
+                "value": "pode pesquisar"
               }
             }
           ]

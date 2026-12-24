@@ -1,7 +1,7 @@
 # Caixinha Plugin Windows 1.0 (beta)
 
 App para o Windows que conversa com a [Caixinha 2.0](../docs/caixinha-2.md): câmeras, casa, música, arquivos e o mouse e o
-teclado do PC passando para a tela dela. Também funciona **sem caixinha**, só com o Home Assistant e o Frigate. Com a caixinha pareada, as luzes vêm dela (Tuya Local), e o Home Assistant não é usado.
+teclado do PC passando para a tela dela. Também funciona **sem caixinha**, só com o Home Assistant e o Frigate. Com a caixinha pareada, as luzes vêm dela, e o Home Assistant não é usado.
 
 > **Beta.** Só foi usado num único PC (Windows 11) e só funciona com a caixinha **2.0 beta**.
 
@@ -9,12 +9,12 @@ teclado do PC passando para a tela dela. Também funciona **sem caixinha**, só 
 
 - **Câmeras:** ao vivo com pouco atraso, histórico com linha do tempo e zoom, vídeo solto por cima de tudo e aviso quando
   o Frigate detecta algo.
-- **Casa:** os aparelhos da casa num deck que você arruma, pela caixinha (Tuya Local) ou pelo Home Assistant. Com a caixinha, dar outro nome aqui muda em todo lugar; sem ela, só no PC.
+- **Casa:** os aparelhos da casa num deck que você arruma, pela caixinha ou pelo Home Assistant. Com a caixinha dá para adicionar um aparelho Tuya por QR, dar nome, trocar, substituir e tirar; quem faz é ela, e as chaves nunca vêm para o PC. Sem ela, o nome muda só no PC.
 - **Teclado e mouse:** passe pela borda da tela e continue na caixinha. `Ctrl+Shift+F11` liga e desliga a passagem.
 - **Caixinha:** ver e controlar a tela ao vivo, som, Bluetooth, rede e Ajustes.
 - **Arquivos:** ver, enviar, baixar, renomear e apagar os arquivos da caixinha, com Lixeira. O FTP liga e desliga por aqui.
 - **Terminal (SSH):** vem desligado. Entra só com uma chave criada neste PC, por um tempo que você escolhe.
-- **Quíron:** falar com o assistente pelo PC, por botão, atalho ou **pelo nome** (desligado de início; o microfone só manda som quando alguém fala, para o servidor de IA da casa). O nome precisa existir no servidor de palavra de ativação (`hey_quiron` ou `kronos`).
+- **Assistente de voz:** falar com ele pelo PC, por botão, atalho ou **pelo nome** (desligado de início; o microfone só manda som quando alguém fala, para o servidor de IA da casa). O nome precisa existir no servidor de palavra de ativação (`hey_quiron` ou `kronos`).
 - **Sem caixinha:** nos Ajustes, para câmeras e casa apenas. Teclado e mouse, tela ao vivo e chamar pelo nome param de verdade.
 - **Aparência:** segue o papel de parede e as cores da caixinha, com o fundo animado. Dá para usar as cores do Windows.
 - **Extensão do navegador:** o app já traz a "Tocar na Caixinha" e a mantém atualizada.

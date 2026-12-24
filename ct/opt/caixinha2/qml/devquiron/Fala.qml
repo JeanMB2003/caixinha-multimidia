@@ -2,7 +2,7 @@ import QtQuick
 import ".."
 import "Textos.js" as T
 // um pedido e a resposta dele: a pessoa a direita, o Quiron a esquerda, e embaixo o que ele fez
-Column { id: f; property var p: ({}); signal repete(string t); width: parent ? parent.width : 400; spacing: 8
+Column { id: f; property var p: ({}); property bool ultima: false; signal repete(string t); width: parent ? parent.width : 400; spacing: 8
     readonly property bool pronto: p.fase === "pronto"; readonly property bool espera: !pronto && !(p.fase === "falar" && p.resposta); readonly property real larg: Math.min(640, width * .84)
     // tocar no pedido escreve ele de novo no campo
     Rectangle { visible: !!f.p.texto || f.pronto; anchors.right: parent.right; width: Math.min(tp.implicitWidth, tp.width) + 36; height: tp.height + 24; radius: 22; bottomRightRadius: 6; color: me.pressed ? Qt.darker(raiz.realce, 1.12) : raiz.realce
@@ -19,6 +19,9 @@ Column { id: f; property var p: ({}); signal repete(string t); width: parent ? p
                 Item { id: fe; required property var modelData; width: tf.width + 28; height: tf.height + 10
                     Rectangle { width: co.width; height: 1; color: Qt.rgba(1, 1, 1, .1) }
                     Icone { y: 9; text: fe.modelData.ensaio ? "science" : fe.modelData.ok ? "check_circle" : "error"; tam: 20; color: fe.modelData.ensaio ? "white" : fe.modelData.ok ? "#37C978" : "#FF8A82" }
-                    Txt { id: tf; x: 28; y: 10; width: Math.min(implicitWidth, f.larg - 64); wrapMode: Text.Wrap; tam: 14; text: T.feito(fe.modelData) } } } } }
+                    Txt { id: tf; x: 28; y: 10; width: Math.min(implicitWidth, f.larg - 64); wrapMode: Text.Wrap; tam: 14; text: T.feito(fe.modelData) } } }
+            // "Qual delas?": tocar responde. Passado o prazo da pergunta, vai a frase inteira
+            Flow { visible: f.ultima && f.pronto && !!f.p.pergunta && !!(f.p.opcoes || []).length; width: visible ? f.larg - 36 : 0; spacing: 8
+                Repeater { model: parent.visible ? f.p.opcoes : []; Ficha { required property var modelData; texto: modelData[0]; onTocou: pq.envia(Date.now() / 1000 < (f.p.ate || 0) ? modelData[0] : modelData[1]) } } } } }
     Txt { visible: f.pronto && !!f.p.via; leftPadding: 6; height: 26; tam: 13; opacity: .75; text: pq.detalhe !== f.p.id ? "Como foi?" : (f.p.via === "regra" ? "Entendeu na hora" : "Precisou pensar") + (f.p.pesquisou ? " e pesquisou na internet" : "") + " · respondeu em " + T.tempo(f.p.tempos)
         MouseArea { anchors.fill: parent; anchors.margins: -8; onClicked: pq.detalhe = pq.detalhe === f.p.id ? -1 : f.p.id } } }

@@ -9,7 +9,7 @@ var OK = "#37C978", ATENCAO = "#E0A21A", ERRO = "#E5534B", ESPERA = "#66FFFFFF"
 
 // camera: quadros grandes ao lado do controle
 var CAM_ORDEM = ["138", "159", "105"]      // da esquerda para a direita. O JavaScript poria os numeros em ordem
-var CAM_QUADROS = { "138": ["flashlight_on", "Holofote"], "159": ["campaign", "Sirene"], "105": ["visibility_off", "Privado"] }
+var CAM_QUADROS = { "138": ["flashlight_on", "Holofote", "Ligado", "Desligado"], "159": ["campaign", "Sirene", "Ligada", "Desligada"], "105": ["visibility_off", "Modo privado", "Ligado", "Desligado"] }
 // camera: linhas que abrem um painel. Opcao que nao esta em nenhum grupo cai em "Mais opções"
 var CAM_GRUPOS = [ { nome: "Imagem", icone: "image", cor: "#3b86dc", dps: ["124", "103", "104", "188"] },
     { nome: "Alertas", icone: "notifications", cor: "#c98a0c", dps: ["134", "106", "139", "161"] },
@@ -49,8 +49,13 @@ function teclas(a) {
 function todasTeclas(a) { return (a.funcoes || []).filter(f => f.tecla) }
 // cada tecla com nome proprio, ou um nome so para o aparelho inteiro
 function varias(a) { return a.tipo === "out" || (a.tipo === "int" || a.tipo === "tom") && Math.max(todasTeclas(a).length, (a.luzes || []).length) > 1 }
+// a luz que a pessoa tocou, pelo numero dela; sem numero, a primeira com tecla
+function luzNum(a, num) { const l = a.luzes || []; return l.find(x => x.num === num) || l.find(x => x.dp) || null }
+// a tecla para mudar nome e comodo. Com o aparelho fora do ar, vale o que a luz guardou
+function daTecla(a, dp) { const k = todasTeclas(a).find(x => x.dp === dp), l = luzDe(a, dp); return k || (l.dp ? Object.assign({}, l, { nome: nomeTecla(a, l) }) : l) }
 function luzDe(a, dp) { return (a.luzes || []).find(l => l.dp === dp) || {} }
 function unica(a) { return !varias(a) && (a.luzes || []).length === 1 ? a.luzes[0] : a }
+function nomeInteiro(a) { return (varias(a) ? a : unica(a)).nome || "" }
 // no quadro, a tecla sem nome vira so "Tecla 2": o nome do aparelho ja esta em cima
 function nomeTecla(a, q) {
     const n = luzDe(a, q.dp).nome || q.nome || "", p = (a.nome || "") + " "
@@ -69,10 +74,24 @@ function estado(a) {
     if (/^Toque para ver/.test(t)) return { cor: ESPERA, texto: "Em repouso" }
     return { cor: ESPERA, texto: "Procurando…" }
 }
+// a medida principal, para o quadro: consumo, ou o primeiro numero com unidade
+function medida(a) { const f = (a.funcoes || []).find(f => f.k === "le" && /\d/.test(String(f.v)) && !(f.v === "0 W")); return !a.ligado || !f || deFabrica(f.nome) && !/[^\d.,\s]/.test(String(f.v)) ? "" : String(f.v) }
 function acesas(ts) { const n = ts.filter(t => t.v === true).length; return n ? n + (n > 1 ? " ligadas" : " ligada") : "tudo desligado" }
 function contaTeclas(n) { return n + (n === 1 ? " tecla" : " teclas") }
 function descobriu(a) {
     const n = todasTeclas(a).length
     return a.tipo === "int" && n ? "É um interruptor de " + contaTeclas(n) : ({ int: "É um interruptor", lam: "É uma lâmpada", tom: "É uma tomada", cor: "É uma cortina", cam: "É uma câmera" })[a.tipo] || "É outro tipo de aparelho"
+}
+// o que pede atencao, do mais urgente ao menos: {icone, cor, nome, sub, curto, ref, num, pagina}
+function avisos(v) {
+    const l = [], ms = v.meus || [], n = a => unica(a).nome || a.nome || ""
+    if (v.caiu) return l
+    ms.filter(a => a.sugere).forEach(a => l.push({ icone: "find_replace", cor: ATENCAO, nome: n(a) + " sumiu e apareceu um parecido", sub: "É do mesmo modelo. Quer colocar no lugar?", curto: n(a) + " sumiu", ref: a.ref, num: "", pagina: "troca" }))
+    ms.filter(a => fora(a) && !a.sugere).forEach(a => l.push({ icone: "wifi_off", cor: ATENCAO, nome: n(a) + " não está respondendo", sub: "Toque para ver o que fazer", curto: n(a) + " fora do ar", ref: a.ref, num: "", pagina: "ap" }))
+    ms.filter(a => !fora(a) && a.tipo !== "cam").forEach(a => {
+        const ts = varias(a) && a.tipo !== "out" ? teclas(a).filter(t => deFabrica(t.nome)) : []
+        if (ts.length) l.push({ icone: "edit", cor: "#3b86dc", nome: "Falta dar nome: " + a.nome, sub: ts.length + " de " + contaTeclas(teclas(a).length) + " ainda sem nome", curto: a.nome + " sem nome", ref: a.ref, num: ts[0].num || luzDe(a, ts[0].dp).num || "", pagina: "ajustes" })
+        else if (!a.pronto) l.push({ icone: "edit", cor: "#3b86dc", nome: "Falta conferir: " + a.nome, sub: "Diga o que ele é e que nome tem", curto: a.nome + " sem conferir", ref: a.ref, num: "", pagina: "tipo" }) })
+    return l
 }
 function limpo(s) { return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim() }

@@ -20,9 +20,9 @@ def diz(t, marca, **k):
     r = un("quiron.sock", json.dumps({"faz": "pede", "texto": t, "ensaio": False, "marca": marca, **k}) + "\n", lambda x: any(p.get("marca") == marca and p["fase"] == "pronto" for p in json.loads(x)["estado"]["pedidos"]))
     return next(p for p in json.loads(r)["estado"]["pedidos"] if p.get("marca") == marca)["resposta"]
 def foto(n): return tela(f"foto {V}/fotos/{n}.png")
-foto("1-inicio"); v("abre Tuya Local", tela("faz abrir devtuya") == "ok"); time.sleep(4); foto("2-tuya")
+foto("1-inicio"); v("Tuya Local abre a Casa", tela("faz abrir tuya local") == "ok"); time.sleep(4); foto("2-tuya")
 r = diz("acende o corredor", "m1"); v("Quiron acende, motor confirma", dps()["3"] is True, r); time.sleep(1); foto("3-tuya-aceso")
-r = diz("abre o Quíron", "m0"); v("abre o app Quiron por voz", r == "Abrindo o Quíron.", r); time.sleep(4); foto("4-quiron")
+r = diz("abre o Quíron", "m0"); v("abre o app Quiron por voz", r == "Abrindo o assistente de voz.", r); time.sleep(4); foto("4-quiron")
 r = diz("abre a gaveta", "m2"); time.sleep(2); foto("5-gaveta"); v("Quiron manda na tela", "Gaveta" in r, r)
 r = diz("tem algum aviso", "m3"); v("le os avisos pela tela", bool(r) and "não aceitou" not in r and "Abri os avisos" not in r, r)
 r = diz("quais luzes estão acesas", "m4"); v("mesmo estado no Quiron", "Corredor" in r, r)

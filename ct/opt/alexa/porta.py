@@ -36,7 +36,7 @@ def instante(e):
         try:
             urllib.request.urlopen(q, timeout=3).close()
         except OSError as x:
-            print("instante", type(x).__name__, flush=True)
+            print("instante", type(x).__name__, type(getattr(x, "reason", None)).__name__, flush=True)
     threading.Thread(target=f, daemon=True).start()
 
 

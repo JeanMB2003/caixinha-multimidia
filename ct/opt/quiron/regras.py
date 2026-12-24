@@ -370,7 +370,7 @@ def entende(frase, ls, lembra=None):
     if junto != frase:
         frase, o = junto, arruma(junto)
     p = plano(o)
-    if re.fullmatch(rf"(?:{CHAMA[1:]})?(?:abr[aei]\w*|mostr\w*) (?:(?:o|no) )?(?:(?:app|aplicativo|programa|tela|pagina) (?:d?[oe] )?)?(?:dev\W* ?)?(?:qui?ron|kiron|kyron|quirom|quirum|kirum|quiro|kiro)(?: (?:por favor|ai|agora))?", p):      # aqui o nome e o app, nao a pessoa chamando
+    if re.fullmatch(rf"(?:{CHAMA[1:]})?(?:abr[aei]\w*|mostr\w*) (?:(?:o|no) )?(?:(?:app|aplicativo|programa|tela|pagina) (?:d?[oe] )?)?(?:dev\W* ?)?(?:qui?ron|kiron|kyron|quirom|quirum|kirum|quiro|kiro|assistente(?: de voz)?)(?: (?:por favor|ai|agora))?", p):      # aqui o nome e o app, nao a pessoa chamando
         return [{"faz": ("abrir_app", {"nome": "Quíron"})}]
     if re.search(rf"\b(?:{LIGA}|{APAGA})\b", p) and not re.match(TOCA + r"\b", re.sub(CHAMA, "", p)):      # "cozinha, sala e banheiro": a virgula separa as lampadas
         o = arruma(re.sub(r"\s*[,;]\s*(?:e\s+)?(?=\S)", " e ", frase))

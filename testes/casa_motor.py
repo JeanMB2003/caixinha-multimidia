@@ -20,11 +20,12 @@ sys.path[:0] = [R + "/caixinha-web", R + "/dispositivos"]
 
 class Fio:
     """No lugar de fio.py: o aparelho e um dicionario e confirma depois de um instante."""
-    VALS = {"luz3": {"1": True, "2": False, "3": True}, "lamp": {"20": True, "21": "white", "22": 604, "23": 500, "24": "000003e803e8"}, "toma": {"1": True}, "fora": {}, "novo": {"1": False, "2": False, "3": False}}
+    VALS = {"luz3": {"1": True, "2": False, "3": True}, "lamp": {"20": True, "21": "white", "22": 604, "23": 500, "24": "000003e803e8"}, "toma": {"1": True}, "fora": {}, "novo": {"1": False, "2": False, "3": False},
+            "olho": {"138": False, "159": False, "160": 60, "105": False, "124": "auto", "134": True, "119": "1", "116": True, "178": "", "110": "x"}}
     surdo, recebidos = False, []
 
     def __init__(self, a, acha, avisa):
-        self.a, self.avisa, self.vals, self.ligado, self.texto, self.desde, self.olhado = a, avisa, dict(self.VALS[a["id"]]), a["id"] != "fora", "Ligado direto", time.monotonic(), 0
+        self.a, self.avisa, self.vals, self.ligado, self.texto, self.desde, self.olhado = a, avisa, dict(self.VALS[a["id"]]), a["id"] not in ("fora", "olho"), "Toque para ver" if a["id"] == "olho" else "Ligado direto", time.monotonic(), 0
 
     def manda(self, c):
         self.recebidos.append((self.a["id"], c))
@@ -39,9 +40,12 @@ class Fio:
         return self.vals
 
     def acorda(self):
-        pass
+        if self.a["id"] == "olho":
+            self.ligado, self.texto = True, "Ligado direto"
+            threading.Timer(.1, self.avisa, (self, [])).start()
 
-    fecha = acorda
+    def fecha(self):
+        pass
 
 
 class Escuta:
@@ -57,7 +61,8 @@ MEUS = {"r1": {**K, "id": "luz3", "nome": "Interruptor da frente", "tipo": "int"
             "1": {"num": "aa01", "nome": "Lâmpada Cozinha"}, "2": {"num": "aa02", "nome": "Spot"}, "3": {"num": "aa03", "nome": "Corredor", "area": "Corredor"}}},
         "r2": {**K, "id": "lamp", "nome": "Lâmpada do quarto", "tipo": "lam", "area": "Quarto", "teclas": {"20": {"num": "aa04"}}},
         "r3": {**K, "id": "toma", "nome": "Cafeteira", "tipo": "tom", "area": "Cozinha", "teclas": {"1": {"num": "aa05"}}},
-        "r4": {**K, "id": "fora", "nome": "Spot", "tipo": "int", "area": "Quintal", "teclas": {"1": {"num": "aa06"}}}}
+        "r4": {**K, "id": "fora", "nome": "Spot", "tipo": "int", "area": "Quintal", "teclas": {"1": {"num": "aa06"}}},
+        "r5": {**K, "id": "olho", "nome": "Câmera Garagem", "tipo": "cam", "area": "Garagem", "teclas": {}, "pontos": [{"id": "p1", "n": "2", "nome": "Portão", "apelidos": []}]}}
 json.dump(MEUS, open(pasta + "/aparelhos.json", "w"))
 os.environ.update(DISP_DADOS=pasta, DISP_SOQUETE=SOQ, CXWEB_MOTOR=SOQ, CREDENTIALS_DIRECTORY=pasta, STATE_DIRECTORY=pasta, CXWEB_VAR=pasta, CXWEB_BT=R + "/caixinha-bt", CXWEB_MULTI=R + "/multimidia", CXWEB_CX="http://127.0.0.1:9", CXWEB_PC="http://127.0.0.1:9")
 import dados  # noqa: E402
@@ -129,7 +134,24 @@ confere("cor", luz("aa04", True, cor="#00ff00")[0] == 200 and Fio.recebidos[-1] 
 confere("tom", luz("aa04", True, tom=.25)[0] == 200 and Fio.recebidos[-1] == ("lamp", {"20": True, "21": "white", "23": 250}) and uma("aa04")["cor"] == "" and uma("aa04")["tom"] == .25)
 n = len(Fio.recebidos)
 confere("ja estava assim: nao manda de novo", luz("aa01", True)[0] == 200 and len(Fio.recebidos) == n)
-confere("tomada, inventada, sumida e pedido torto nao passam", [luz(*x)[0] for x in (("aa05", False), ("zz", True), ("aa06", True), ("aa01", 1))] == [400, 400, 409, 400] and len(Fio.recebidos) == n)
+confere("inventada, sumida e pedido torto nao passam", [luz(*x)[0] for x in (("zz", True), ("aa06", True), ("aa01", 1))] == [400, 409, 400] and len(Fio.recebidos) == n)
+toma = lambda: next(x for x in ve()["casa"]["tomadas"] if x["id"] == "aa05")      # noqa: E731
+era = toma()["on"]
+confere("tomada liga e desliga, confirmada", all(luz("aa05", v)[0] == 200 and Fio.recebidos[-1] == ("toma", {"1": v}) and toma()["on"] == v for v in (not era, era)) and toma()["tm"] and not uma("aa01")["tm"])
+n = len(Fio.recebidos)
+confere("tomada so liga e desliga", luz("aa05", True, brilho=50)[0] == 400 and len(Fio.recebidos) == n)
+cm = lambda **d: pede("/api/camera", {"id": "r5", **d}, ck)[0]      # noqa: E731
+tuya = lambda: ve()["casa"]["cameras"][0]      # noqa: E731
+op = lambda dp: next(o["v"] for o in tuya()["opcoes"] if o["dp"] == dp)      # noqa: E731
+da = lambda: [c for i, c in Fio.recebidos if i == "olho"]      # noqa: E731
+confere("camera: acorda e liga o holofote", tuya()["sit"] == "dorme" and cm(faz="muda", dp="138", v=True) == 200 and da() == [{"138": True}] and op("138") is True)
+confere("camera: sirene so com o sim; desliga direto", cm(faz="muda", dp="159", v=True) == 409 and len(da()) == 1 and cm(faz="muda", dp="159", v=True, sim=True) == 200 and op("159") is True and cm(faz="muda", dp="159", v=False) == 200 and op("159") is False)
+confere("camera: volume e noite", cm(faz="muda", dp="160", v=25) == 200 and cm(faz="muda", dp="124", v="ir_mode") == 200 and (op("160"), op("124")) == (25, "ir_mode"))
+k = len(da())
+confere("camera: o que nao e da lista nao sai", [cm(faz="muda", dp=d, v=v) for d, v in (("110", "y"), ("116", True), ("138", "on"), ("160", 200))] == [400] * 4 and len(da()) == k)
+confere("camera: gira e o motor manda parar", [pede("/api/gira", {"cam": "r5", "para": p}, ck)[0] for p in ("cima", "para")] == [200, 200] and time.sleep(.6) is None and da()[k:] == [{"119": "1"}, {"116": True}])
+confere("camera: vai para a posicao", cm(faz="vai", posicao="p1") == 200 and time.sleep(.4) is None and json.loads(da()[-1]["178"]) == {"type": 3, "data": {"mpId": "2"}})
+n = len(Fio.recebidos)
 confere("nada alem de luz chega ao motor", all(400 <= pede("/api/" + r, {"ref": "r1", "faz": "tira"}, ck)[0] < 500 for r in ("tira", "qr", "configura", "manda", "luz")) and set(m.meus) == set(MEUS))
 Fio.surdo = True
 confere("aparelho que nao confirma: avisa", luz("aa02", True) [:2] == (409, {"erro": "Spot não respondeu"}) and not uma("aa02")["on"])

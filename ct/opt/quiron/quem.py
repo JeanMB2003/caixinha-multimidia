@@ -4,6 +4,7 @@ import json
 import os
 import re
 
+import chamado
 import lugares
 
 CAMPOS = {"nome": 24, "jeito": 300, "faz": 300, "regras": 500}
@@ -41,10 +42,11 @@ def guarda(d):
 
 
 def apresenta(q):
-    """O comeco da conversa com a IA. Sem nada escrito, e o Quiron de sempre."""
+    """O comeco da conversa com a IA. Sem nome escrito, vale o da palavra que chama."""
     q = q or {}
+    nome = chamado.nome(q)
     jeito = "" if q.get("jeito") else ": simpático, esperto e bem-humorado"
-    t = (f"Seu nome é {q['nome']}. Você é assistente de voz de uma casa brasileira{jeito}. " if q.get("nome") else f"Você é o Quíron, assistente de voz de uma casa brasileira{jeito}. ")
+    t = (f"Seu nome é {nome}. Você é assistente de voz de uma casa brasileira{jeito}. " if q.get("nome") or nome != chamado.PADRAO else f"Você é o Quíron, assistente de voz de uma casa brasileira{jeito}. ")
     for k, rotulo in (("jeito", "Quem você é e o seu jeito"), ("faz", "O que você faz"), ("regras", "Instruções de quem mora na casa")):
         if q.get(k):
             t += f"{rotulo}: {' '.join(q[k].split())}{'' if q[k][-1] in '.!?' else '.'} "

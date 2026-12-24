@@ -63,8 +63,9 @@ Item { id: c
                 Redondo { visible: c.pag === "calendario"; icone: "chevron_left"; tam: 44; onTocou: pl.item.anda(-1) } Redondo { visible: c.pag === "calendario"; icone: "chevron_right"; tam: 44; onTocou: pl.item.anda(1) }
                 BotaoTexto { visible: !!c.ajuste[c.pag]; height: 44; icone: "tune"; texto: "Mais ajustes"; onTocou: acoes.faz("ajustes", c.ajuste[c.pag]) }
                 BotaoTexto { visible: !!c.dentro && c.dentro.editando; height: 44; icone: "check"; texto: "Pronto"; destaque: true; onTocou: c.dentro.edita() }
-                Redondo { visible: !!c.dentro && c.dentro.deck && !c.dentro.editando; icone: "edit"; tam: 44; onTocou: c.dentro.edita() }
-                Redondo { visible: !!c.dentro; icone: "picture_in_picture_alt"; tam: 44; onTocou: { var v = c.dentro.luz || c.dentro.tela; raiz.central = false; acoes.faz("casa_solta", v) } }
+                Redondo { visible: !!c.dentro && c.dentro.arruma && !c.dentro.editando; icone: "edit"; tam: 44; onTocou: c.dentro.edita() }
+                Redondo { visible: !!c.dentro && !!c.dentro.topo; icone: visible ? c.dentro.topo : ""; tam: 44; onTocou: c.dentro.tocaTopo() }
+                Redondo { visible: !!c.dentro; icone: "picture_in_picture_alt"; tam: 44; onTocou: { var v = c.dentro.onde || c.dentro.tela; raiz.central = false; acoes.faz("casa_solta", v) } }
                 BotaoTexto { visible: c.pag === "links"; height: 44; icone: pl.item && pl.item.editando ? "check" : "dashboard_customize"; texto: pl.item && pl.item.editando ? "Pronto" : "Organizar"; destaque: !!pl.item && !!pl.item.editando; onTocou: pl.item.editando = !pl.item.editando }
                 Redondo { visible: c.pag === "relogio"; icone: "bedtime"; tam: 44; onTocou: { raiz.central = false; descansa.abre() } }
                 Redondo { visible: c.pag === "links" || c.pag === "cams" || !!c.telas[c.pag]; icone: "open_in_full"; tam: 44; onTocou: { var a = c.appDe; raiz.central = false; raiz.mostra(a, "cheia") } }

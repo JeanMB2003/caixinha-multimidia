@@ -46,7 +46,11 @@
     <div class="cartao tres aneis3"></div>
     <div class="cartao discos"><h3>Armazenamento</h3><div class="barras wdiscos"></div></div>
     <div class="cartao maqs"><h3>Contêineres <em class="nmaqs"></em></h3><div class="lista wmaqs comandos"></div></div></div></section>
-  <section class="pag" id="p-casa" aria-label="Casa"><div class="miolo"><h2 class="comlapis"><span>Casa <small id="nluzes"></small></span><button class="red" id="lapis" aria-pressed="false" aria-label="Trocar nomes das luzes"><i aria-hidden="true">edit</i></button></h2><div class="fichas" id="areas"></div><div class="quadros" id="luzes"></div><div id="resto"></div></div></section>
+  <section class="pag" id="p-casa" aria-label="Casa"><div class="miolo">
+    <div class="ctopo"><h2>Casa <small id="nluzes"></small></h2><button class="red forte" id="cmais" aria-label="Adicionar aparelho" hidden><i aria-hidden="true">add</i></button><button class="red" id="lapis" aria-pressed="false" aria-label="Trocar nomes das luzes"><i aria-hidden="true">edit</i></button><div class="duas" role="group" aria-label="O que mostrar"><button data-aba="deck">Meu deck</button><button data-aba="tudo">Tudo</button></div></div>
+    <div id="ctudo" class="pilha"><div id="cavisos"></div><div class="cbusca"><label><i aria-hidden="true">search</i><input id="cbusca" type="search" placeholder="Buscar por nome ou cômodo" autocomplete="off" enterkeyhint="search" aria-label="Buscar por nome ou cômodo"></label><div class="fichas" id="areas"></div></div><div class="comodos" id="luzes"></div></div>
+    <div id="cdeck" hidden><div class="pilha"><div class="cartao" id="dmusica"><div class="capa"><i aria-hidden="true">music_note</i><img id="dcapa" alt="" hidden></div><div class="nomes"><b id="dtitulo"></b><small id="dartista"></small></div><button class="red" data-mus="Previous" aria-label="Anterior"><i aria-hidden="true">skip_previous</i></button><button class="red forte" data-mus="PlayPause" aria-label="Tocar ou pausar"><i class="toca" aria-hidden="true">play_arrow</i></button><button class="red" data-mus="Next" aria-label="Próxima"><i aria-hidden="true">skip_next</i></button></div><div id="dluzes"></div><p class="nada" id="dvazio" hidden>Seu deck está vazio. Toque no lápis para escolher.</p></div></div>
+  </div></section>
   <section class="pag" id="p-cameras" aria-label="Câmeras"><div class="miolo"><h2>Câmeras <small id="cdiz"></small></h2>
     <div class="fichas" id="cabas" role="tablist"></div><div class="fichas" id="ccams"></div>
     <div id="cvivo" class="pilha"><div class="cams" id="cams"></div><div class="ferramentas" id="cferra"></div><div class="cartao"><h3>Alertas de hoje</h3><div class="lista fotos" id="alertas"></div></div></div>
@@ -77,6 +81,6 @@
     <p id="erro" role="alert"></p>
   </div>
 </form>
-<script src="/vivo.js"></script><script src="/app.js"></script><script src="/cameras.js"></script><script src="/links.js"></script><script src="/musica.js"></script><script src="/grade.js"></script>
+<script src="/vivo.js"></script><script src="/app.js"></script><script src="/cameras.js"></script><script src="/casa.js"></script><script src="/qr.js"></script><script src="/aparelhos.js"></script><script src="/links.js"></script><script src="/musica.js"></script><script src="/grade.js"></script>
 </body>
 </html>

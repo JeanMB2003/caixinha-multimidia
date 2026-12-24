@@ -41,7 +41,30 @@ CAUDA_NAO = re.compile(r"\b(?:nao|sem)\b")
 FEZ = {"diri": "diret", "escr": "autor", "cant": "voz", "inve": "criador", "cria": "inventor|autor", "fund": "criador", "gove": "presidente|prefeit", "trei": "tecnic"}      # quem dirigiu -> "e o diretor"
 
 
+CONTA = " Se os resultados falam do que foi perguntado, conte direto o que eles dizem, sem falar antes que não achou."      # so em pergunta aberta: com ela, "quanto ela ganhou?" saia com outra coisa no lugar de "não achei"
+MAS = re.compile(r"((?:[^.!?]|\b(?:Dra?|Sra?|Sta?|Prof)\.)+?)(?:,? mas |[.!] (?:Mas )?(?=(?:os resultados|a pesquisa|a busca) ))(?:olha,? )?(?:(?:eu )?(?:vi|achei|encontrei|sei|li|parece|consta) que |(?:os resultados|a pesquisa|a busca) (?:mostram?|diz(?:em)?|indicam?|falam?|mencionam?) que )?(.+)", re.S | re.I)
+DADO_CERTO = re.compile(r"\b(?:quem|quant[oa]s?|quando|onde|que (?:horas?|dias?|ano|mes|idade|data)|idade|altura|peso|precos?|custa|valor|data)\b")
+
+
+def direto(pergunta, t):
+    """"Não achei nada sobre a Dra. Nita, mas vi que a Anitta faz a Dra. Nita no jogo.": ele achou, entao fica so o que achou.
+    Se faltou justamente o dado pedido (o preco, a data, o nome), o "não achei" e verdade e fica."""
+    p, m = plano(pergunta), MAS.match(t)
+    if not m or not NAO_ACHOU.search(plano(m[1])) or DADO_CERTO.search(p) or busca.muda(p):
+        return t
+    achou = re.split(r"(?<!Dr)(?<!Dra)(?<!Sr)(?<!Sra)[.!?](?:\s|$)", m[2])[0]
+    tem = pesquisa_ia.raizes(achou)
+    pede = re.search(r"\b(?:qual|quais|que) (?:e |sao |foi )?(?:(?:o|a|os|as) )?(\w{4,})", p)      # "em qual rádio": tem de falar de radio
+    if CAUDA_NAO.search(plano(achou)) or not pesquisa_ia.raizes(p) & tem or pede and pede[1][:4] not in tem:
+        return t
+    return m[2][0].upper() + m[2][1:]
+
+
 def sem_contradizer(pergunta, t):
+    return direto(pergunta, _quem_fez(pergunta, t))
+
+
+def _quem_fez(pergunta, t):
     """"Nao achei quem dirigiu. O filme foi dirigido pelo Walter Salles.": fica so a resposta. Se o que vem depois nao responde o que foi perguntado, nao mexe."""
     m = re.match(r"(.+?[.!?])\s+(?=[A-ZÀ-Ý])(.+)", t)
     p = plano(pergunta)
@@ -137,9 +160,13 @@ def _pede(metodo, caminho, corpo=None, prazo=20):
         c.close()
 
 
-def na_placa():
+SEM_INTERNET = "Estou sem internet agora. Tente daqui a pouco."
+SEM_PREVISAO = "Não consegui ver a previsão do tempo agora."
+
+
+def na_placa(prazo=3):
     """Nome do modelo que ja esta carregado, ou "" se nenhum."""
-    l = _pede("GET", "/api/ps", prazo=3).get("models") or []
+    l = _pede("GET", "/api/ps", prazo=prazo).get("models") or []
     return l[0]["name"] if l else ""
 
 
@@ -164,10 +191,10 @@ def pensa(texto, luzes=(), agora=None, antes=(), papo=True, pontos=(), meus=(), 
     if papo or pesquisa:
         try:
             if t := clima.responde(pesquisa or texto):
-                return {**_so_diz(qual, t), "web": True}
+                return {**_so_diz(qual, t), "web": True, "cartao": clima.cartao(pesquisa or texto)}
         except OSError as e:
             print("clima", type(e).__name__, flush=True)
-            return _so_diz(qual, "Não consegui ver a previsão do tempo agora.")
+            return _so_diz(qual, SEM_PREVISAO)
     if pesquisa or q and muda and not DA_CASA.search(fala):
         if r := _pesquisa(qual, texto, q, agora, eu, limpas):
             return r
@@ -269,13 +296,17 @@ def _pesquisa(qual, texto, q, agora, eu, antes=(), pronta=None):
     return r
 
 
+ao_pesquisar = lambda: None      # quem conduz o pedido troca, para a tela dizer "Procurando"
+
+
 def _le(qual, texto, q, agora, eu, pronta=None, so_parecido=False):
+    ao_pesquisar()
     try:
         achados = pronta() if pronta else busca.procura(busca.com_ano(q, agora.tm_year))
     except OSError as e:
         print("pesquisa", type(e).__name__, flush=True)
         return None
-    nome = busca.parecido(texto, achados)
+    crus, nome = achados, busca.parecido(texto, achados)
     if so_parecido and not nome:      # sem um nome quase igual, a resposta seria sobre a pergunta anterior
         return None
     if nome:
@@ -284,8 +315,8 @@ def _le(qual, texto, q, agora, eu, pronta=None, so_parecido=False):
     if not conta:
         achados, conta = datas.marca(f"{texto} {q}", achados, agora)
     achados = busca.do_assunto(q, achados)      # depois das datas: "Grand Theft Auto VI" nao cita "GTA", mas e quem traz o ano
-    r = _chama(qual, [{"role": "system", "content": eu + LIDO}, {"role": "user", "content": f"Hoje é {time.strftime('%d/%m/%Y', agora)}.\nPergunta: {texto}\n\nResultados da busca:\n" + "\n".join(f"{i}. {x}" for i, x in enumerate(achados, 1)) + (f"\n\n{conta}" if conta else "")}])
-    return {**r, "chamadas": [], "faltam": [], "web": True, "texto": datas.na_resposta(sem_contradizer(texto, re.sub(r"\(?(?:https?://|www\.)\S+", "", r["texto"])), conta)}
+    r = _chama(qual, [{"role": "system", "content": eu + LIDO + ("" if DADO_CERTO.search(plano(texto)) else CONTA)}, {"role": "user", "content": f"Hoje é {time.strftime('%d/%m/%Y', agora)}.\nPergunta: {texto}\n\nResultados da busca:\n" + "\n".join(f"{i}. {x}" for i, x in enumerate(achados, 1)) + (f"\n\n{conta}" if conta else "")}])
+    return {**r, "chamadas": [], "faltam": [], "web": True, "cartao": busca.cartao(busca.do_assunto(q, crus)), "texto": idade.garante(conta, datas.na_resposta(sem_contradizer(texto, re.sub(r"\(?(?:https?://|www\.)\S+", "", r["texto"])), conta))}
 
 
 def _so_se_falou(f, fala):

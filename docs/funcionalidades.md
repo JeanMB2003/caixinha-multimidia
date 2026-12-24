@@ -71,7 +71,7 @@ ou com o mouse do PC pelo Lan Mouse.
 
 ## Voz (opcional)
 - Painel do Quíron (antes "Kronos"): sobe ao chamar, mostra o que entendeu e acompanha a resposta palavra por palavra. O **X** cala.
-- Ajustes > **Microfone** e Ajustes > **Voz**: entrada, sensibilidade, palavra de ativação, voz da resposta e pessoas.
+- Ajustes > **Microfone** e app **Assistente de voz** > Ajustes: entrada, sensibilidade, palavra de ativação, voz da resposta e pessoas.
 - Como montar: [voz.md](voz.md).
 
 ## Modo descanso

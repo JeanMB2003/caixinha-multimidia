@@ -18,7 +18,7 @@ Publica via MQTT Discovery o dispositivo "Caixinha Bluetooth" no Home Assistant:
   - switch  "Saida do MPD"             -> liga/desliga o som do MPD (Music Assistant)
 
 A central multimidia (multimidia.py) usa a mesma logica pela API local
-http://127.0.0.1:8095 (GET /estado, POST /comando {"comando": ..., "valor": ...}).
+http://127.0.0.1:8095 (GET /estado, POST /comando {"comando": ..., "valor": ...}, GET e POST /links).
 
 Pareamento: este servico registra um agente no bluez (DisplayYesNo). Quando um
 aparelho pede confirmacao, o PIN vai para o HA e para a tela; quem responder
@@ -1391,8 +1391,48 @@ def midia_devolve(itens):
 
 
 class Api(BaseHTTPRequestHandler):
+    """So para os programas da caixinha. Site aberto no navegador dela nao entra: navegador manda Origin ou Sec-Fetch-Site,
+    e um nome de site apontado para ca chega no Host."""
+    LINKS_MAX = 64 * 1024
+
     def log_message(self, *a):
         pass
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        h = self.headers.get_all("Host") or []
+        if len(h) == 1 and re.fullmatch(r"(127\.0\.0\.1|localhost)(:\d{1,5})?", h[0].strip(), re.I) and "Origin" not in self.headers and "Sec-Fetch-Site" not in self.headers:
+            return True
+        self.close_connection = True
+        self._json({"erro": "Acesso recusado"}, 403)
+        return False
+
+    def _links(self, d=None):
+        """Os mesmos links e as mesmas regras do /pc/links, para a pagina web."""
+        import pc_mais
+        try:
+            self._json(pc_mais.links(d, central_acao))
+        except pc_mais.Falha as e:
+            self._json({"erro": str(e)}, 409)
+        except (ValueError, TypeError, AttributeError):
+            self._json({"erro": "Pedido inválido"}, 400)
+
+    def _links_post(self):
+        if self.headers.get_content_type() != "application/json" or "Content-Type" not in self.headers:
+            return self._json({"erro": "Pedido inválido"}, 415)
+        n = self.headers.get("Content-Length") or ""
+        if not re.fullmatch(r"[0-9]{1,18}", n):
+            return self._json({"erro": "Pedido inválido"}, 400)
+        if int(n) > self.LINKS_MAX:
+            return self._json({"erro": "Pedido grande demais"}, 413)
+        try:
+            d = json.loads(self.rfile.read(int(n)))
+        except (ValueError, RecursionError):
+            d = None
+        if not isinstance(d, dict) or not d:
+            return self._json({"erro": "Pedido inválido"}, 400)
+        self._links(d)
 
     def _vivo(self):
         """A conexao fechada do outro lado fica pronta para ler, e vazia."""
@@ -1428,10 +1468,14 @@ class Api(BaseHTTPRequestHandler):
                 self._json(casa_pc.le(q.get("v", [None])[0], int(q.get("espera", ["0"])[0])))
             except (ValueError, OSError):
                 self.close_connection = True
+        elif self.path == "/links":
+            self._links()
         else:
             self._json({"erro": "?"}, 404)
 
     def do_POST(self):
+        if self.path == "/links":
+            return self._links_post()
         if self.path == "/casa":
             import casa_pc
             try:

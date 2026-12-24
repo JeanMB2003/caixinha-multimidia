@@ -3,8 +3,8 @@ import ".."
 import "../pecas"
 import "Tipos.js" as T
 // uma tecla: nome, comodo, o que ela liga e um teste
-Folha { id: f; property var a: ({}); property string dp; property string uso: "luz"; readonly property var q: T.todasTeclas(a).find(k => k.dp === dp) || ({}); titulo: (a.tipo === "out" ? "Função " : "Tecla ") + dp
-    function abre(d) { dp = d; const k = T.todasTeclas(a).find(k => k.dp === d) || {}; no.carrega(k); uso = k.uso || "luz"; aberta = true }
+Folha { id: f; property var a: ({}); property string dp; property string uso: "luz"; readonly property var q: T.daTecla(a, dp); titulo: (a.tipo === "out" ? "Função " : "Tecla ") + dp
+    function abre(d) { dp = d; const k = T.daTecla(a, d); no.carrega(k); uso = k.uso || "luz"; aberta = true }
     Nomes { id: no; ref: f.a.ref || ""; dp: f.dp; dica: f.uso === "tomada" ? "Ex.: Cafeteira" : "Ex.: Varanda" }
     Txt { text: "O que esta tecla liga"; tam: 14; opacity: .85 }
     Fichas { opcoes: [["luz", "Luz"], ["tomada", "Tomada"], ["nao", "Nada"]]; valor: f.uso; onMudou: v => f.uso = v }

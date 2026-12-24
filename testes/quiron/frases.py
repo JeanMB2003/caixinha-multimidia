@@ -78,7 +78,7 @@ CASOS = {
     "Acende os potes da sala.": "acende r3.20", "Apaga o esporte.": "apaga r3.20", "Aceita o spot da sala.": "acende r3.20", "Toca esporte fino": "toca esporte fino",
     "Passe uma música.": "proxima", "Pula uma música": "proxima",
     # o proprio app, com o nome novo, o antigo e o que o Whisper escreve
-    "Abre o Quíron.": "abre Quíron", "Quíron, abre o Quíron": "abre Quíron", "Hey Quíron, abre o app do Quíron": "abre Quíron", "abre o DEV: Quíron": "abre Quíron", "Abre o Dev Quíron, por favor": "abre Quíron", "abrir Kiro": "abre Quíron", "Quíron, abre o relógio": "abre relógio", "abre o relógio, Quíron": "abre relógio",
+    "Abre o Quíron.": "abre Quíron", "Quíron, abre o Quíron": "abre Quíron", "Hey Quíron, abre o app do Quíron": "abre Quíron", "abre o DEV: Quíron": "abre Quíron", "Abre o Dev Quíron, por favor": "abre Quíron", "abrir Kiro": "abre Quíron", "Abre o assistente de voz.": "abre Quíron", "abre o app assistente de voz, por favor": "abre Quíron", "Hey Quíron, abre o assistente": "abre Quíron", "Quíron, abre o relógio": "abre relógio", "abre o relógio, Quíron": "abre relógio",
     "Acende ao luz da sala.": "acende r3.20", "Apaga o luz do quarto.": "apaga r2.20", "Apagá-los do quarto.": "apaga r2.20",
     "Abrias Cameras": "abre Cameras", "Pausa, música.": "pausar", "Acendê-la da sala.": "acende r3.20",
     # duas lampadas, dizendo "lampada" nas duas

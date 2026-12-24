@@ -7,9 +7,11 @@ Com a sessao (cookie):
   GET  /api/papel, /api/capa, /api/camera/<id>.jpg?h=, /api/alerta/<id>.jpg|.mp4
   GET  /api/dia?cam=&dia=AAAA-MM-DD, /api/eventos?antes=&tipo=, /api/momento/<cam>.png?t=, /api/gravacao/<cam>.mp4?de=&ate=[&baixa=1]
   GET  /api/achados?q=        resposta da busca de musica (pedida por /api/buscamus)
-  POST /api/musica|volume|saida|luz|nome|abrir|arrumacao|grade|link|maquina|gira|buscamus|tocamus|filamus, /api/sair {todos}
+  GET  /api/aparelhos?v=&espera=   cadastro, ajustes e avisos dos aparelhos; espera ate 20 s por novidade
+  POST /api/musica|volume|saida|luz|nome|abrir|arrumacao|grade|deck|link|maquina|gira|camera|cortina|buscamus|tocamus|filamus, /api/sair {todos}
+  POST /api/aparelhos {faz}        os pedidos de caixinha-bt/aparelhos_pc.py, no nome da sessao. Trocar, desfazer, tirar e apagar so com "certeza"
 
-Conteiner: ligar, desligar, reiniciar e forcar a parada (maquinas_web.py). Nada que desligue o servidor, nada de apagar, e nem portao ou fechadura.
+Conteiner: ligar, desligar, reiniciar e forcar a parada (maquinas_web.py). Nada que desligue o servidor, nada de apagar, e nem fechadura. Portao so abre com "sim".
 """
 import ipaddress
 import json
@@ -143,6 +145,9 @@ class H(BaseHTTPRequestHandler):
             return self._manda(401, {"erro": "Entre primeiro"})
         if rota == "/api/estado":
             return self._manda(200, self.casa.estado())
+        if rota == "/api/aparelhos":
+            r = self.casa.aparelhos(dono, {k: v[0] for k, v in q.items()})
+            return self._manda(200, r) if self.porta.dono(self._chave()) else self._manda(401, {"erro": "Entre primeiro"})      # saiu enquanto esperava
         if rota == "/api/capa":
             b = self.casa.musica.capa
             return self._manda(200, b, "image/jpeg", {"Cache-Control": "private, max-age=86400"}) if b else self._manda(404, {"erro": "Sem capa"})
@@ -311,9 +316,10 @@ class H(BaseHTTPRequestHandler):
             return self._manda(401, {"erro": "Entre primeiro"})
         if rota == "sair":
             self.porta.sai(dono, d.get("todos") is True)
+            self.casa.saiu(dono)
             return self._manda(200, {"ok": True}, extra=self._cookie("", 0))
         try:
-            self._manda(*self.casa.faz(rota, d))
+            self._manda(*self.casa.faz(rota, d, dono))
         except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
             print(f"[comando] {rota}: {type(e).__name__}", flush=True)
             self._manda(502, {"erro": "Não deu certo, tente de novo"})

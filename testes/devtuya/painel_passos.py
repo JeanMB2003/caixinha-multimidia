@@ -11,6 +11,7 @@ saida = open(V + "/passos.txt", "w", buffering=1)
 
 class Roda:
     dv = win = None
+    marca = staticmethod(lambda x: x.property("telas") is not None and x.property("pagina") is not None and x.property("dentro") is not True)      # como achar a pagina do app
 
     def todos(s, x):
         yield x
@@ -20,7 +21,7 @@ class Roda:
         for w in QGuiApplication.topLevelWindows():
             if hasattr(w, "contentItem"):
                 for x in s.todos(w.contentItem()):
-                    if x.property("telas") is not None and x.property("pagina") is not None: s.dv, s.win = x, w; return True
+                    if s.marca(x): s.dv, s.win = x, w; return True
         return False
 
     def vistos(s): return [x for x in s.todos(s.dv) if x.isVisible() and x.width() > 0]
@@ -85,9 +86,10 @@ r = Roda()
 def abre():
     for _ in range(80):
         try:
-            s = socket.socket(socket.AF_UNIX); s.connect(os.environ["XDG_RUNTIME_DIR"] + "/caixinha2.sock"); time.sleep(3); s.sendall(b"faz abrir devtuya"); s.settimeout(5); saida.write("abrir: %s\n" % s.recv(200)); return
+            s = socket.socket(socket.AF_UNIX); s.connect(os.environ["XDG_RUNTIME_DIR"] + "/caixinha2.sock"); time.sleep(3); s.sendall(b"faz abrir " + g.get("APP", "devtuya").encode()); s.settimeout(5); saida.write("abrir: %s\n" % s.recv(200)); return
         except OSError: time.sleep(.3)
 g = {}; exec(compile(open(sys.argv[1]).read(), sys.argv[1], "exec"), g)
+if "MARCA" in g: r.marca = g["MARCA"]
 def anda():
     try:
         if anda.p is None:

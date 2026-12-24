@@ -92,7 +92,7 @@ class Som(QObject):
     @Slot(bool)
     def poeKronos(self, v):
         if self._mudo() is None:
-            return self.cx.aviso.emit("O Quíron não respondeu")
+            return self.cx.aviso.emit("O assistente não respondeu")
         self.wd.casa.voz.otimista(MUDO, state="off" if v else "on")
         self.wd.casa.voz.servico("switch/turn_" + ("off" if v else "on"), {"entity_id": MUDO})
         self.mudou.emit()

@@ -19,12 +19,16 @@ class Casa:
         txt = ch.texto_estado(st)
         if dom == "light":
             txt = "Acesa" if on else "Apagada" if st["state"] == "off" else txt
+        elif dom == "switch":
+            txt = "Ligada" if on else "Desligada" if st["state"] == "off" else txt
+        if st["state"] == "unavailable":
+            txt = "Fora do ar"
         b = a.get("brightness")
         modos = set(a.get("supported_color_modes") or [])
         nome = self.de.nomes_curtos.get(eid) or a.get("friendly_name") or eid
         return {"id": eid, "nome": str(nome), "estado": txt, "on": on, "ic": ch.mdi(ch.ha_icone(st)), "dom": dom,
                 "brilho": round(b / 2.55) if b else 0, "regula": dom == "light" and bool(modos - {"onoff", "unknown"}),
-                "pergunta": dom in PERGUNTA, "area": self.de.areas.get(eid, ""), **self._cores(dom, a, modos), "fora": st.get("state") == "unavailable"}
+                "pergunta": dom in PERGUNTA, **self.de.de_quem(eid), "area": self.de.areas.get(eid, ""), **self._cores(dom, a, modos), "fora": st.get("state") == "unavailable"}
 
     @staticmethod
     def _cores(dom, a, modos):
