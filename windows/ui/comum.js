@@ -114,8 +114,11 @@ const saidas = () => { const d = est.cx.dados || {}; return (d.saidas || []).map
 const tag = (t, c = '', n) => el('span', { class: 'tag ' + c }, n ? icone(n, 15) : null, t);
 const nota = (t) => el('span', { class: 'sub' }, t);
 const cxOk = () => est.cx.estado === 'conectada' && !!est.cx.dados;
-const CORES = ['#c8302a', '#1779ae', '#2c6b45', '#8a6500', '#1c7a45', '#a3121a', '#4a5f8f', '#534AB7', '#993C1D'];
-const letra = (x) => { const n = [...x.nome].reduce((a, c) => a + c.charCodeAt(0), 0), l = el('span', { class: 'letra' }, x.nome[0].toUpperCase()); l.style.background = CORES[n % CORES.length]; return l; };
+// o selo do link: o mesmo ícone e a mesma cor da caixinha (caixinha2/qml/links/Cores.js); sem ícone, a inicial
+const LICONES = { smart_display: '#E62117', dns: '#13A0D0', home: '#0E9BC4', videocam: '#00897B', storage: '#D96A00', router: '#5B6B8C', dashboard: '#7B3FE4', forum: '#F4511E', group: '#3B5998', code: '#455A64', cloud: '#0288D1', shopping_cart: '#388E3C', mail: '#C62828', settings: '#546E7A', star: '#E08E0B' };
+const LCORES = ['#E62117', '#F4511E', '#D96A00', '#388E3C', '#00897B', '#0288D1', '#1E88E5', '#3B5998', '#7B3FE4', '#B2387E', '#455A64'];
+const corLink = (x) => { if (x.cor || LICONES[x.glifo]) return x.cor || LICONES[x.glifo]; const t = x.url || x.nome || ''; let n = 0; for (let i = 0; i < t.length; i++) n = (n * 31 + t.charCodeAt(i)) % 997; return LCORES[n % LCORES.length]; };
+const letra = (x) => { const i = LICONES[x.glifo] && el('i', { class: 'mi', 'aria-hidden': 'true' }), l = el('span', { class: 'letra' }, i || (x.nome || '?')[0].toUpperCase()); if (i) { i.dataset.i = x.glifo; i.style.fontSize = '24px'; } l.style.background = corLink(x); return l; };
 function arrumaLink(t) { t = t.trim(); if (!t) return null; if (!/^https?:\/\//i.test(t)) t = 'https://' + t; try { const u = new URL(t); return /^https?:$/.test(u.protocol) && u.hostname.includes('.') ? u : null; } catch { return null; } }
 const erroLimpo = (e) => String((e && e.message) || e).replace(/^.*Error: /, '');
 const agoraS = () => Date.now() / 1000, zera = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
