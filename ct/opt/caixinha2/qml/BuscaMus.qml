@@ -26,6 +26,6 @@ Item { id: b; property bool aberta: false
                     Redondo { icone: "queue_music"; tam: 44; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; onTocou: mus.toca(r.modelData.id, false) } } } }
         Rectangle { y: 160; width: parent.width; height: ce.height + 32; visible: !!mus.estado; radius: 26; color: topo.color; border.width: 1; border.color: Qt.rgba(1, 1, 1, .18)
             Column { id: ce; y: 16; width: parent.width; spacing: 12
-                Txt { anchors.horizontalCenter: parent.horizontalCenter; text: ({ buscando: "Buscando…", nada: "Não achei nada", fechado: "Abra o YT Music para buscar", erro: "A busca falhou, tente de novo" })[mus.estado] || "" }
+                Txt { anchors.horizontalCenter: parent.horizontalCenter; text: ({ buscando: "Buscando…", nada: "Não achei nada", abrindo: "Abrindo o YT Music…", fechado: "O YT Music não abriu", erro: "A busca falhou, tente de novo" })[mus.estado] || "" }
                 BotaoTexto { visible: mus.estado === "fechado"; anchors.horizontalCenter: parent.horizontalCenter; texto: "Abrir o YT Music"; destaque: true; onTocou: { b.fecha(); raiz.mostra("ytmusic", "cheia") } } } } }
 }

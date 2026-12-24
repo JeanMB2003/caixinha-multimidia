@@ -21,8 +21,9 @@
 #define LV_TICK_CUSTOM_INCLUDE "Arduino.h"
 #define LV_TICK_CUSTOM_SYS_TIME_EXPR (millis())
 
-#define LV_DISP_DEF_REFR_PERIOD 20
-#define LV_INDEV_DEF_READ_PERIOD 20
+#define LV_DISP_DEF_REFR_PERIOD 10
+#define LV_INV_BUF_SIZE 96            /* Modo Musica: redesenha so a ponta de cada barra, uma area para cada */
+#define LV_INDEV_DEF_READ_PERIOD 10   /* le o toque 100 vezes por segundo */
 #define LV_DPI_DEF 130
 
 #define LV_USE_LOG 0
@@ -30,6 +31,8 @@
 #define LV_USE_MEM_MONITOR 0
 #define LV_USE_ASSERT_NULL 1
 #define LV_USE_ASSERT_MALLOC 1
+#define LV_ASSERT_HANDLER_INCLUDE "trava.h"
+#define LV_ASSERT_HANDLER travou(__FILE__, __LINE__);
 
 #define LV_SHADOW_CACHE_SIZE 0
 #define LV_IMG_CACHE_DEF_SIZE 0
@@ -43,6 +46,8 @@
 #define LV_TXT_ENC LV_TXT_ENC_UTF8
 #define LV_USE_THEME_DEFAULT 1
 #define LV_THEME_DEFAULT_DARK 1
+#define LV_THEME_DEFAULT_GROW 0             /* nada cresce nem passa aos poucos: a resposta e na hora */
+#define LV_THEME_DEFAULT_TRANSITION_TIME 0
 
 #define LV_USE_ANIMIMG 0
 #define LV_USE_CALENDAR 0

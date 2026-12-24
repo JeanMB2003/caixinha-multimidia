@@ -24,7 +24,7 @@ Item {
     function vira() { if (solto) { alvoX = g.x; alvoY = g.y; alvoW = g.w; alvoH = g.h } virando = true; viraFim.restart() }   // parte de onde esta: os quatro lados andam juntos
     Timer { id: viraFim; interval: 340; onTriggered: j.virando = false }
     property bool saindo: false
-    property bool seco: false        // fechado pela miniatura da barra: so apaga, sem voar para o icone
+    property bool seco: false        // fechado pela miniatura da barra: recolhe ali mesmo, sem voar para o icone
     property bool naTela: lugar !== "min" && !saindo
     property point origem: raiz.barraItem.centro(ident)
     property real meta: (lado ? raiz.areaH : lugar === "cima" ? raiz.corte - 7 : lugar === "baixo" ? raiz.areaH - raiz.corte - 7 : lugar === "janela" ? g.h - 46 : raiz.areaH)
@@ -82,7 +82,7 @@ Item {
     Behavior on y { enabled: (!j.solto || j.virando) && !raiz.mexeCorte && !j.coberta && j.f > .5; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
     Behavior on height { enabled: (!j.solto || j.virando) && !raiz.mexeCorte && !j.coberta && j.f > .5; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
     property real f: naTela && pronto && (aberta || !esperaTam) ? 1 : 0           // 0 = no icone da barra, 1 = aberta
-    Behavior on f { enabled: !abertura.ativa && !j.coberta; NumberAnimation { duration: j.seco ? 130 : 290; easing.type: Easing.OutCubic } }
+    Behavior on f { enabled: !abertura.ativa && !j.coberta; NumberAnimation { duration: j.seco ? 190 : 290; easing.type: Easing.OutCubic } }
     property bool aberta: false
     // embaixo da folha do Voo.qml: vai direto para o lugar, e a folha so some com o app ja no tamanho certo
     readonly property bool coberta: (voo.indo && voo.ident === ident) || (ident === "ajustes" && ajustesSolto.passa)      // ou embaixo do painel dos Ajustes, que encolhe e cresce por cima
@@ -94,11 +94,11 @@ Item {
     // tela nossa guardada que alguem esta mostrando (miniatura da barra, folha que abre): desenha fora da vista, para a imagem sair viva
     property int olhos: 0
     readonly property bool espiada: olhos > 0
-    visible: f > 0 || espiada; opacity: voo.fase === "voa" && voo.ate && voo.ident === ident ? 0 : espiada ? 1 : Math.min(1, f * 2.2)      // enquanto a folha voa, ele ja esta no lugar, sem aparecer
-    transform: [Scale { origin.x: 0; origin.y: 0; xScale: j.seco ? 1 : .12 + .88 * j.f; yScale: xScale },
-                Translate { x: j.espiada && j.f === 0 ? -5000 : j.seco ? 0 : (1 - j.f) * (j.origem.x - j.x - j.width * .06); y: j.seco ? 0 : (1 - j.f) * (j.origem.y - j.y - j.height * .06) }]
+    visible: f > 0 || espiada; opacity: voo.fase === "voa" && voo.ate && voo.ident === ident ? 0 : espiada ? 1 : Math.min(1, f * 7)      // enquanto a folha voa, ele ja esta no lugar, sem aparecer. Encolhe opaco e so some bem pequeno: antes o fundo aparecia no meio do texto
+    transform: [Scale { origin.x: 0; origin.y: 0; xScale: j.seco ? .3 + .7 * j.f : .12 + .88 * j.f; yScale: xScale },
+                Translate { x: j.espiada && j.f === 0 ? -5000 : j.seco ? (1 - j.f) * j.width * .35 : (1 - j.f) * (j.origem.x - j.x - j.width * .06); y: j.espiada && j.f === 0 ? 0 : j.seco ? (1 - j.f) * j.height * .35 : (1 - j.f) * (j.origem.y - j.y - j.height * .06) }]
     onMetaChanged: Qt.callLater(arruma)
-    onNaTelaChanged: { if (naTela) { Qt.callLater(arruma); foca() } }
+    onNaTelaChanged: { if (naTela) { seco = false; Qt.callLater(arruma); foca() } }
     onProntoChanged: foca()
     function foca() { if (naTela && sup) sup.takeFocus() }
     property var sup: null
@@ -117,7 +117,17 @@ Item {
         Rectangle { anchors.fill: parent; color: j.interno ? "transparent" : "#121214" }
         Fundo { visible: j.interno; anchors.fill: parent; liso: true }
         Loader { anchors.fill: parent; active: !j.interno && !!j.topo; sourceComponent: superficie }
-        Loader { anchors.fill: parent; active: j.interno; asynchronous: true; source: ({ cameras: "cameras/Pagina.qml", relogio: "Relogio.qml", casa: "casa/Cheia.qml", links: "links/Pagina.qml", ajustes: "ajustes/Cheio.qml", arquivos: "arquivos/Pagina.qml", lixeira: "lixeira/Pagina.qml", video: "video/Pagina.qml", musicas: "musica/Pagina.qml", fotos: "fotos/Pagina.qml", monitor: "monitor/Pagina.qml" })[j.ident] || "Falta.qml"; onLoaded: { if (item.hasOwnProperty("ident")) item.ident = j.ident; if (item.hasOwnProperty("jan")) item.jan = j; j.pronto = true } } } }
+        Loader { anchors.fill: parent; active: j.interno; asynchronous: true; source: ({ cameras: "cameras/Pagina.qml", relogio: "Relogio.qml", casa: "casa/Cheia.qml", links: "links/Pagina.qml", ajustes: "ajustes/Cheio.qml", arquivos: "arquivos/Pagina.qml", lixeira: "lixeira/Pagina.qml", video: "video/Pagina.qml", musicas: "musica/Pagina.qml", fotos: "fotos/Pagina.qml", monitor: "monitor/Pagina.qml", devtuya: "devtuya/Pagina.qml", devquiron: "devquiron/Pagina.qml" })[j.ident] || "Falta.qml"; onLoaded: { if (item.hasOwnProperty("ident")) item.ident = j.ident; if (item.hasOwnProperty("jan")) item.jan = j; j.pronto = true } } }
+    // veu: enquanto a divisoria anda (e ate o app se ajustar) fica a ultima imagem dele, desfocada. Ela fica no tamanho real, presa em cima a esquerda como o app: encolher corta, aumentar mostra a beirada dela continuando. Nunca da zoom
+    Item { id: vu; anchors.fill: miolo; clip: true; visible: opacity > 0; opacity: j.veu ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 140 } }
+        Loader { active: vu.visible && !j.interno; sourceComponent: Item { id: fo; property real w0: 1; property real h0: 1
+            Component.onCompleted: { w0 = miolo.width; h0 = miolo.height; tira.sourceItem = miolo; pe.sourceItem = miolo; lado.sourceItem = miolo }
+            ShaderEffectSource { id: tira; visible: false; live: false; width: fo.w0 / 2; height: fo.h0 / 2; sourceRect: Qt.rect(0, 0, fo.w0, fo.h0); textureSize: Qt.size(Math.round(fo.w0 / 2), Math.round(fo.h0 / 2)) }
+            // poucos pontos de largura: a beirada vira so cor, sem riscos
+            ShaderEffectSource { id: pe; visible: height > 0; live: false; smooth: true; y: fo.h0 - 1; width: fo.w0; height: Math.max(0, vu.height - y); sourceRect: Qt.rect(0, fo.h0 - 6, fo.w0, 4); textureSize: Qt.size(24, 1) }
+            ShaderEffectSource { id: lado; visible: width > 0; live: false; smooth: true; x: fo.w0 - 1; width: Math.max(0, vu.width - x); height: Math.max(fo.h0, vu.height); sourceRect: Qt.rect(fo.w0 - 6, 0, 4, fo.h0); textureSize: Qt.size(1, 24) }
+            MultiEffect { source: tira; width: tira.width; height: tira.height; transformOrigin: Item.TopLeft; scale: 2; autoPaddingEnabled: false; blurEnabled: true; blurMax: 16; blur: .55 } } }
+        Rectangle { anchors.fill: parent; color: "black"; opacity: .22 } } }
     Repeater { model: j.interno ? 0 : raiz.menusApps
         Item { id: mp; required property int uid; property var x0: raiz.pops[uid]; property bool meu: !!x0 && !!j.topo && raiz.popRaiz(x0) === j.topo.surface
             property var pos: meu ? raiz.popPos(x0, Qt.rect(-j.x, -j.y - j.titulo, raiz.width, raiz.areaH)) : ({ x: 0, y: 0 })
@@ -130,9 +140,6 @@ Item {
     Rectangle { id: tampa; radius: j.solto ? 18 : 0; anchors.fill: parent; color: "black"; opacity: 0; visible: opacity > 0; clip: true
         Loader { y: j.titulo; active: tampa.visible && !j.interno; sourceComponent: ShaderEffectSource { sourceItem: miolo; live: false; Component.onCompleted: { width = miolo.width; height = miolo.height } } }
         NumberAnimation on opacity { id: some1; running: false; to: 0; duration: 160 } Timer { id: destampa; interval: 260; onTriggered: some1.start() } }
-    // veu: enquanto a divisoria anda (e ate o app se ajustar) aparece so o icone dele
-    Rectangle { visible: opacity > 0; opacity: j.veu ? 1 : 0; radius: j.solto ? 18 : 0; anchors.fill: parent; color: raiz.painel; Behavior on opacity { NumberAnimation { duration: 140 } }
-        IconeApp { ident: j.ident; nome: false; bola: 92; anchors.centerIn: parent; enabled: false } }
     Loader { active: j.solto; z: 4; anchors.fill: parent; sourceComponent: BordasJanela { j: janelaEu } }
     Repeater { model: raiz.dividida && !j.solto ? 4 : 0   // cantos arredondados das metades
         Canvas { required property int index; width: 22; height: 22; x: index % 2 ? j.width - 22 : 0; y: index > 1 ? j.height - 22 : 0; rotation: [0, 90, 270, 180][index]
@@ -140,6 +147,6 @@ Item {
     Component { id: superficie
         Superficie { id: s
             Component.onCompleted: { shellSurface = j.topo.surface; j.sup = s; if (s.surface && s.surface.hasContent) j.pronto = true }   // app rapido ja desenhou antes de chegar aqui
-            onSurfaceDestroyed: { bufferLocked = true; if (j.lugar === "cheia" && j.f === 1 && !j.seco) abertura.volta(j.ident, () => { j.saindo = true; raiz.tiraDaTela(j.uid) }); else { j.saindo = true; raiz.tira(j.uid) } }
+            onSurfaceDestroyed: { bufferLocked = true; if (j.lugar === "cheia" && j.f === 1 && !j.seco) abertura.volta(j.ident, () => { j.saindo = true; raiz.tiraDaTela(j.uid) }); else { j.saindo = true; if (j.lugar === "cheia" && j.seco) raiz.tiraDaTela(j.uid); else raiz.tira(j.uid) } }      // seco: ele ja recolhe sozinho, sem a folha com a cor do app por cima
             Connections { target: s.surface; function onHasContentChanged() { if (s.surface && s.surface.hasContent) j.pronto = true } } } }
 }

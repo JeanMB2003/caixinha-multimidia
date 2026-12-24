@@ -40,7 +40,7 @@ class Mpris:
     @staticmethod
     def _nome_amigavel(dbus_nome, ident):
         if "media_player" in dbus_nome.lower() or "media player" in str(ident).lower():
-            # celular por Bluetooth (mpris-proxy / AVRCP): "S23 de Jean Media Player" -> "S23 de Jean"
+            # celular por Bluetooth (mpris-proxy / AVRCP): "Celular da Ana Media Player" -> "Celular da Ana"
             nome = str(ident).replace("_", " ")
             return nome.replace("Media Player", "").strip() or "Celular"
         n = (dbus_nome + " " + str(ident)).lower()
@@ -93,11 +93,15 @@ class Mpris:
             md = self._prop(n, "org.mpris.MediaPlayer2.Player", "Metadata") or {}
             ident = self._prop(n, "org.mpris.MediaPlayer2", "Identity") or n.rsplit(".", 1)[-1]
             artista = md.get("xesam:artist") or []
+            artista = ", ".join(artista) if isinstance(artista, list) else str(artista)
+            titulo = md.get("xesam:title") or ""
+            if titulo.strip().lower() == "unknown" and artista:      # radio sem o nome da musica: o Shortwave poe a estacao no artista
+                titulo, artista = artista, ""
             novos[n] = {
                 "nome": self._nome_amigavel(n, ident),
                 "estado": self._prop(n, "org.mpris.MediaPlayer2.Player", "PlaybackStatus") or "Stopped",
-                "titulo": md.get("xesam:title") or "",
-                "artista": ", ".join(artista) if isinstance(artista, list) else str(artista),
+                "titulo": titulo,
+                "artista": artista,
                 "capa": md.get("mpris:artUrl") or "",
                 "duracao": (md.get("mpris:length") or 0) / 1e6,  # s (radio ao vivo: 0)
                 "trackid": md.get("mpris:trackid") or "",

@@ -1,7 +1,8 @@
-"""Quíron: palavra, sensibilidade, som, modelo da IA (tudo mora no Home Assistant) e a entrada do microfone."""
+"""Quíron: palavra, sensibilidade, som (no programa de voz), voz da resposta e a entrada do microfone."""
 import array
 import os
 import subprocess
+import sys
 import time
 
 from PySide6.QtCore import Property, QTimer, Signal, Slot
@@ -21,11 +22,13 @@ class Voz(Fundo):
 
     def __init__(self, cx, wd):
         super().__init__(cx)
-        self.ha, self._modelo, self._nivel, self._medindo, self._teste = wd.casa.ha, {}, -1, False, ""
-        self._vozes = {"lista": [], "atual": "", "motor": ""}
+        self.casa, self._nivel, self._medindo, self._teste = wd.casa, -1, False, ""
+        self._vozes = {"lista": [], "atual": ""}
         self._falando, self._fim = "", QTimer(self, singleShot=True)
         self._fim.timeout.connect(self._calou)
-        wd.casaMudou.connect(self.mudou)
+        wd.vozMudou.connect(self.mudou)
+
+    ha = property(lambda s: s.casa.voz)
 
     def _um(self, k):
         s = self.ha.estados.get(E[k])
@@ -53,38 +56,28 @@ class Voz(Fundo):
             self.mudou.emit()
             self.fora(lambda: subprocess.run([APLICA], timeout=5, check=True), None, "Não consegui mudar o microfone")
 
-    # -- modelo da IA
-    @Slot()
-    def leModelo(self):
-        import ia_modelo
-        self.fora(ia_modelo.estado, lambda r: setattr(self, "_modelo", r))
-
-    @Slot(str)
-    def poeModelo(self, m):
-        import ia_modelo
-        self.cx.aviso.emit("Trocando o modelo…")
-        self.fora(lambda: ia_modelo.troca(m), lambda r: (setattr(self, "_modelo", r), self.cx.aviso.emit("Modelo trocado")), "Não deu para trocar o modelo")
-
-    # -- voz da resposta (mora no assistente do Home Assistant)
+    # -- voz da resposta: as do servidor de IA; a escolhida fica em voz.json e o Quiron a le a cada fala
     @staticmethod
-    def _acha_vozes():
-        from ia_modelo import _pergunta
-        r = _pergunta({"type": "assist_pipeline/pipeline/list"})[0]
-        ps = r.get("pipelines") or []
-        p = next((x for x in ps if x["id"] == r.get("preferred_pipeline")), ps[0] if ps else None)
-        if not p or not p.get("tts_engine"):
-            return p, []
-        v = _pergunta({"type": "tts/engine/voices", "engine_id": p["tts_engine"], "language": p.get("tts_language") or "pt_BR"})[0]
-        return p, [x["voice_id"] for x in v.get("voices") or []]
+    def _fala_ia():
+        p = os.environ.get("QUIRON_CODIGO", "/opt/quiron")
+        if p not in sys.path:
+            sys.path.append(p)
+        import wyoming
+        return wyoming
+
+    def _acha_vozes(self):
+        w = self._fala_ia()
+        l = w.vozes()
+        e = w.voz_escolhida()
+        return e if e in l else next((v for v in l if "kronos" in v), l[0] if l else ""), l
 
     def _poe_vozes(self, r):
-        p, l = r
+        atual, l = r
         def nome(v):
             q = v.split("-")
             return "Quíron" if "kronos" in v else (q[1] if len(q) > 1 else v).replace("_", " ").capitalize()
         l = sorted(l, key=lambda v: ("kronos" not in v, v))
-        self._vozes = {"lista": [{"id": v, "nome": nome(v), "casa": "kronos" in v} for v in l],
-                       "atual": (p or {}).get("tts_voice") or "", "motor": (p or {}).get("tts_engine") or ""}
+        self._vozes = {"lista": [{"id": v, "nome": nome(v), "casa": "kronos" in v} for v in l], "atual": atual}
 
     @Slot()
     def leVozes(self):
@@ -96,33 +89,25 @@ class Voz(Fundo):
         self._falando = v
         self._fim.start(15000)
         self.mudou.emit()
-        if v == self._vozes["atual"]:
-            return self._fala()
-        self._poe_voz(v, lambda r: (self._poe_vozes(r), self._fala() if self._vozes["atual"] == v else self._calou()))
+        if v != self._vozes["atual"]:
+            if not any(x["id"] == v for x in self._vozes["lista"]):
+                return self._calou()
+            grava("voz.json", {**le("voz.json", {}), "voz_resposta": v})
+            self._vozes = {**self._vozes, "atual": v}
+        self._fala()
 
     def _fala(self):
-        self.ouveVoz()
-        self._fim.start(5000)
+        v = self._falando
+
+        def f():
+            rate, pcm, _ = self._fala_ia()._fala("Oi, eu sou o Quíron. A luz da garagem está acesa.", 12, v)
+            if self._falando == v:      # tocou em outra enquanto esta era feita
+                subprocess.run(["paplay", "--client-name=teste-voz", "--raw", "--format=s16le", f"--rate={rate}", "--channels=1"], input=pcm, timeout=15)
+        self.fora(f, lambda _r: self._falando == v and self._calou(), "O servidor de voz não respondeu")
 
     def _calou(self):
         self._falando = ""
         self.mudou.emit()
-
-    def _poe_voz(self, v, pronto):
-        def f():
-            from ia_modelo import _pergunta
-            p, l = self._acha_vozes()
-            if v in l:
-                _pergunta({"type": "assist_pipeline/pipeline/update", "pipeline_id": p["id"], **{k: x for k, x in p.items() if k != "id"}, "tts_voice": v})
-            return self._acha_vozes()
-        self.fora(f, pronto, "O Home Assistant não aceitou a troca")
-
-    @Slot()
-    def ouveVoz(self):
-        if not self._vozes["atual"]:
-            return self.cx.aviso.emit("Sem resposta do Home Assistant")
-        self.ha.servico("tts/speak", {"entity_id": self._vozes["motor"], "media_player_entity_id": "media_player.caixinha_voz_media_player",
-                                      "message": "Oi, eu sou o Quíron. A luz da garagem está acesa.", "language": "pt_BR", "options": {"voice": self._vozes["atual"]}})
 
     # -- medidor: 6 segundos ouvindo, nada e guardado
     @Slot()
@@ -142,7 +127,7 @@ class Voz(Fundo):
                 p.kill(); p.wait()
         self.fora(f, lambda _r: self._parou(), "O microfone não respondeu")
 
-    # -- grava 5 segundos e toca de volta, do jeito que o Home Assistant recebe
+    # -- grava 5 segundos e toca de volta, do jeito que o Quiron recebe
     @Slot()
     def testa(self):
         if self._medindo:
@@ -175,7 +160,6 @@ class Voz(Fundo):
 
     v = Property("QVariantMap", lambda s: {k: x for k in E if (x := s._um(k))}, notify=mudou)
     mic = Property("QVariantMap", lambda s: {"fonte": "traseiro", "boost": 1, **le("voz.json", {})}, notify=mudou)
-    modelo = Property("QVariantMap", lambda s: s._modelo, notify=mudou)
     vozes = Property("QVariantMap", lambda s: s._vozes, notify=mudou)
     falando = Property(str, lambda s: s._falando, notify=mudou)
     teste = Property(str, lambda s: s._teste, notify=mudou)

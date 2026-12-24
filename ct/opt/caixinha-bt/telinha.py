@@ -7,6 +7,8 @@ blocos de 4 KB, um por vez, que ela grava direto na flash. Topicos em caixinha/<
   voz (retido)    {"estado","fala","resposta"}            voz/lidas  quantas letras ja foram faladas
   ajustes (retido)                                        set        {"chave": valor} (comandos da telinha)
   camera          JPEG 320x180, so enquanto ela mostra
+  central (retido) {"descanso": 0|1|2 (escuro), "musica", "cena"}: a telinha entra e sai junto com a caixinha
+  aviso           {"id","titulo","texto","cor","cam"} apareceu na caixinha; {"fecha": id} saiu de la
 """
 import base64
 import io
@@ -22,6 +24,9 @@ import urllib.request
 
 import telinha_agora
 
+if "/opt/multimidia" not in sys.path:
+    sys.path.append("/opt/multimidia")
+
 AQUI = os.path.dirname(os.path.abspath(__file__))
 PASTA = "/var/lib/multimidia/telinha"
 CONF = PASTA + "/conf.json"
@@ -30,8 +35,6 @@ AJUSTES, VOZCONF = "/var/lib/multimidia/ajustes.json", "/var/lib/multimidia/voz.
 ESTADO, POSICAO = "/run/voz/estado.json", "/run/voz/posicao.json"
 BLOCO = 4096
 MAX_JPEG = 14 * 1024            # a mensagem inteira tem de caber nos 16 KB da telinha
-E = {"mic": "number.caixinha_voz_mic_volume", "p1": "select.caixinha_voz_wake_word",
-     "p2": "select.caixinha_voz_wake_word_2"}
 NADA = "no_wake_word"
 CAMERA_S, CAMERA_MAX_S = 2.0, 120       # uma foto a cada 2 s; para sozinha se a telinha esquecer aberta
 FONTE = "/usr/share/fonts/truetype/noto/NotoSans-Medium.ttf"
@@ -71,8 +74,8 @@ def letras_lidas(palavras, tempos, agora):
 
 
 class Telinha:
-    def __init__(self, client, base):
-        self.cli, self.base = client, base + "/telinha"
+    def __init__(self, client, base, faz=lambda acao, valor: None):
+        self.cli, self.base, self.faz = client, base + "/telinha", faz      # faz: chama uma acao da central
         self.tema = None
         self.dados = {}             # {"papel": bytes, "minis": bytes}
         self.refaz = threading.Event()
@@ -81,7 +84,6 @@ class Telinha:
         self.cam_ate = self.aviso_em = 0
         self.aviso_txt = None       # (texto, quando) do ultimo aviso de camera
         self.cam_ev = threading.Event()
-        self.ha_est = {}
         os.makedirs(PASTA, exist_ok=True)
         client.message_callback_add(self.base + "/bloco/pedir", self._bloco)
         client.message_callback_add(self.base + "/set", self._set)
@@ -144,7 +146,7 @@ class Telinha:
                 e = self.escolha()
                 self.pub("tema", {**{k: v for k, v in self.tema.items() if k != "papeis"},
                                   "np": len(self.tema["papeis"]), "igual": e["igual"], "so_cor": e["so_cor"],
-                                  "matiz": e["matiz"], "vivo": _json(TEMA).get("vivo") is not False})
+                                  "matiz": e["matiz"], "vivo": False})   # na telinha o papel e sempre parado
             self.refaz.wait(2)
             self.refaz.clear()
 
@@ -194,55 +196,47 @@ class Telinha:
             s.sendall(b"\x88\x80" + mask)
 
     # ---------------------------------------------------------------- ajustes
-    def _ha(self, caminho, corpo=None):
-        e = _env("/etc/multimidia/ha.env")
-        r = urllib.request.Request(e["HA_URL"].rstrip("/") + caminho, json.dumps(corpo).encode() if corpo else None,
-                                   {"Authorization": "Bearer " + e["HA_TOKEN"], "Content-Type": "application/json"})
-        with urllib.request.urlopen(r, timeout=6) as f:
-            return json.load(f)
+    @staticmethod
+    def _voz():
+        import casa_pc
+        return casa_pc.programa_de_voz()
 
     def _laco_ajustes(self):
-        n = 0
+        import voz_local as vl
         while True:
-            if n % 10 == 0:
-                for k, eid in E.items():
-                    try:
-                        self.ha_est[k] = self._ha("/api/states/" + eid)["state"]
-                    except Exception:
-                        self.ha_est[k] = None
-            n += 1
-            p1, p2 = self.ha_est.get("p1"), self.ha_est.get("p2")
-            ativas = [x for x in (p1, p2) if x and x not in (NADA, "unknown", "unavailable")]
+            est = self._voz().estados
+            de = {k: (est.get(vl.DEMAIS[k]) or {}).get("state") for k in ("palavra1", "palavra2", "volume")}
             v = _json(VOZCONF)
+            ativas = [x for x in (de["palavra1"], de["palavra2"]) if x and x != NADA]
             nomes = ativas or [x for x in (v.get("palavra"), v.get("palavra2")) if x and x != NADA]
             try:
-                mic = int(float(self.ha_est.get("mic")))
+                mic = int(float(de["volume"]))
             except (TypeError, ValueError):
                 mic = -1
-            self.pub("ajustes", {"vol_max": int(_json(AJUSTES).get("vol_max", 100)), "mic": mic,
-                                 "chamar": bool(ativas), "voz_ok": p1 not in (None, "unknown", "unavailable"),
+            self.pub("ajustes", {"vol_max": int(_json(AJUSTES).get("vol_max", 100)), "mic": mic, "chamar": bool(ativas), "voz_ok": bool(de["palavra1"]),
                                  "palavra": " ou ".join(x.replace(" (OWW)", "") for x in nomes)})
             time.sleep(3)
 
     def _chamar(self, liga):
-        """O mesmo que Ajustes > Voz > Chamar pelo nome: guarda as palavras, tira, e devolve depois."""
-        est = {k: self._ha("/api/states/" + E[k])["state"] for k in ("p1", "p2")}
-        v = _json(VOZCONF)
+        """Liga ou desliga "chamar pelo nome": guarda as palavras, tira, e devolve depois."""
+        import voz_local as vl
+        p, v = self._voz(), _json(VOZCONF)
+        tem = [(p.estados.get(vl.DEMAIS[k]) or {}).get("state") for k in ("palavra1", "palavra2")]
+        if not tem[0]:
+            return
 
         def poe(k, o):
-            self._ha("/api/services/select/select_option", {"entity_id": E[k], "option": o})
+            p.servico("select/select_option", {"entity_id": vl.DEMAIS[k], "option": o})
         if liga:
-            poe("p1", v.get("palavra") or "Hey Quíron (OWW)")
+            poe("palavra1", v.get("palavra") or "Hey Quíron (OWW)")
             if v.get("palavra2"):
-                poe("p2", v["palavra2"])
+                poe("palavra2", v["palavra2"])
         else:
-            if est["p1"] != NADA:
-                v["palavra"] = est["p1"]
-            v["palavra2"] = est["p2"] if est["p2"] != NADA else ""
-            _grava(VOZCONF, v)
-            poe("p1", NADA)
-            if v["palavra2"]:
-                poe("p2", NADA)
+            if tem[0] != NADA:
+                v["palavra"], v["palavra2"] = tem[0], tem[1] if tem[1] != NADA else ""
+                _grava(VOZCONF, v)
+            poe("palavra2", NADA)
+            poe("palavra1", NADA)
 
     def _set(self, _c, _u, m):
         try:
@@ -259,16 +253,18 @@ class Telinha:
                     self._voz_cmd("start_listening")
                 elif k == "calar":
                     self._voz_cmd("stop_pipeline")
+                elif k in ("musica", "cena", "descanso", "aviso_fecha"):    # mexeram na telinha: a caixinha faz o mesmo
+                    self.faz("faz", "telinha " + json.dumps({k: v}, ensure_ascii=False))
                 elif k == "camera":
                     self.abre_camera(None, "", "") if v else self.fecha_camera()
-                elif k == "chamar":
-                    self._chamar(bool(v))
-                    for x in E:
-                        self.ha_est[x] = self._ha("/api/states/" + E[x])["state"]
-                elif k == "mic":
-                    v = max(0, min(100, int(v)))
-                    self._ha("/api/services/number/set_value", {"entity_id": E["mic"], "value": v})
-                    self.ha_est["mic"] = v
+                elif k in ("chamar", "mic"):
+                    if k == "chamar":
+                        self._chamar(bool(v))
+                    else:
+                        import voz_local as vl
+                        self._voz().servico("number/set_value", {"entity_id": vl.DEMAIS["volume"], "value": max(0, min(100, int(v)))})
+                    time.sleep(1)
+                    self.ult.pop("ajustes", None)      # a telinha volta ao que ficou valendo de verdade
                 elif k == "vol_max" and int(v) in (50, 70, 80, 100):
                     _grava(AJUSTES, {**_json(AJUSTES), "vol_max": int(v)})
                 elif k in ("igual", "papel", "matiz", "so_cor"):
@@ -289,6 +285,17 @@ class Telinha:
                     self.refaz.set()
         except Exception as e:
             print("[telinha] comando:", e, flush=True)
+
+    # ---------------------------------------------------------------- junto com a caixinha
+    def central(self, d):
+        """Da central: {"estado": {...}} (como ela esta), {"aviso": {...}} (apareceu) ou {"fecha": id} (saiu da tela)."""
+        e, a = d.get("estado"), d.get("aviso")
+        if isinstance(e, dict):
+            self.pub("central", {"descanso": int(e.get("descanso") or 0), "musica": bool(e.get("musica")), "cena": int(e.get("cena") or 0), "som": str(e.get("som") or "")[:40]}, True, True)
+        elif isinstance(a, dict):
+            self.pub("aviso", {k: str(a.get(k) or "")[:n] for k, n in (("id", 120), ("titulo", 90), ("texto", 160), ("cor", 6), ("cam", 60))}, False, True)
+        elif d.get("fecha"):
+            self.pub("aviso", {"fecha": str(d["fecha"])[:120]}, False, True)
 
     # ---------------------------------------------------------------- camera
     def aviso_camera(self, cam, texto, icone):

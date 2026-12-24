@@ -14,6 +14,7 @@ from PIL import Image, ImageOps, ImageStat  # noqa: E402
 
 import tema  # noqa: E402
 
+AZUL = "/opt/caixinha2/papel/azul.jpg"
 W, H, MW, MH, MAX_MINIS = 320, 240, 64, 48, 16
 
 
@@ -95,6 +96,8 @@ def main():
     lista = tema.papeis()
     atual = tema.conf()["papel"]
     cur = next(((i, p) for i, _n, p in lista if i == atual), (None, None))
+    if cur[0] == "azul" and not cur[1] and os.path.exists(AZUL):
+        cur = ("azul", AZUL)            # o padrao da 2.0 tambem e uma imagem
     # o atual entra sempre na tira, mesmo se houver mais papeis do que cabem
     curta = lista[:MAX_MINIS]
     if cur[0] and cur[0] not in [i for i, _n, _p in curta]:

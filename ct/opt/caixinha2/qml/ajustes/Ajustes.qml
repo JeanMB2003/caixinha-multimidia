@@ -6,6 +6,7 @@ import "Indice.js" as I
 Item { id: a
     property bool solto: false
     property string pag: ""
+    property bool ja: false           // alguem espera por ela: monta a pagina de uma vez, em vez de um pedaco por quadro
     property bool aberto: false       // o PIN ja foi digitado nesta vez
     signal fechou(); signal paraCentral(); signal muda()     // muda: solto <-> tela cheia
     readonly property bool pronta: !pag || (!naLista && (tranca || naVista === pag))
@@ -15,7 +16,9 @@ Item { id: a
     property string vinha           // a pagina que estava a vista: diz de que lado a nova entra
     function funda(p) { var n = 0; while (p && n < 5) { n++; p = I.de(p) ? I.de(p)[4] : "" } return n }
     Entra { id: et; alvo: rolo }
-    onPagChanged: { var x = vagas.itemAt(vez), y = vagas.itemAt(1 - vez)
+    onPagChanged: chama()
+    // pode ser pedida antes de as vagas existirem (tela cheia abrindo ja numa pagina): elas chamam de novo quando nascem
+    function chama() { var x = vagas.itemAt(vez), y = vagas.itemAt(1 - vez); if (!x || !y) return
         if (!pag) { if (vinha) et.vai(-1); vinha = ""; naVista = ""; naLista = true; x.quem = ""; y.quem = "" } else if (x.quem === pag) y.quem = ""; else y.quem = pag }
     function montou(i) { if (vagas.itemAt(i).quem !== pag) return; var l = funda(vinha) > funda(pag) ? -1 : 1, o = vagas.itemAt(1 - i); vinha = pag; naVista = pag; vez = i; naLista = false; rolo.contentY = 0; et.vai(l); Qt.callLater(() => { if (o.quem !== pag) o.quem = "" }) }
     onTrancaChanged: if (tranca) naLista = false
@@ -27,7 +30,7 @@ Item { id: a
     function sub(id) { var d = aj.v.d; switch (id) {
         case "rede": return red.cabo.on ? "Cabo" + (wd.wifi.rede ? " e Wi-Fi" : "") : wd.wifi.rede || "Sem rede"
         case "bluetooth": return ((wd.bt.itens || []).find(x => x.on) || {}).nome || (wd.bt.ligado ? "Ligado" : "Desligado")
-        case "conexoes": return "Home Assistant · Frigate · MQTT"
+        case "conexoes": return "Frigate · MQTT · IA Local"
         case "aparelhos": var n = con.pcs.filter(x => x.on).length; return n ? (n > 1 ? n + " computadores ligados" : con.pcs.find(x => x.on).nome + " ligado") : "Papel, cores e controle"
         case "som": return som.atual || "Saída e volume"
         case "mic": return hv.mic.fonte === "frontal" ? "Microfone da frente" : "Microfone principal"
@@ -58,8 +61,8 @@ Item { id: a
     Campo { id: busca; visible: a.naLista; x: cab.x; y: cab.y + 60; width: cab.width; icone: "search"; dica: "Buscar nos ajustes" }
     Rola { id: rolo; x: cab.x; y: cab.y + (a.naLista ? 122 : 62); width: cab.width; height: a.height - y - (a.solto ? 12 : 30); visible: !a.tranca
         // duas vagas: a pagina que esta a vista so sai quando a nova terminou de ser montada na outra
-        Repeater { id: vagas; model: 2
-            Loader { id: pg; required property int index; property string quem; width: parent.width; active: !!quem && !a.tranca; asynchronous: true; source: quem ? "Pg_" + quem + ".qml" : ""
+        Repeater { id: vagas; model: 2; onItemAdded: if (a.pag && a.naVista !== a.pag) Qt.callLater(a.chama)
+            Loader { id: pg; required property int index; property string quem; width: parent.width; active: !!quem && !a.tranca; asynchronous: !a.ja; source: quem ? "Pg_" + quem + ".qml" : ""
                 visible: a.vez === index && !a.naLista && status === Loader.Ready; onLoaded: a.montou(index) } }
         Repeater { model: busca.texto ? [0] : 7
             Caixa { id: g; required property int index; visible: a.naLista && rl.count > 0

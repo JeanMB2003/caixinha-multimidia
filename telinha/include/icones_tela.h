@@ -45,3 +45,6 @@
 #define IC_LUA "\xee\x8e\xa8"
 #define IC_ALARME "\xee\xa1\x95"
 #define IC_GOTA "\xee\x9e\x98"
+#define IC_EDITAR "\xee\x8f\x89"
+#define IC_TIRAR "\xee\xa1\xb2"
+#define IC_SEM_CONTATO "\xee\x8b\x81"

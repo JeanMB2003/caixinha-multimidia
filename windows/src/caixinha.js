@@ -134,7 +134,6 @@ class Caixinha extends EventEmitter {
   }
   conexoes() { return this.pede('GET', '/pc/conexoes'); }
   async apps() { return (await this.pede('GET', '/pc/apps')).apps; }
-  modelo(novo) { return novo ? this.pede('POST', '/pc/modelo', { dados: { modelo: novo }, ms: 120000 }) : this.pede('GET', '/pc/modelo', { ms: 60000 }); }
   desliga() { this.vivo = false; this.vez = (this.vez || 0) + 1; clearTimeout(this.relogio); if (this.agente) this.agente.destroy(); this.agente = null; this.par = null; this.tem = {}; this.temEm = 0; this.dados = null; this.capa = ''; this.capaId = undefined; this.antes = ''; }
 }
 module.exports = { Caixinha };

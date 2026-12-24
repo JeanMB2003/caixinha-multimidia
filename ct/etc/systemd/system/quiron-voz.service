@@ -1,0 +1,23 @@
+[Unit]
+Description=Quiron no microfone: conduz a conversa no lugar do Home Assistant (beta). Parar este servico devolve a voz ao Home Assistant
+After=quiron.service voz-assistente.service
+Wants=quiron.service
+
+[Service]
+User=som
+RuntimeDirectory=quiron-voz
+RuntimeDirectoryMode=0700
+# 0 = so ensaia
+Environment=QUIRON_AGE=1
+Environment=QUIRON_LVA=auto
+ExecStart=/opt/voz/lva/.venv/bin/python -B /opt/quiron/satelite.py
+Restart=always
+RestartSec=5
+MemoryMax=200M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -90,9 +90,11 @@ class Pessoas(Fundo):
 
     def __init__(self, cx, wd):
         super().__init__(cx)
-        self.ha, self._e, self._cad, self._nivel, self._ganho = wd.casa.ha, {}, None, 0.0, ganho()
+        self.casa, self._e, self._cad, self._nivel, self._ganho = wd.casa, {}, None, 0.0, ganho()
         self._t = QTimer(self, interval=15000, timeout=self._vigia)
         self._t.start()
+
+    ha = property(lambda s: s.casa.voz)      # onde moram o mudo e o volume
 
     # -- quem esta cadastrado
     def _veio(self, d):

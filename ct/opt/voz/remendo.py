@@ -32,7 +32,9 @@ troca("__main__.py", [
      "# caixinha: durante a fala a palavra de ativacao continua valendo e interrompe\n"
      "                    confirma.ouve(audio_sem_eco, audio_chunk, audio_chunk_unprocessed)\n"
      "                    falando = satellite is not None and satellite.pipeline.falando\n"
-     "                    wake_word_running = gate_wake_words(wake_words, oww_features, satellite is None or (satellite.pipeline.active and not falando), wake_word_running)"),
+     "                    wake_word_running = gate_wake_words(wake_words, oww_features, satellite is None or (satellite.pipeline.active and not falando and not confirma.adiantado), wake_word_running)"),
+    ("                    if satellite is not None:\n                        satellite.pipeline.handle_audio(audio_chunk, audio_chunk_2)",
+     "                    if satellite is not None and not confirma.adiantado:     # caixinha: antes da segunda checagem o som fica retido no confirma\n                        satellite.pipeline.handle_audio(audio_chunk, audio_chunk_2)"),
     ("                        now = time.monotonic()\n                        detections, last_active = process_wake_words(state, wake_words, micro_inputs, oww_inputs, last_active, now)",
      "                        now = time.monotonic()\n"
      "                        # caixinha: por cima da propria fala a nota sai menor (a fala sozinha nao passa de 0,11)\n"
@@ -68,6 +70,21 @@ troca("pipeline/standard.py", [
         if self._run_requested:
             self._abort_run()
         self.stop_listening()
+
+    def desiste(self) -> None:
+        """caixinha: o sinal foi dado, mas a segunda checagem negou. Apaga tudo sem som nenhum."""
+        if not self._pipeline_active or self._tts_played:
+            return
+        _LOGGER.info("Ativacao cancelada pela segunda checagem")
+        self._continue_conversation = False
+        self._pipeline_active = False
+        self._listening_pending = False
+        self.state.stop_word_requests.release(_STOP_WORD_OWNER)
+        if self._run_requested:
+            self._abort_run()
+        self.state.tts_player.stop()
+        self.unduck()
+        self._emit(LVAEvent.IDLE)
 
     @property
     def announcing(self) -> bool:'''),

@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""vigia-monitor: traz a tela da caixinha de volta quando o monitor nao respondeu na hora de ligar a imagem.
+
+Sem os dados do monitor a NVIDIA cai numa resolucao generica (1024x768) e o painel fica preto. Aqui: se a resolucao que esta
+saindo nao e a do monitor (nem a escolhida em Ajustes > Tela), pede para a placa reler o monitor e, quando ele responde de
+novo, reinicia a sessao uma vez. Com a resolucao certa nao faz nada, mesmo com o monitor desligado: a musica continua."""
+import glob
+import json
+import os
+import re
+import subprocess
+import time
+
+CT = os.environ.get("CAIXINHA_CT", "113")
+SYS, DBG = os.environ.get("VIGIA_SYS", "/sys/class/drm"), os.environ.get("VIGIA_DBG", "/sys/kernel/debug/dri")
+GUARDA = os.environ.get("VIGIA_GUARDA", "/var/lib/vigia-monitor/modo")
+DONO = os.environ.get("VIGIA_DONO", "/run/estacoes/tela-nvidia/dono")
+PASSO = float(os.environ.get("VIGIA_PASSO", "10"))
+ERRADAS, BOAS, DESCANSO, VEZES = 3, 2, 30, 2      # leituras erradas ate agir; releituras boas ate reiniciar; passos entre reinicios; reinicios sem resultado ate desistir
+
+
+def le(p, modo="r"):
+    try:
+        with open(p, modo) as f:
+            return f.read()
+    except OSError:
+        return b"" if "b" in modo else ""
+
+
+def ct(*c):
+    try:
+        r = subprocess.run(["pct", "exec", CT, "--", *c], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        return r.stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def saida():
+    """(pasta do conector, resolucao que esta saindo) da NVIDIA; ("", "") se nada sai por ela."""
+    for p in glob.glob(f"{SYS}/card*/device/vendor"):
+        if le(p).strip() != "0x10de":
+            continue
+        dev = os.path.dirname(p)
+        crtcs, conect, alvo = {}, "", None
+        for ln in le(f"{DBG}/{os.path.basename(os.path.realpath(dev))}/state").split("\n"):
+            m = re.match(r"(crtc|connector|plane|\w+)\[\d+\]: (\S+)", ln)
+            if m:
+                alvo = (m[1], m[2])
+            elif alvo and alvo[0] == "crtc" and (m := re.match(r'\s+mode: "(\d+x\d+)', ln)):
+                crtcs[alvo[1]] = m[1]
+            elif alvo and alvo[0] == "connector" and (m := re.match(r"\s+crtc=(crtc-\d+)", ln)) and m[1] in crtcs:
+                conect = conect or (alvo[1], crtcs[m[1]])
+        if conect:
+            return f"{SYS}/{os.path.basename(os.path.dirname(dev))}-{conect[0]}", conect[1]
+    return "", ""
+
+
+def do_monitor(con):
+    """A resolucao que o monitor pede, pelos dados dele; na falta, a ultima que se conheceu."""
+    b = le(con + "/edid", "rb")
+    if len(b) >= 128 and sum(b[:128]) % 256 == 0 and (b[54] or b[55]):
+        m = f"{b[56] | (b[58] & 0xF0) << 4}x{b[59] | (b[61] & 0xF0) << 4}"
+        if le(GUARDA) != m:
+            os.makedirs(os.path.dirname(GUARDA), exist_ok=True)
+            with open(GUARDA, "w") as f:
+                f.write(m)
+        return m
+    return le(GUARDA).strip()
+
+
+def escolhida():
+    try:
+        t = json.dumps(json.loads(ct("cat", "/run/som/eglfs.json")))
+    except ValueError:
+        return ""
+    m = re.search(r'"mode": "(\d+x\d+)', t)
+    return m[1] if m else ""
+
+
+class Vigia:
+    def __init__(self):
+        self.erradas = self.boas = self.descanso = self.vezes = 0
+        self.aceita = ""      # resolucao diferente da do monitor, mas escolhida por alguem
+
+    def passo(self):
+        self.descanso = max(0, self.descanso - 1)
+        con, sai = saida()
+        if not sai or le(DONO).strip():      # sessao parada, ou a tela esta emprestada a outro conteiner
+            self.erradas = self.boas = 0
+            return "nada saindo"
+        quer = do_monitor(con)
+        if not quer or sai in (quer, self.aceita):
+            self.erradas = self.boas = self.vezes = 0
+            return "certa"
+        self.erradas += 1
+        if self.erradas < ERRADAS or self.descanso:
+            return "errada"
+        e = escolhida()
+        if e == sai:
+            self.aceita = sai
+            return "certa"
+        quer = e or quer
+        if self.erradas == ERRADAS:
+            print(f"saindo {sai}, o monitor pede {quer}: relendo o monitor", flush=True)
+        if self.vezes >= VEZES:
+            return "desisti"
+        try:
+            with open(con + "/status", "w") as f:
+                f.write("detect")
+        except OSError:
+            pass
+        time.sleep(min(1, PASSO))
+        self.boas = self.boas + 1 if le(con + "/status").strip() != "disconnected" and quer in le(con + "/modes").split() else 0
+        if self.boas < BOAS:
+            return "relendo"
+        if ct("systemctl", "is-active", "multimidia-sessao") != "active":
+            return "sessao parada"
+        self.vezes += 1; self.descanso = DESCANSO; self.erradas = self.boas = 0; self.aceita = ""
+        print("o monitor respondeu: reiniciando a tela" + (" (ultima tentativa)" if self.vezes == VEZES else ""), flush=True)
+        ct("systemctl", "restart", "multimidia-sessao")
+        return "reiniciei"
+
+
+def main():
+    v = Vigia()
+    print("vigiando o monitor do conteiner", CT, flush=True)
+    while True:
+        try:
+            v.passo()
+        except Exception as e:      # leitura torta nao derruba o vigia
+            print("passo", type(e).__name__, e, flush=True)
+        time.sleep(PASSO)
+
+
+if __name__ == "__main__":
+    main()

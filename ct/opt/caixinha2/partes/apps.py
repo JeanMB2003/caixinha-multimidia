@@ -16,7 +16,7 @@ COMANDOS = {"radio": ["shortwave"],
 JANELAS = [(r"youtube.music", "ytmusic"), (r"shortwave", "radio"), (r"chromium", "chromium")]
 # telas da propria caixinha que podem ainda nao estar no apps.json
 NOSSOS = [("arquivos", "Arquivos", "folder", "#e0a526"), ("video", "Vídeo", "movie", "#8a5af0"), ("musicas", "Música", "music_note", "#e8622c"), ("fotos", "Fotos", "photo_library", "#d4477a"), ("lixeira", "Lixeira", "delete", "#6b6485"),
-          ("monitor", "Monitor", "monitor_heart", "#0f7f8c")]
+          ("monitor", "Monitor", "monitor_heart", "#0f7f8c"), ("devtuya", "Tuya Local", "developer_board", "#c2500a"), ("devquiron", "Quíron", "record_voice_over", "#5b4bd6")]
 GLIFOS = {"links": "link"}      # o globo e do Chromium; Links e a corrente
 ESCONDE = {"kde-plasma", "org.kde.plasma", "systemsettings"}  # sessao inteira dentro de outra: fica para depois
 

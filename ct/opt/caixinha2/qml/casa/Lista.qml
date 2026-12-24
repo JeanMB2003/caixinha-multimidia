@@ -12,7 +12,7 @@ Item { id: p; property bool cheia: false; property int cols: 2; property bool ed
     function limpo(t) { return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "") }
     readonly property bool procura: !!q.trim() || filtro !== "tudo"
     readonly property var utils: Object.values(raiz.aparelhos).filter(a => ["scene", "script", "button", "input_button"].indexOf(a.dom) < 0)
-    // guardados como texto: o Home Assistant fala o tempo todo e a lista so refaz quando ela muda mesmo
+    // guardados como texto: a casa fala o tempo todo e a lista so refaz quando ela muda mesmo
     readonly property string achadosT: { if (!procura) return "[]"; var t = limpo(q).split(/\s+/).filter(x => x), l = q.trim() ? Object.values(raiz.aparelhos) : utils
         if (filtro === "ligados") l = l.filter(a => a.on); else if (filtro !== "tudo") l = l.filter(a => a.dom === filtro)
         return JSON.stringify(l.filter(a => { var n = limpo(a.nome + " " + (a.area || "")); return t.every(x => n.indexOf(x) >= 0) }).sort((a, b) => a.nome.localeCompare(b.nome)).slice(0, 60).map(a => a.id)) }
@@ -32,7 +32,7 @@ Item { id: p; property bool cheia: false; property int cols: 2; property bool ed
             BotaoTexto { visible: p.fixos.length > 0; height: 40; anchors.right: parent.right; texto: p.editando ? "Pronto" : "Editar"; destaque: p.editando; onTocou: p.editando = !p.editando } }
         Deck { id: dk; visible: !p.procura && !p.doDeck && p.fixos.length > 0; width: ro.width; height: implicitHeight; paginado: false; cols: p.cols; alvo: 62; podeMais: false; editando: p.editando; itens: p.fixos.map(i => ({ id: i })); peca: Component { Quadro {} }
             onTocou: d => { if (p.editando) nm.abre(d.id); else raiz.tocaAparelho(d.id) } onSegurou: d => { if ((raiz.aparelhos[d.id] || {}).dom === "light") p.ajusta(d.id); else p.editando = true } onTirou: d => p.pino(d.id); onMudou: l => aj.muda("casa_fixos", l.map(i => i.id)) }
-        Txt { visible: !p.procura && !p.doDeck && !p.fixos.length; width: ro.width; wrapMode: Text.Wrap; opacity: .75; text: Object.keys(raiz.aparelhos).length ? "Busque um aparelho e toque no pino para ele ficar aqui." : "Esperando o Home Assistant…" }
+        Txt { visible: !p.procura && !p.doDeck && !p.fixos.length; width: ro.width; wrapMode: Text.Wrap; opacity: .75; text: Object.keys(raiz.aparelhos).length ? "Busque um aparelho e toque no pino para ele ficar aqui." : "Esperando o " + wd.casaDe + "…" }
         Txt { visible: p.editando; tam: 13; opacity: .75; text: "Segure e arraste para mudar de lugar; toque para dar outro nome" }
         Txt { visible: p.procura; opacity: .75; tam: 14; text: p.achados.length ? p.achados.length + (p.achados.length === 1 ? " aparelho" : " aparelhos") : "Nada encontrado" }
         component Blocos: Grid { id: bg; property var ids: []; columns: p.cols; spacing: 10; Repeater { model: bg.ids; ComPino { required property string modelData; ident: modelData; fixos: p.pinos; width: (ro.width - 10 * (p.cols - 1)) / p.cols; onPino: p.pino(ident); onAjusta: if ((raiz.aparelhos[ident] || {}).dom === "light") p.ajusta(ident) } } }

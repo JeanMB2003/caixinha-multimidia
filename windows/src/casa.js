@@ -39,7 +39,7 @@ function toque(id, v) {
   return LIGAVEIS.has(d) ? ['homeassistant', 'toggle'] : null;
 }
 // o que a luz sabe fazer, e o pedido de brilho, tom (0 quente, 1 frio) ou cor
-function luz(id, v) { if (dom(id) !== 'light' || !v || v.s === 'unavailable') return {}; const m = v.a.supported_color_modes || []; return { regula: m.some((x) => !['onoff', 'unknown'].includes(x)), quente: m.includes('color_temp'), colorida: m.some((x) => ['hs', 'rgb', 'xy', 'rgbw', 'rgbww'].includes(x)) }; }
+function luz(id, v) { if (dom(id) !== 'light' || !v || v.s === 'unavailable') return {}; const m = v.a.supported_color_modes || [], a = v.a.min_color_temp_kelvin || 2000, b = v.a.max_color_temp_kelvin || 6500, k = v.a.color_temp_kelvin, c = v.a.rgb_color; return { tom: k ? Math.max(0, Math.min(1, (k - a) / (b - a || 1))) : null, cor: c && ['hs', 'xy', 'rgb', 'rgbw', 'rgbww'].includes(v.a.color_mode) ? '#' + c.slice(0, 3).map((x) => Math.round(x).toString(16).padStart(2, '0')).join('') : '', regula: m.some((x) => !['onoff', 'unknown'].includes(x)), quente: m.includes('color_temp'), colorida: m.some((x) => ['hs', 'rgb', 'xy', 'rgbw', 'rgbww'].includes(x)) }; }
 function mudaLuz(v, x) {
   if (x && /^#[0-9a-f]{6}$/i.test(x.cor || '')) return { rgb_color: [1, 3, 5].map((i) => parseInt(x.cor.slice(i, i + 2), 16)) };
   if (x && Number.isFinite(x.tom)) { const a = v.a.min_color_temp_kelvin || 2000, b = v.a.max_color_temp_kelvin || 6500; return { color_temp_kelvin: Math.round(a + (b - a) * Math.max(0, Math.min(1, x.tom))) }; }

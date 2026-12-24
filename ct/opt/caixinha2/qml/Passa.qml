@@ -14,7 +14,7 @@ Item { id: ps
             var p = m.parent, igual = p && p.radius !== undefined && Math.abs(p.width - m.width) <= 22 && Math.abs(p.height - m.height) <= 22, f = p && p.folgaPassa || 0
             parent = m; x = igual ? -m.x : -f; y = igual ? -m.y : 0; width = igual ? p.width : m.width + 2 * f; height = igual ? p.height : m.height
             radius = igual ? p.radius : Math.min(14, height / 2)
-            color = igual && p.color.a > .5 && p.color.hslLightness > .6 ? Qt.rgba(0, 0, 0, .08) : Qt.rgba(1, 1, 1, .07)
+            color = igual && p.color && p.color.a > .5 && p.color.hslLightness > .6 ? Qt.rgba(0, 0, 0, .08) : Qt.rgba(1, 1, 1, .07)
             liga = true
         } }
     Luz { id: la } Luz { id: lb }

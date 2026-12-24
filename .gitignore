@@ -14,3 +14,6 @@ __pycache__/
 *.pyc
 *.bak*
 ct/opt/caixinha2/libtela.so
+ct/etc/dispositivos/tuya.env
+ct/opt/dispositivos/libs/
+ct/opt/caixinha2/musica/libespectro.so

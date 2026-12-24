@@ -1,0 +1,32 @@
+{
+  "manifest": {
+    "manifestVersion": "1.0",
+    "apis": {
+      "custom": {
+        "endpoint": {
+          "uri": "https://TROQUE-PELO-SEU-SUBLINK/alexa",
+          "sslCertificateType": "Trusted"
+        }
+      }
+    },
+    "publishingInformation": {
+      "isAvailableWorldwide": false,
+      "distributionCountries": [
+        "BR"
+      ],
+      "distributionMode": "PRIVATE",
+      "category": "SMART_HOME",
+      "locales": {
+        "pt-BR": {
+          "name": "Caixinha",
+          "summary": "Assistente da caixinha",
+          "description": "Uso pessoal. Leva o pedido para a caixinha de casa.",
+          "examplePhrases": [
+            "Alexa, falar com minha caixinha"
+          ],
+          "keywords": []
+        }
+      }
+    }
+  }
+}

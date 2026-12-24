@@ -1,8 +1,10 @@
 """O que a telinha mostra embaixo do relogio: tempo la fora, proximo despertador e a ultima deteccao das cameras."""
 import json
 import time
+import urllib.request
 from datetime import datetime, timedelta
 
+CIDADE = "/var/lib/multimidia/clima.json"
 ALARMES, ALERTAS = "/var/lib/multimidia/alarmes.json", "/run/som/w-alertas.json"
 CEU = {"sunny": ("sol", "Sol"), "clear-night": ("lua", "Céu limpo"), "partlycloudy": ("parcial", "Parcialmente nublado"),
        "cloudy": ("nuvem", "Nublado"), "fog": ("nuvem", "Neblina"), "windy": ("nuvem", "Vento"), "windy-variant": ("nuvem", "Vento"),
@@ -27,26 +29,40 @@ def _n(v):
         return None
 
 
-def clima(ha):
-    """ha(caminho, corpo) conversa com o Home Assistant. So le."""
-    w = next((x for x in ha("/api/states") if x["entity_id"].startswith("weather.") and x["state"] in CEU), None)
-    if not w:
-        return {}
-    a, (ic, nome) = w["attributes"], CEU[w["state"]]
-    out = {"t": _n(a.get("temperature")), "u": _n(a.get("humidity")), "i": ic, "ceu": nome}
+def _ceu(codigo, dia=True):
+    """Codigo do tempo (WMO, o do Open-Meteo) -> (icone, nome)."""
+    c = -1 if codigo is None else int(codigo)
+    for ate, quem in ((-1, "exceptional"), (1, "sunny" if dia else "clear-night"), (2, "partlycloudy"), (3, "cloudy"), (48, "fog"), (63, "rainy"),
+                      (65, "pouring"), (67, "snowy-rainy"), (77, "snowy"), (81, "rainy"), (82, "pouring"), (86, "snowy"), (94, "exceptional"), (99, "lightning-rainy")):
+        if c <= ate:
+            return CEU[quem] if quem != "exceptional" else ("nuvem", "Nublado")
+    return "nuvem", "Nublado"
+
+
+def _busca(url):
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=8) as r:
+        return json.load(r)
+
+
+def clima(busca=_busca):
+    """Tempo da cidade escolhida em CIDADE: {"nome", "lat", "lon"}. Sem cidade nao pergunta nada a ninguem.
+    So a regiao sai daqui (uma casa decimal, uns 10 km), nunca o endereco."""
+    c = _json(CIDADE)
     try:
-        r = ha("/api/services/weather/get_forecasts?return_response", {"entity_id": w["entity_id"], "type": "daily"})
-        dias, hoje = [], datetime.now().date()
-        for f in r["service_response"][w["entity_id"]]["forecast"]:
-            d = datetime.fromisoformat(f["datetime"].replace("Z", "+00:00")).astimezone().date()
-            x, n = _n(f.get("temperature")), _n(f.get("templow"))
-            if d == hoje:
-                out.update(x=x, n=n)
-            elif d > hoje and len(dias) < 3 and x is not None:
-                dias.append({"d": DIAS[d.weekday()], "i": CEU.get(f.get("condition"), ("nuvem",))[0], "x": x, "n": n})
-        out["dias"] = dias
-    except Exception as e:      # sem previsao: fica so a temperatura
-        print("[telinha] previsao:", e, flush=True)
+        onde = f"latitude={float(c['lat']):.1f}&longitude={float(c['lon']):.1f}"
+    except (TypeError, KeyError, ValueError):
+        return {}
+    r = busca(f"https://api.open-meteo.com/v1/forecast?{onde}&current=temperature_2m,relative_humidity_2m,weather_code,is_day"
+              "&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=4&timezone=auto")
+    a, d = r["current"], r["daily"]
+    ic, nome = _ceu(a.get("weather_code"), a.get("is_day", 1))
+    out, hoje = {"t": _n(a.get("temperature_2m")), "u": _n(a.get("relative_humidity_2m")), "i": ic, "ceu": nome, "dias": []}, datetime.now().date()
+    for dia, w, x, n in zip(d["time"], d["weather_code"], d["temperature_2m_max"], d["temperature_2m_min"]):
+        dia, x, n = datetime.fromisoformat(dia).date(), _n(x), _n(n)
+        if dia == hoje:
+            out.update(x=x, n=n)
+        elif dia > hoje and len(out["dias"]) < 3 and x is not None:
+            out["dias"].append({"d": DIAS[dia.weekday()], "i": _ceu(w)[0], "x": x, "n": n})
     return {k: v for k, v in out.items() if v is not None}
 
 
@@ -74,14 +90,22 @@ def camera(aviso):
 
 
 def laco(t):
-    """t = a Telinha. Clima a cada 10 min; despertador e camera a cada 5 s, sem falar com mais ninguem."""
-    c, em = {}, 0
+    """t = a Telinha. Clima a cada 15 min (a cada 2 se falhou); trocou a cidade, na hora. Despertador e camera a cada 5 s."""
+    c, em, cid, espera = {}, 0, None, 0
     while True:
-        if time.time() - em > (600 if c else 60):
-            em = time.time()
+        v = _json(CIDADE)
+        if v != cid or time.time() - em > espera:
+            if v != cid:
+                c = {}
+            em, cid = time.time(), v
             try:
-                c = clima(t._ha) or c
+                c, espera = clima(), 900
             except Exception as e:
-                print("[telinha] clima:", e, flush=True)
-        t.pub("agora", {**c, **alarme(), **camera(t.aviso_txt)})
+                espera = 120
+                if em - c.get("em", em) > 3 * 3600:     # velho demais: melhor nada do que o tempo errado
+                    c = {}
+                print("[telinha] clima:", type(e).__name__, flush=True)
+            else:
+                c = {**c, "em": em} if c else {}
+        t.pub("agora", {**{k: x for k, x in c.items() if k != "em"}, **alarme(), **camera(t.aviso_txt)})
         time.sleep(5)

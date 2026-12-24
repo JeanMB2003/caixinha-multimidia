@@ -3,6 +3,7 @@
 Os ultimos 2,5 s vao para o detector do 107 (rapido); se ele nao reconhecer, o Whisper diz se foi mesmo "Kronos".
 O "Hey Quiron" vai direto para o Whisper; se ele nao entender nada ou nao responder, so vale um sinal forte do modelo.
 No meio da resposta a conferencia tambem vale: sem ela, a propria voz da caixinha soava como a palavra e se interrompia.
+Com duas notas fortes o sinal sai na hora (adiantado): o som do microfone fica retido aqui ate a checagem; se ela negar, apaga calado.
 Se os dois estiverem fora do ar, vale so a primeira deteccao. O audio nao e gravado, a nao ser que VOZ_GUARDA_DIAS=<dias>
 peca para guardar as ativacoes do "Hey Quiron" (em GUARDA, apagadas sozinhas), para melhorar o modelo depois.
 """
@@ -15,7 +16,9 @@ JANELA = int(2.5 * 32000)
 GUARDA, GUARDA_DIAS = "/var/lib/voz/ativacoes", float(os.environ.get("VOZ_GUARDA_DIAS", "0"))
 PALAVRA = re.compile(r"\b[ck]r[ao]n(os?|us|oz)\b")
 QUIRON = re.compile(r"\b(h?e[iy]|rei|e ai)[\s,.!]*(k[iey]+[rdtl]|qui+r[ou])|\b(he|re)[iy]?k[iy]+r[ou]")
-NAO_ENTENDEU = re.compile(r"^\W*$|comandos de voz da caixinha|despausar musica")   # sem fala clara, o Whisper repete a frase de dica
+FORTE = .9995            # nas 276 ativacoes de 20 a 23/12/2026: 2 ou mais notas assim em 78 das 87 aceitas e em 11 das 189 barradas, varias delas o proprio nome mal transcrito
+INVENTA = re.compile(r"obrigad|thank|inscrev|legenda|tchau|video|musica|comandos|palavras")      # o que o Whisper escreve quando nao ha fala clara
+NAO_ENTENDEU = re.compile(r"^\W*$|^\W*palavras\b|comandos de voz da caixinha|despausar musica")   # sem fala clara, o Whisper repete a frase de dica
 
 
 HUB = 10700     # ia-local: um endereco so para ouvir, falar e palavra
@@ -48,6 +51,15 @@ def e_kronos(texto):
 def e_quiron(texto):
     t = _limpa(texto)
     return True if QUIRON.search(t) else None if NAO_ENTENDEU.search(t) else False     # None: em duvida
+
+
+def decide(texto, notas):
+    """Junta o que o Whisper escreveu com a certeza do detector. None: em duvida."""
+    r, t = e_quiron(texto), _limpa(texto)
+    fortes = sum(n >= FORTE for n in notas)      # 3 bastam se o detector insistiu ("Rei Kiu!"): em 222 ativacoes, so entrou essa a mais
+    if r is False and (fortes >= 4 or fortes == 3 and len(notas) >= 6) and len(re.findall(r"\w+", t)) <= 3 and not INVENTA.search(t):
+        return True      # "Ei, Guido!", "Rikirum": o detector tem certeza e so o nome foi dito
+    return r
 
 
 def _pergunta(porta, inicio, dados, pcm, prazo):
@@ -93,6 +105,7 @@ class Confirma:
         self.rabo = []          # o que veio logo depois da deteccao, para guardar a palavra inteira
         self.depois, self.veredito = [], None
         self.notas, self.desde, self.dado, self.falando = [], 0.0, 0.0, False
+        self.adiantado = False      # ja deu o sinal, falta a checagem: quem chama nao entrega som e continua procurando a palavra
 
     def ouve(self, limpo, a, b):
         """Guarda os ultimos segundos e, durante a conferencia, o que a pessoa continuou falando."""
@@ -102,7 +115,10 @@ class Confirma:
         if self.espera:
             self.depois.append((a, b)); self.rabo.append(limpo)
             if time.monotonic() - self.desde > 8 or (self.veredito is not None and time.monotonic() - self.dado > 1):
-                self.espera, self.depois, self.veredito = None, [], None      # passou da hora: nao acorda atrasado
+                if self.adiantado:
+                    self.veredito, self.dado = False, time.monotonic()
+                else:
+                    self.espera, self.depois, self.veredito = None, [], None      # passou da hora: nao acorda atrasado
 
     def pede(self, palavra, deteccao, falando=False):
         nota = getattr(deteccao, "score", 0) or 0
@@ -130,7 +146,7 @@ class Confirma:
         if ok is None:
             try:
                 texto = _pergunta(10300, "transcribe", {"language": "pt"}, pcm, 3)[1].get("text", "")
-                ok, quem = (e_quiron if quiron else e_kronos)(texto), "whisper"
+                ok, quem = decide(texto, self.notas) if quiron else e_kronos(texto), "whisper"
             except (OSError, ValueError) as e:
                 log.warning("whisper: %s", e)
         if ok is None and (quiron or self.falando):
@@ -147,10 +163,24 @@ class Confirma:
 
     def resolve(self, pipeline):
         """Chamado a cada bloco de audio: acorda se a palavra foi confirmada e entrega o que foi dito no meio-tempo."""
-        if not self.espera or self.veredito is None:
+        if not self.espera:
+            return
+        if self.veredito is None:
+            if not (self.adiantado or self.falando or pipeline.active) and hasattr(pipeline, "desiste") and sum(n >= FORTE for n in self.notas) >= 2:
+                self.adiantado = True
+                log.info("sinal adiantado (%.2f s depois da primeira nota)", time.monotonic() - self.desde)
+                pipeline.wakeup(*self.espera)
             return
         (palavra, deteccao), ok, resto = self.espera, self.veredito, self.depois
         self.espera, self.depois, self.veredito = None, [], None
+        if self.adiantado:
+            self.adiantado = False
+            if pipeline.active and not ok:
+                pipeline.desiste()
+            elif pipeline.active:
+                for a, b in resto:
+                    pipeline.handle_audio(a, b)
+            return
         if ok and pipeline.falando:
             pipeline.interrompe()
         elif pipeline.active:

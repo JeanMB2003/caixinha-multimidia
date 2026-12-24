@@ -19,6 +19,7 @@ import "arquivos" as Ar
 import "fotos" as Fo
 import "vivo/Vivo.js" as Vivo
 import "logo"
+import "modomusica"
 import "pesquisa" as Pq
 import "pecas/MenuLugar.js" as Lugar
 
@@ -124,7 +125,7 @@ WaylandCompositor {
 
                 property var vivas: ({})          // quantas imagens ao vivo de cada camera estao a vista (Video.qml)
                 property Item sobMouse: null      // botao embaixo do mouse (passa.cpp)
-                readonly property var telas: ["relogio", "cameras", "casa", "links", "ajustes", "arquivos", "lixeira", "video", "musicas", "fotos", "monitor"]      // paginas da propria caixinha
+                readonly property var telas: ["relogio", "cameras", "casa", "links", "ajustes", "arquivos", "lixeira", "video", "musicas", "fotos", "monitor", "devtuya", "devquiron"]      // paginas da propria caixinha
                 function guarda(id) { if (visivel(id)) minimiza(uidDe(id)) }
                 function app(id) { return appPorId[id] || null }
                 function simples(s) { return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() }
@@ -149,14 +150,15 @@ WaylandCompositor {
                         if (onde === "cima") { a = u; b = o0 } else { b = u; a = o0 } }
                     versao++ }
                 // onde fica a divisoria se este app for para uma metade: a de agora, a do par guardado, ou o meio
-                function corteDe(u) { return dividida ? corte : u && par.indexOf(u) >= 0 && corteDoPar ? corteDoPar : vao / 2 }
+                function corteDe(u) { return dividida ? corte : u && !arrasto.separa && par.indexOf(u) >= 0 && corteDoPar ? corteDoPar : vao / 2 }
                 // e quem fica na outra metade (0 = ainda vai escolher)
                 function outroDe(u, onde) {
                     if (dividida) { var o = onde === "cima" ? b : a; return o && o === u ? (onde === "cima" ? a : b) : o }      // ja estava do outro lado: os dois trocam
-                    if (u && par.indexOf(u) >= 0) return par[0] === u ? par[1] : par[0]
+                    if (u && !arrasto.separa && par.indexOf(u) >= 0) return par[0] === u ? par[1] : par[0]
                     return a === u ? 0 : a }
                 function nova(ident, interno, t) { var u = ++seq; if (t) { tops[u] = t; tops = tops } lista.append({ uid: u, ident: ident, interno: interno }); return u }
                 function abre(id, onde, x, y) {
+                    if (modoMus.quer) modoMus.sai()
                     if (id === "busca") return pesqSolta.abre(null, "g")
                     if ((abertura.indo && abertura.ident === id) || (voo.indo && voo.ident === id)) return
                     gaveta = false; central = false; mais = false
@@ -215,7 +217,7 @@ WaylandCompositor {
                 function soltaPip(c) { pip.abre(c); if (uidDe("cameras")) tira(uidDe("cameras")) }
                 property bool cameraCheia: false
                 function atalho(n, v) { if (n) acoes.faz(n, v) }                                   // teclas: atalhos.cpp
-                function escapa() { if (buscaMus.aberta) buscaMus.fecha(); else if (pesqSolta.aberta) pesqSolta.fecha(); else if (trocaItem.aberta) trocaItem.fecha(); else if (confirma.aberta) confirma.aberta = false; else if (clipe.ev) clipe.fecha(); else if (passeio.aberto) passeio.aberto = false; else if (fotoItem.aberta) { if (fotoItem.info) fotoItem.info = false; else fotoItem.fecha() } else if (cameraCheia) cameraCheia = false; else if (menuApp.aberto) menuApp.aberto = false; else if (menu.aberto) menu.aberto = false; else if (ajustesSolto.aberto) ajustesSolto.aberto = false; else if (inicioItem.organizando) inicioItem.organiza(false); else { gaveta = false; central = false; mais = false; bandeja = false; guardados = false } }
+                function escapa() { if (modoMus.quer) modoMus.sai(); else if (buscaMus.aberta) buscaMus.fecha(); else if (pesqSolta.aberta) pesqSolta.fecha(); else if (trocaItem.aberta) trocaItem.fecha(); else if (confirma.aberta) confirma.aberta = false; else if (clipe.ev) clipe.fecha(); else if (passeio.aberto) passeio.aberto = false; else if (fotoItem.aberta) { if (fotoItem.info) fotoItem.info = false; else fotoItem.fecha() } else if (cameraCheia) cameraCheia = false; else if (menuApp.aberto) menuApp.aberto = false; else if (menu.aberto) menu.aberto = false; else if (ajustesSolto.aberto) ajustesSolto.aberto = false; else if (inicioItem.organizando) inicioItem.organiza(false); else { gaveta = false; central = false; mais = false; bandeja = false; guardados = false } }
                 function avisa(t) { toast.mostra(t) }
                 function tocaClipe(e) { clipe.abre(e) }
                 readonly property int lixo: arq.lixo
@@ -263,10 +265,13 @@ WaylandCompositor {
                     if (gaveta && gavetaItem.digitando) { if (q === Qt.Key_Backspace) gavetaItem.apaga(); else { teclado = false; gavetaItem.fechaPasta() } return }
                     cx.especial(q) }
 
-                Fundo { anchors.fill: parent; letras: true; para: (!raiz.livre && !abertura.indo) || descanso.cobre }
-                Inicio { id: inicioItem; z: ocupado || organizando || galeriaItem.aberta || persItem.aberta ? 4 : 0; anchors.fill: parent; opacity: raiz.livre ? abertura.q.ho : 0; scale: raiz.livre && !raiz.gaveta && !raiz.central && !ajustesSolto.aberto && !logoItem.cobre ? 1 : .94; visible: opacity > 0 && !descanso.cobre
+                Fundo { anchors.fill: parent; letras: true; para: (!raiz.livre && !abertura.indo) || descanso.cobre || modoMus.cobre }
+                Inicio { id: inicioItem; z: ocupado || organizando || galeriaItem.aberta || persItem.aberta ? 4 : 0; anchors.fill: parent; opacity: raiz.livre ? abertura.q.ho : 0; scale: raiz.livre && !raiz.gaveta && !raiz.central && !ajustesSolto.aberto && !logoItem.cobre && !modoMus.quer ? 1 : .94; visible: opacity > 0 && !descanso.cobre && !modoMus.cobre
                     transform: [Scale { origin.x: abertura.q.hx; origin.y: abertura.q.hyo; xScale: abertura.q.hs; yScale: abertura.q.hs }, Translate { y: abertura.q.hy }]
                     Behavior on opacity { enabled: !abertura.ativa; NumberAnimation { duration: 240 } } Behavior on scale { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } } }
+                // atras das duas metades, so com a divisao parada: a borda delas cai em meio pixel do monitor e o papel de parede vazava como uma linha.
+                // Some na hora ao sair, senao escurece o inicio
+                Rectangle { anchors.fill: parent; color: "black"; visible: pux.assentou }
                 Dividir { id: escolhe }      // metade vazia: escolher o segundo app
                 Repeater { id: reps; model: lista; Janela { z: lugar === "janela" ? 3.2 + Math.min(.8, raiz.soltas[uid].z * .0005) : naTela ? comMenu ? 2.1 : 2 : 1 } }
 
@@ -279,7 +284,7 @@ WaylandCompositor {
                     readonly property bool assentou: raiz.dividida && (!raiz.a || (!!ja && (raiz.mexeCorte || Math.abs((pe ? ja.y + ja.height : ja.x + ja.width) - raiz.corte + 7) < 3))) && (!raiz.b || !!jb)      // so aparece com os apps no lugar
                     readonly property real onde: raiz.mexeCorte || !(ja || jb) ? raiz.corte : jb ? (pe ? jb.y : jb.x) - 7 : (pe ? ja.y + ja.height : ja.x + ja.width) + 7       // colado na janela, inclusive no meio da animacao
                     x: pe ? 0 : onde - 22; y: pe ? onde - 22 : 0; width: pe ? raiz.width : 44; height: pe ? 44 : raiz.areaH
-                    Rectangle { anchors.centerIn: parent; width: pux.pe ? parent.width : 14; height: pux.pe ? 14 : parent.height; color: "black"; opacity: pux.ja || pux.jb ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 120 } } }      // o vao entre os dois
+                    Rectangle { anchors.centerIn: parent; readonly property int gr: pux.assentou ? 14 : 16; width: pux.pe ? parent.width : gr; height: pux.pe ? gr : parent.height; color: "black"; opacity: pux.ja || pux.jb ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 120 } } }      // o vao entre os dois
                     Rectangle { opacity: pux.assentou ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 160 } } anchors.centerIn: parent; readonly property int l: pm.pressed ? 92 : 68; width: pux.pe ? l : 6; height: pux.pe ? 6 : l; radius: 3; color: "white"; opacity: .88 }
                     MouseArea { id: pm; anchors.centerIn: parent; width: pux.pe ? 220 : 44; height: pux.pe ? 44 : 220; preventStealing: true; property real y0; property bool mexeu: false
                         onPressed: e => { y0 = pux.pe ? e.y : e.x; mexeu = false }
@@ -332,6 +337,7 @@ WaylandCompositor {
                 BuscaMus { id: buscaMus; z: 7.9 }
                 Pq.Solta { id: pesqSolta; z: 7.9 } Pq.Buscador { id: bw }
                 Pilha { id: pilhaAvisos; z: 8.6 }
+                ModoMusica { id: modoMus; z: 8.2 }
                 TrocaApp { id: trocaItem; z: 9.7 }
                 Nativos { id: nativos }
                 Fo.Foto1 { id: fotoItem; anchors.fill: parent; z: 9.3 } Fo.Passeio { id: passeio; anchors.fill: parent; z: 9.35 } Connections { target: ft; function onPedePasseio() { if (JSON.parse(ft.dias).length) passeio.abre([].concat.apply([], JSON.parse(ft.dias).map(d => d.l))); else esperaFotos.restart() } } Timer { id: esperaFotos; interval: 1500; onTriggered: { var l = [].concat.apply([], JSON.parse(ft.dias).map(d => d.l)); if (l.length) passeio.abre(l); else raiz.avisa("Nenhuma foto na caixinha") } }      // por cima de tudo: fechar volta para onde estava
@@ -360,6 +366,7 @@ WaylandCompositor {
                 Connections { target: cx
                     function onAviso(t) { toast.mostra(t) }
                     function onPedeAbrir(i) {
+                        if (modoMus.quer) modoMus.sai()
                         pesqSolta.fecha(); if (raiz.visivel(i)) { raiz.gaveta = false; raiz.central = false; raiz.mais = false }      // nada pode ficar por cima do link
                         if (raiz.acha(i) >= 0) { if (!raiz.visivel(i)) raiz.abre(i, "cheia", 0, 0); return }
                         if (raiz.dividida || raiz.espera[i] || abertura.indo) return

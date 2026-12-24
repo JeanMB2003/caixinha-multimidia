@@ -16,10 +16,10 @@ function vivo(camera, marca) {
 }
 // cartões do pé do menu: o que toca na caixinha e se está tudo no ar
 function rodape() {
-  const mini = (f, a, b, erro) => el('div', { class: 'cartao', role: 'status', title: a + ' · ' + b }, f, el('div', { class: 'cresce' }, el('strong', {}, a), el('span', { class: 'sub' + (erro ? ' erro' : '') }, b)));
+  const mini = (f, a, b, erro, k = 'caixinha') => el('button', { type: 'button', class: 'cartao', 'aria-label': a + ' · ' + b, title: a + ' · ' + b, onclick: () => vai(k) }, f, el('div', { class: 'cresce' }, el('strong', {}, a), el('span', { class: 'sub' + (erro ? ' erro' : '') }, b)));
   if (est.config.semCaixinha) {
     const falta = [est.ha.estado !== 'conectado' && 'Casa', est.frigate.estado !== 'conectado' && 'Câmeras'].filter(Boolean);
-    return [mini(bola('home', 'forte'), falta.length ? 'Sem conexão' : 'Tudo certo', falta.length ? falta.join(' e ') : 'Casa e câmeras no ar', falta.length)];
+    return [mini(bola('home', 'forte'), falta.length ? 'Sem conexão' : 'Tudo certo', falta.length ? falta.join(' e ') : 'Casa e câmeras no ar', falta.length, 'servicos')];
   }
   const t = (est.cx.dados && est.cx.dados.tocando) || {}, sit = { conectada: 'Conectada', recusada: 'Precisa parear' }[est.cx.estado] || (est.config.caixinha ? est.cx.detalhe || 'Conectando' : 'Não conectada');
   return [t.titulo ? mini(el('span', { class: 'capa anda' + (/playing/i.test(t.estado || '') ? '' : ' parada'), 'aria-hidden': 'true' }, el('i'), el('i'), el('i')), t.titulo, t.artista || 'Na caixinha') : null, mini(bola('spk', 'forte'), 'Caixinha', sit)].filter(Boolean);
@@ -37,7 +37,7 @@ function vai(k) { desenha.vez++; if (k === 'cameras' && tela !== 'cameras' && mo
 const DEPENDE = {
   inicio: () => [est.config.inicio, est.config.inicioCasa, est.cameras, est.frigate.base, est.ha.estado, est.config.fixados, est.config.links, est.config.semCaixinha, est.config.nomes, est.config.caixinha, est.cx.estado, est.cx.dados && [est.cx.dados.bt_ligado, est.cx.dados.conectado]],
   cameras: () => [est.cameras, est.frigate.base, est.cameras.length ? 0 : [est.frigate.estado, est.frigate.detalhe], est.config.semCaixinha],
-  casa: () => [est.ha.estado, est.ha.detalhe, est.config.ha, est.config.fixados, est.config.nomes, est.cx.estado],
+  casa: () => [est.ha.estado, est.ha.detalhe, est.ha.via, est.config.ha, est.config.fixados, est.config.nomes, est.cx.estado],
   alertas: () => [est.cameras, est.pausadoAte, est.ha.estado, est.config.regras, est.config.haRegras, { ...est.config.pip, x: est.config.pip.x === null, y: 0, largura: 0 }, est.config.quieto, est.telas],
   ajustes: () => [est.config, est.iniciar, est.ha.estado, est.frigate.estado, est.cx.estado, est.cameras.length], cxajustes: () => [chaveCx(), est.cx.dados && est.cx.dados.visivel], extensao: () => [est.config.ext], servicos: () => [!!est.cx.dados, est.frigate.estado, est.frigate.detalhe, est.ha, est.config.ha, est.config.frigate, est.config.daCaixinha, est.config.avisaQueda, est.cx.estado, est.cameras.length],
   conexoes: () => [chaveCx(), est.cx.tem, est.cx.dados && est.cx.dados.visivel], ftp: () => [est.cx.estado], papel: () => [est.config.tema, est.config.caixinha, est.config.semCaixinha, est.cx.estado, (est.cx.tem || {}).papel], sistema: () => [est.config.temSistema, est.config.semCaixinha], ia: () => [est.cx.estado, est.ha.estado], kronos: () => [est.ha.estado, est.config.kronos], arquivos: () => [est.cx.estado, est.config.caixinha], links: () => [est.config.links, est.config.ha, est.config.frigate, est.config.semCaixinha], controle: () => [est.ctl, est.config.controle, est.cx.estado],
@@ -52,12 +52,13 @@ function desenha() {
   m.scrollTop = rola;
 }
 
-app.ouve((n) => {
-  if (!est) return;
+let antesDaHora = null; // pedido de abrir uma página que chegou com a janela ainda carregando
+const chegou = (n) => {
+  if (!est) { if (n.tipo === 'vai' || n.tipo === 'camera') antesDaHora = n; return; }
   if (n.tipo === 'camera' && n.evento) verEvento(n.evento); else if (n.tipo === 'camera') { atual = n.camera; modoCam = 'vivo'; dia = null; momento = 0; eventoAberto = null; vai('cameras'); }
   if (n.tipo === 'evento') { if (tela === 'cameras') { eventos(); if (fita.atualiza) fita.atualiza(); } }
   if (n.tipo === 'evento' && tela === 'inicio') alertasDeHoje();
-  if (n.tipo === 'vai' && DEPENDE[n.tela]) vai(n.tela);
+  if (n.tipo === 'vai' && DEPENDE[n.tela]) { if (n.parte) listaSel.cx = n.parte; vai(n.tela); }
   if (n.tipo === 'pipOnde') { est.pipOnde = n.onde; pintaPrevia(); }
   if (n.tipo === 'detecta') detectou(n);
   if (n.tipo === 'nome' && tela === 'kronos' && peloNome.pinta) peloNome.pinta();
@@ -67,6 +68,7 @@ app.ouve((n) => {
     if (tela === 'caixinha') { if (a.ctl.modo !== est.ctl.modo) pintaCtl(); if (JSON.stringify(a.config.caixinha) !== JSON.stringify(est.config.caixinha) || !a.cx.dados !== !est.cx.dados) desenha(); else if (est.cx.dados) atualizaCx(); }
     else if (chaveTela() !== desenhada && !foco && !gravando) desenha();
   }
-});
+};
+app.ouve(chegou);
 document.addEventListener('visibilitychange', () => { if (!est) return; if (tela === 'caixinha') { if (document.hidden) solta(); else desenha(); } if (!document.hidden && est.ha.estado === 'conectado') Casa.carrega().catch(() => {}); });
-app.estado().then(async (e) => { est = e; if (e.ha.estado === 'conectado') await Casa.carrega().catch(() => {}); desenha(); });
+app.estado().then(async (e) => { est = e; if (e.ha.estado === 'conectado') await Casa.carrega().catch(() => {}); desenha(); if (antesDaHora) chegou(antesDaHora); });

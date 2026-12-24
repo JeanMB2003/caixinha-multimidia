@@ -25,8 +25,8 @@ Item { id: c
     readonly property string appDe: pag === "cams" ? "cameras" : pag
     function abreApp(id) { var p = paginaDe[id]; if (raiz.central && pag === p) { raiz.central = false; return } raiz.central = true; vai(p); deFora = true }
     readonly property var dentro: pag === "casa" ? pl.item : null      // a Casa tem telas de dentro, com voltar
-    readonly property var nomes: ({ wifi: "Conexões", som: "Som", tela: "Tela", casa: "Casa", avisos: "Avisos", busca: "Buscar música", editar: "Arrumar a central", links: "Links", cams: "Câmeras", dnd: "Não perturbe" })
-    readonly property var ajuste: ({ wifi: aba ? "bluetooth" : "rede", som: "som", tela: "tela", dnd: "dnd" })
+    readonly property var nomes: ({ wifi: "Conexões", som: "Som", tela: "Tela", casa: "Casa", avisos: "Avisos", busca: "Buscar música", editar: "Arrumar a central", links: "Links", cams: "Câmeras", dnd: "Não perturbe", papel: "Papel de parede" })
+    readonly property var ajuste: ({ wifi: aba ? "bluetooth" : "rede", som: "som", tela: "tela", dnd: "dnd", papel: "papel" })
     anchors.fill: parent; visible: opacity > 0; opacity: posta ? 1 : 0; enabled: raiz.central; Behavior on opacity { enabled: !c.seco; NumberAnimation { duration: 110 } }
     // trocando com os Ajustes (ajustes/Solto.qml) ela fica inteira por baixo, sem apagar nem andar
     property bool seco: false; property bool posta: false
@@ -49,7 +49,8 @@ Item { id: c
                     Row { anchors.right: parent.right; spacing: 8; BotaoTexto { height: 40; texto: "Ver todos"; onTocou: c.vai("avisos") } BotaoTexto { height: 40; texto: "Limpar"; onTocou: av.limpa() } } }
                 Caixa { Repeater { model: av.lista.slice(0, cartao.y > 330 ? 2 : 1); Linha { required property var modelData; a: modelData; width: c.larg - 56 } } } } } }
 
-    Rectangle { id: cartao; visible: !(ajustesSolto.troca && ajustesSolto.meuQuadro); width: c.larg; height: c.alt; x: raiz.width - width - 12; y: raiz.pe - 8 - height + (c.posta ? 0 : 28); Behavior on y { enabled: !c.seco; NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
+    Rectangle { id: cartao; layer.enabled: c.opacity < 1 && c.opacity > 0; layer.smooth: true; layer.textureSize: Qt.size(Math.round(width * 1.5), Math.round(height * 1.5))      // apaga como uma folha so
+        visible: !(ajustesSolto.troca && ajustesSolto.meuQuadro); width: c.larg; height: c.alt; x: raiz.width - width - 12; y: raiz.pe - 8 - height + (c.posta ? 0 : 28); Behavior on y { enabled: !c.seco; NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
         radius: 28; color: Qt.alpha(raiz.painel, c.so ? 0 : .98); border.width: 1; border.color: Qt.rgba(1, 1, 1, c.so ? 0 : .12); Behavior on color { ColorAnimation { duration: 140 } }
         Vv.Vidro { anchors.fill: parent; anchors.margins: 1; raio: 27; cheio: 0; opacity: c.so ? 0 : 1; visible: opacity > 0 && c.visible; Behavior on opacity { NumberAnimation { duration: 140 } } }
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: {} }
@@ -71,7 +72,7 @@ Item { id: c
                 BotaoTexto { visible: c.pag === "avisos" && av.lista.length > 0; height: 44; icone: "clear_all"; texto: "Limpar tudo"; onTocou: av.limpa() } } }
         Loader { id: pl; x: 16 + 26 * (1 - chega); opacity: chega * ajustesSolto.la; y: 76; property real chega: 1; NumberAnimation on chega { id: chegaA; running: false; from: 0; to: 1; duration: 240; easing.type: Easing.OutCubic } onLoaded: if (c.posta && c.opacity === 1) chegaA.restart(); else { chegaA.stop(); chega = 1 }
              width: parent.width - 32; height: parent.height - 76 - 16; active: !!c.pag
-            sourceComponent: ({ wifi: pConex, som: pSom, tela: pTela, casa: pCasa, avisos: pAvisos, busca: pBusca, editar: pEditar, calendario: pCal, links: pLinks, cams: pCams, dnd: pDnd })[c.pag] || (c.telas[c.pag] ? pApp : null) } }
+            sourceComponent: ({ wifi: pConex, som: pSom, tela: pTela, casa: pCasa, avisos: pAvisos, busca: pBusca, editar: pEditar, calendario: pCal, links: pLinks, cams: pCams, dnd: pDnd, papel: pPapel })[c.pag] || (c.telas[c.pag] ? pApp : null) } }
 
     Component { id: pConex; Item {
         Rectangle { id: ab; width: parent.width; height: 46; radius: 23; color: Qt.rgba(1, 1, 1, .08); Row { x: 4; y: 4; Repeater { model: [["wifi", "Internet"], ["bluetooth", "Bluetooth"]]; Rectangle { id: q; required property var modelData; required property int index; width: (ab.width - 8) / 2; height: 38; radius: 19; color: c.aba === index ? raiz.realce : "transparent"
@@ -82,9 +83,9 @@ Item { id: c
             Lin { icone: "dark_mode"; cor: "#5A4BC0"; nome: "Modo noturno"; sub: est.c.modo === "auto" ? "Das " + est.c.noite_ini + "h às " + est.c.noite_fim + "h, sozinho" : "Na mão"; Chave { valor: !!cx.cores.noturno; onMudou: v => acoes.faz("noturno", v ? "on" : "off") } }
             Lin { icone: "brightness_low"; cor: "#C2571A"; nome: "Brilho baixo à noite"; sub: "Também vale no descanso"; Chave { valor: !!aj.v.not_brilho; onMudou: v => aj.muda("not_brilho", v) } }
             Lin { icone: "bedtime"; cor: "#3949AB"; nome: "Descanso"; sub: aj.v.d.ativo ? "Depois de " + aj.v.d.minutos + " min parada" : "Só quando pedir"; BotaoTexto { height: 40; texto: "Abrir agora"; onTocou: acoes.faz("descanso") } } }
-        Rotulo { text: "Papel de parede"; BotaoTexto { height: 38; texto: "Ver todos"; onTocou: acoes.faz("ajustes", "papel") } } Papeis { width: parent.width; max: 4 } } }
+        Rotulo { text: "Papel de parede"; BotaoTexto { height: 38; texto: "Ver todos"; onTocou: c.vai("papel") } } Papeis { width: parent.width; max: 4 } } }
     Component { id: pCasa; Ca.Painel { onSaiu: raiz.central = false } }
-    Component { id: pAvisos; Avisos {} } Component { id: pBusca; Busca {} } Component { id: pEditar; Editar {} } Component { id: pCal; Calendario {} } Component { id: pDnd; Dnd {} }
+    Component { id: pAvisos; Avisos {} } Component { id: pBusca; Busca {} } Component { id: pEditar; Editar {} } Component { id: pCal; Calendario {} } Component { id: pDnd; Dnd {} } Component { id: pPapel; Papel {} }
     Component { id: pLinks; Li.Grade { largo: 146; alvo: 104; onAbriu: raiz.central = false; onEdita: d => { raiz.central = false; raiz.mostra("links", "cheia") } } }
     Component { id: pCams; Cameras {} }
     Component { id: pApp; Item { clip: true; Loader { anchors.fill: parent; anchors.leftMargin: -10; anchors.rightMargin: -10; anchors.bottomMargin: -14; source: c.telas[c.pag] || ""; onLoaded: if (item.hasOwnProperty("noFloat")) item.noFloat = true } } }

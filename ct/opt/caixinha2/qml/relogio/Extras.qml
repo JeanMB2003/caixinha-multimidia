@@ -23,10 +23,11 @@ Item { id: ex; property bool escuro; property color cor: "white"; property var a
             if (q === "nada" || (q === "urgentes" && !n.cam)) return
             ex.chegando(); espera.novo = n; espera.interval = ex.escuro ? 720 : ex.vista ? 1 : 260; if (ex.escuro) descansa.desperta(); espera.restart() }
         function onAtualizou(id) { if (ex.vista && ex.a && ex.a.id === id) { var n = av.lista.find(y => y.id === id); if (n) ex.a = n } }
+        function onRecolhe(id) { if (ex.a && ex.a.id === id) ex.vista = false }
         function onSome(id) { if (ex.a && ex.a.id === id) ex.vista = false } }
-    Timer { id: espera; property var novo: null; onTriggered: { ex.a = novo; ex.vista = true; some.interval = novo.cam ? aj.v.notif_segundos * 1000 : 9000; some.restart(); corre.restart() } }
+    Timer { id: espera; property var novo: null; onTriggered: { if (ex.vista && ex.a && ex.a.id !== novo.id) av.fora(ex.a.id); ex.a = novo; ex.vista = true; av.dentro(novo.id); some.interval = novo.cam ? aj.v.notif_segundos * 1000 : 9000; some.restart(); corre.restart() } }
     Timer { id: some; onTriggered: ex.vista = false }
-    onVistaChanged: if (vista) apaga.stop(); else apaga.restart()
+    onVistaChanged: if (vista) apaga.stop(); else { apaga.restart(); if (a) av.fora(a.id) }
     Timer { id: apaga; interval: 1600; onTriggered: descansa.avisoSaiu() }
     component Ficha: Row { id: f; property string icone; property string texto; spacing: 6; visible: !!texto; Icone { text: f.icone; tam: 21; color: ex.cor; anchors.verticalCenter: parent.verticalCenter } Txt { text: f.texto; tam: 19; color: ex.cor } }
     Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 26; opacity: ex.escuro ? .8 : .95

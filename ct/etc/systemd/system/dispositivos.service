@@ -1,0 +1,22 @@
+[Unit]
+Description=Motor de dispositivos da casa (Tuya pela rede local)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# usuario proprio: as chaves ficam fora do alcance dos apps, que rodam como som
+User=dispositivos
+Group=som
+UMask=0007
+EnvironmentFile=/etc/dispositivos/tuya.env
+StateDirectory=dispositivos
+StateDirectoryMode=0700
+RuntimeDirectory=dispositivos
+RuntimeDirectoryMode=0750
+ExecStart=/usr/bin/python3 /opt/dispositivos/motor.py
+Restart=always
+RestartSec=5
+MemoryMax=150M
+
+[Install]
+WantedBy=multi-user.target

@@ -4,22 +4,23 @@ import ".."
 Column { id: p
     property var ids: []
     property var dados: ({})
+    readonly property int quantos: m.count
     x: 14; width: raiz.width - 28; spacing: 10
     // tamanho e lugar: Ajustes > Notificacoes. O grande ocupa a largura toda, entao so vale em cima ou embaixo
     readonly property string tam: aj.v.notif_tam || "m"
     readonly property string lugar: aj.v.notif_lugar || "bd"
     readonly property bool emCima: lugar[0] === "c" || raiz.central || raiz.gaveta || raiz.guardados || raiz.mais || raiz.bandeja || ajustesSolto.aberto      // com um painel aberto embaixo, o aviso sobe para nao tampar
-    readonly property real chao: Math.min(raiz.pe - 14, aparece.vista ? aparece.y - 12 : 9999, raiz.kronosY - 14)
+    readonly property real chao: Math.min(raiz.pe - 14, aparece.vista ? aparece.y - 12 : 9999, raiz.kronosY - 14, modoMus.quer ? modoMus.chaoAviso : 9999)
     y: emCima ? 14 : chao - height
     Behavior on y { enabled: m.count > 0; NumberAnimation { duration: 340; easing.type: Easing.InOutCubic } }
     move: Transition { NumberAnimation { property: "y"; duration: 260; easing.type: Easing.OutCubic } }
     function poe(id, renova) {
         var a = av.lista.find(x => x.id === id); if (!a) return
-        for (var i = 0; i < r.count; i++) { var w = r.itemAt(i); if (w && w.uid === id) { w.item.a = a; w.item.renova(); return } }
-        m.append({ uid: id, msg: !!a.cam && naTela(a.cam) }); if (m.count > 3) m.remove(0) }
+        for (var i = 0; i < r.count; i++) { var w = r.itemAt(i); if (w && w.uid === id) { w.item.a = a; w.item.renova(); av.dentro(id); return } }
+        av.dentro(id); m.append({ uid: id, msg: !!a.cam && naTela(a.cam) }); if (m.count > 3) { av.fora(m.get(0).uid); m.remove(0) } }
     // a camera ja aparece em algum lugar (app, janelinha, widget)? Entao basta a mensagem
     function naTela(cam) { return (raiz.vivas[cam] || 0) > 0 }
-    function tira(id) { for (var i = 0; i < m.count; i++) if (m.get(i).uid === id) { m.remove(i); return } }
+    function tira(id) { for (var i = 0; i < m.count; i++) if (m.get(i).uid === id) { m.remove(i); av.fora(id); return } }
     function responde(id) { poe(id, false); for (var i = 0; i < r.count; i++) if (r.itemAt(i).uid === id) r.itemAt(i).item.responde() }
     function limpa() { m.clear() }
     // a central ja mostra a lista: as mensagens que estavam na tela se recolhem, em vez de voar por cima dela
@@ -39,5 +40,6 @@ Column { id: p
     Connections { target: av
         function onChega(id, renova) { if (descansa.aberto) return; if (pip.aberta && id === "cam:" + pip.cam) { var v = av.lista.find(x => x.id === id); return pip.diz(v ? v.titulo.split(" · ")[0] + " agora" : "Movimento", v ? v.icone : "") } p.poe(id, renova) }
         function onAtualizou(id) { var a = av.lista.find(x => x.id === id); for (var i = 0; a && i < r.count; i++) { var w = r.itemAt(i); if (w && w.uid === id && w.item) w.item.a = a } }
+        function onRecolhe(id) { for (var i = 0; i < r.count; i++) { var w = r.itemAt(i); if (w && w.uid === id && w.item) w.item.sai() } }
         function onSome(id) { p.tira(id) } }
 }

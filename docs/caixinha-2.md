@@ -1,9 +1,9 @@
 # Caixinha 2.0 (beta)
 
-A 2.0 troca **só a interface**: em vez de sway + GTK, ela é uma tela própria em Qt 6 que também abre os apps.
-O que fica por baixo (som, Bluetooth, ponte com o Home Assistant, voz e telinha) continua o mesmo.
+Em vez de sway + GTK, a 2.0 é uma tela própria em Qt 6 que também abre os apps. Som e Bluetooth continuam os mesmos por baixo.
+Casa, voz, telinha e app do Windows agora funcionam sem o Home Assistant, que fica opcional.
 
-> **Beta.** Está em uso num único aparelho. A versão estável continua na ramificação `main`.
+> **Beta.** Está em uso num único aparelho. A 1.4 continua na ramificação `telinha-1.4.0`.
 
 ## O que falta em relação à 1.4
 
@@ -11,8 +11,8 @@ Se você usa algum destes itens, fique na 1.4 por enquanto.
 
 | Na 1.4 | Na 2.0 beta |
 |---|---|
-| Instalador (`install.sh`) | **Ainda não monta a 2.0.** Instale a 1.4 e siga o passo a passo abaixo |
-| Atualização em Ajustes > Sistema | **Não tem.** É copiar os arquivos de novo |
+| Instalador (`install.sh`) | **Ainda não monta a 2.0** nem os serviços novos (Tuya Local, Quíron, Alexa e Caixinha Web). Instale e siga o passo a passo abaixo |
+| Atualização em Ajustes > Sistema | **Não tem.** É copiar os arquivos de novo. Quem está na 1.4 não recebe a 2.0 sozinho |
 | Moonlight / Sunshine e tela virtual (sem HDMI) | **Não tem.** Sem a tela física, a interface espera. A tela ao vivo só aparece no app do Windows |
 | Trocar a tela entre o HDMI e outro container | A 2.0 espera a tela ficar livre, mas não volta sozinha |
 | Lan Mouse | **Não tem.** O teclado e o mouse vêm pelo app do Windows |
@@ -42,7 +42,13 @@ Se você usa algum destes itens, fique na 1.4 por enquanto.
 - **Câmeras** com histórico, linha do tempo, busca, vídeo por cima de tudo e aviso que abre a gravação na hora certa.
 - **Casa** em deck: mude o tamanho puxando o canto, arraste e dê outro nome sem mexer no Home Assistant.
 - **Arquivos** com Lixeira e FTP, **Vídeo**, **Música**, **Monitor** (servidor e containers) e **Relógio** completo.
-- **Quíron** (o assistente, antes "Kronos"): faixa embaixo na cor do tema, palavras de ativação, voz e pessoas nos Ajustes.
+- **Tuya Local:** luzes, tomadas, interruptores e câmera Tuya pela rede da casa, sem o Home Assistant. Só foi testado com poucos aparelhos; os de
+  protocolo 3.5 e os dimmers ainda precisam de prova.
+- **App Quíron:** conversa escrita, quem ele é (nome e jeito) e o estado de cada parte. Pesquisa na internet pelo seu SearXNG.
+- **Alexa:** skill pessoal que leva a frase ao Quíron ([skill-alexa/LEIA-ME.md](../skill-alexa/LEIA-ME.md)).
+- **Caixinha Web:** a caixinha no celular e no computador, só na rede da casa ([caixinha-web.md](caixinha-web.md)).
+- **Modo Música** na caixinha e na telinha: Disco, Montanhas, Barras e Líquido.
+- **Quíron por voz** (antes "Kronos"): faixa embaixo na cor do tema, palavras de ativação, voz e pessoas nos Ajustes.
 - **ia-local** (`ia-local/hub.py`): Whisper, Piper e palavra de ativação numa conexão Wyoming só.
 - **App do Windows** ([windows/README.md](../windows/README.md)) e **extensão 2.1** para Chrome e Edge (o YouTube do PC vira o controle da caixinha).
 - Tudo pode ser acionado por fora (`acoes/`), para o assistente de voz.
@@ -61,7 +67,7 @@ Faça antes uma **cópia do container** e mexa só na cópia.
      libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libxkbcommon-dev
    ```
 
-2. Baixe esta ramificação (`git clone -b caixinha-2.0-beta https://github.com/JeanMB2003/caixinha-multimidia`) e copie `ct/opt/caixinha2`, `ct/opt/caixinha-bt` e `ct/opt/multimidia` para `/opt`.
+2. Baixe o repositório (`git clone https://github.com/JeanMB2003/caixinha-multimidia`) e copie `ct/opt/caixinha2`, `ct/opt/caixinha-bt` e `ct/opt/multimidia` para `/opt`.
 3. Compile a parte nativa: `sh /opt/caixinha2/compila.sh`.
 4. Faça a sessão abrir a 2.0, em `/etc/systemd/system/multimidia-sessao.service.d/zzz-qt.conf`:
 
@@ -74,6 +80,17 @@ Faça antes uma **cópia do container** e mexa só na cópia.
    ```
 
 5. `systemctl daemon-reload && systemctl restart multimidia-sessao`. Para voltar à 1.4, apague esse arquivo e reinicie.
+
+### Serviços novos (opcionais)
+
+Copie a pasta de `ct/opt` e o serviço de mesmo nome de `ct/etc/systemd/system`, preencha os `*.exemplo` e ligue com `systemctl enable --now`.
+
+| Serviço | Pasta | O que precisa |
+|---|---|---|
+| `dispositivos` | `dispositivos` | Rodar `instala.sh` e preencher `/etc/dispositivos/tuya.env` com a sua identificação de cliente da Tuya |
+| `quiron`, `quiron-voz` | `quiron`, `voz` | Um servidor com Ollama, Whisper e Piper. SearXNG para pesquisar |
+| `caixinha-alexa` | `alexa` | Uma skill sua e um endereço com HTTPS: [skill-alexa/LEIA-ME.md](../skill-alexa/LEIA-ME.md) |
+| `caixinha-web` | `caixinha-web` | Um PIN: [caixinha-web.md](caixinha-web.md) |
 
 `sobe.sh` foi feito para uma NVIDIA e uma tela de toque chamada "ELAN Touchscreen": troque esse nome pelo da sua
 (`cat /sys/class/input/event*/device/name`). Os endereços dos serviços ficam em **Ajustes > Conexões** e começam vazios.

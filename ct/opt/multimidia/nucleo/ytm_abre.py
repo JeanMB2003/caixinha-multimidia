@@ -72,3 +72,40 @@ def depois(toca, abre, avisa, troca=False):
 
 def abrindo():
     return _abrindo
+
+
+_acordando = threading.Lock()
+
+
+class NaoAbriu(Exception):
+    pass
+
+
+def acorda(abre, calado=False):
+    """Para quem pode esperar (fora da linha da tela): se o app estiver fechado, abre e so volta quando ele puder tocar.
+    calado: foi so uma busca, entao nao deixa a ultima musica voltar a tocar sozinha."""
+    with _acordando:        # o segundo pedido espera o primeiro abrir
+        try:
+            ytmusic.ytm("GET", "/api/v1/song")
+            return
+        except Exception as e:
+            if not fechado(e):
+                raise
+        abre()
+        if not _espera():
+            raise NaoAbriu("o YT Music nao abriu")
+        if calado:
+            cala()
+
+
+def acordando():
+    return _acordando.locked()
+
+
+def cala(prazo=4):
+    fim = time.time() + prazo
+    while time.time() < fim:
+        if (ytmusic.ytm("GET", "/api/v1/song") or {}).get("isPaused") is False:
+            ytmusic.ytm("POST", "/api/v1/pause")
+            return
+        time.sleep(.3)

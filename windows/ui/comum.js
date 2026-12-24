@@ -3,7 +3,8 @@ const cartao = (...f) => el('section', { class: 'cartao' }, f);
 const dois = (a, b) => el('div', { class: 'cresce' }, el('strong', {}, a), el('div', { class: 'sub' }, b));
 const item = (n, a, b, ...r) => el('div', { class: 'linha' }, bola(n), dois(a, b), r);
 // linha que abre uma página: clicar no ícone ou no nome leva para lá; a chave ao lado continua só ligando e desligando
-const itemVai = (k, n, a, b, ...r) => el('div', { class: 'linha' }, el('button', { type: 'button', class: 'irpara', title: 'Abrir ' + a, onclick: () => vai(k) }, bola(n), dois(a, b)), r);
+const vaiCx = (parte) => { listaSel.cx = parte; vai('cxajustes'); }; // Ajustes da caixinha, já no assunto
+const itemVai = (k, n, a, b, ...r) => el('div', { class: 'linha' }, el('button', { type: 'button', class: 'irpara', title: 'Abrir ' + a, onclick: () => (typeof k === 'function' ? k() : vai(k)) }, bola(n), dois(a, b)), r);
 const bt = (txt, f, n, forte) => el('button', { type: 'button', class: 'bt' + (forte ? ' forte' : ''), onclick: f }, n ? icone(n, 18) : null, txt);
 const pilula = (txt, on, f) => el('button', { type: 'button', class: 'pilula', 'aria-pressed': String(!!on), onclick: f }, txt);
 function recado(t) { document.querySelector('.recado')?.remove(); const r = el('div', { class: 'recado', role: 'status' }, t); document.body.append(r); setTimeout(() => r.remove(), 4000); }
@@ -22,6 +23,13 @@ const Casa = {
   pinta(id) { for (const f of this.quadros.get(id) || []) f(this.itens.get(id)); },
   limpa() { this.quadros.clear(); },
 };
+// "2 aparelhos · 1 ligado", refeito a cada mudança dos aparelhos do cômodo
+function resumoCasa(l) {
+  const ids = l.map((i) => i.id), s = el('span');
+  const f = () => { const n = ids.filter((id) => { const i = Casa.itens.get(id); return i && i.on && i.toca; }).length; s.textContent = `${ids.length} ${ids.length === 1 ? 'aparelho' : 'aparelhos'} · ${n ? n + (n === 1 ? ' ligado' : ' ligados') : 'tudo desligado'}`; };
+  for (const id of ids) Casa.liga(id, f);
+  return s;
+}
 let confirmar = null; // porta e portão: só no segundo toque
 async function tocar(i, depois) {
   if (!i || !i.toca) return;
@@ -35,12 +43,12 @@ function faz(i) { if (!i.on || !i.desde || !ABRE.has(i.classe)) return ''; const
 setInterval(() => { for (const id of Casa.quadros.keys()) { const i = Casa.itens.get(id); if (i && i.on && ABRE.has(i.classe)) Casa.pinta(id); } }, 30000);
 function quadro(id, extra) {
   const ic = el('span', { class: 'ic' }), n = el('strong', {}), s = el('span', { class: 'est' });
-  const b = el('button', { type: 'button', class: 'aparelho', onclick: () => tocar(Casa.itens.get(id)) }, ic, el('span', { class: 'nm' }, n, s)), cx = el('div', { class: 'quadrinho', 'data-id': id }, b, extra || null);
+  const b = el('button', { type: 'button', class: 'aparelho', onclick: () => tocar(Casa.itens.get(id)) }, ic, el('span', { class: 'nm' }, n, s)), aj = extra && extra.classList.contains('pino') ? el('button', { type: 'button', class: 'redondo pino aj', 'aria-label': 'Brilho e cor', title: 'Brilho e cor', onclick: () => abreAparelho(id) }, icone('cor', 18)) : null, cx = el('div', { class: 'quadrinho', 'data-id': id }, b, aj, extra || null);
   let icAtual = '';
   Casa.liga(id, (i) => {
     const novo = i ? iconeDe(i) : 'chip'; if (novo !== icAtual) { icAtual = novo; ic.replaceChildren(icone(novo)); }
     n.textContent = i ? i.nome : id; s.textContent = !i ? 'Não encontrado' : confirmar === id ? 'Toque de novo para confirmar' : i.texto + faz(i);
-    cx.classList.toggle('ligado', !!i && i.on && i.toca); cx.classList.toggle('atento', !!i && i.on && !i.toca && ABRE.has(i.classe)); cx.classList.toggle('fora', !i || i.fora); b.disabled = !i || !i.toca;
+    cx.classList.toggle('ligado', !!i && i.on && i.toca); cx.classList.toggle('atento', !!i && i.on && !i.toca && ABRE.has(i.classe)); cx.classList.toggle('fora', !i || i.fora); b.disabled = !i || !i.toca; if (aj) { aj.hidden = !i || !i.regula; const r = !i ? '' : i.colorida ? 'Brilho e cor' : 'Brilho'; aj.title = r; aj.setAttribute('aria-label', r); }
     if (i && i.toca && !['scene', 'script', 'button', 'input_button'].includes(id.split('.')[0])) b.setAttribute('aria-pressed', String(i.on));
   });
   return cx;
@@ -72,7 +80,7 @@ function pintaCx() {
 }
 function bluetooth() {
   const d = est.cx.dados || {}, con = d.conectado, linhaBt = (x, sub, ...r) => item('bt', x.nome || x.mac, sub, r);
-  return [item('bt', 'Bluetooth', !d.bt_ligado ? 'Desligado' : con ? 'Ligado · ' + con.nome : 'Ligado', seletor(d.bt_ligado, 'Bluetooth da caixinha', () => cmd('bt_ligado', d.bt_ligado ? 'OFF' : 'ON'))),
+  return [(typeof tela !== 'undefined' && tela === 'caixinha' ? (...x) => itemVai('conexoes', ...x) : item)('bt', 'Bluetooth', !d.bt_ligado ? 'Desligado' : con ? 'Ligado · ' + con.nome : 'Ligado', seletor(d.bt_ligado, 'Bluetooth da caixinha', () => cmd('bt_ligado', d.bt_ligado ? 'OFF' : 'ON'))),
     ...(!d.bt_ligado ? [] : [...(d.pareados || []).map((x) => { const on = con && con.mac === x.mac; return linhaBt(x, on ? 'Conectado' : 'Pareado', bt(on ? 'Desconectar' : 'Conectar', () => cmd(on ? 'desconectar' : 'conectar', x.mac))); }),
       ...(d.proximos || []).map((x) => linhaBt(x, 'Por perto', bt('Parear', () => cmd('parear', x.mac)))), bt(d.procurando ? 'Procurando…' : 'Procurar aparelhos', () => cmd('procurar'), 'search')])];
 }
@@ -196,7 +204,7 @@ function brilho() {
   r.oninput = () => { Aj.mexeu = Date.now(); t.textContent = r.value + '%'; clearTimeout(e); e = setTimeout(() => poeAj('brilho', Number(r.value), { brilho: Number(r.value) }), 150); };
   return ajPeca(el('div', { class: 'linha' }, icone('sun', 22), r, t), (v) => { r.disabled = !v; if (v) r.value = v.brilho; t.textContent = v ? v.brilho + '%' : '—'; });
 }
-function naoPerturbe() { const d = el('div'); return ajPeca(d, (v) => d.replaceChildren(item('nao', 'Não perturbe', !v ? 'Sem conexão' : v.nao_perturbe ? 'Ligado, sem avisos na tela' : 'Desligado', seletor(v && v.nao_perturbe, 'Não perturbe na caixinha', () => poeAj('nao_perturbe', !(v && v.nao_perturbe), { nao_perturbe: !(v && v.nao_perturbe) }))))); }
+function naoPerturbe() { const d = el('div'); return ajPeca(d, (v) => d.replaceChildren(itemVai(() => vaiCx('dnd'), 'nao', 'Não perturbe', !v ? 'Sem conexão' : v.nao_perturbe ? 'Ligado, sem avisos na tela' : 'Desligado', seletor(v && v.nao_perturbe, 'Não perturbe na caixinha', () => poeAj('nao_perturbe', !(v && v.nao_perturbe), { nao_perturbe: !(v && v.nao_perturbe) }))))); }
 const NOTURNO = [['colorido', 'Desligado'], ['noturno', 'Ligado'], ['auto', 'Automático']], GIRO = [['paisagem', 'Paisagem'], ['retrato', 'Retrato'], ['paisagem-inversa', 'Paisagem (virado)'], ['retrato-inverso', 'Retrato (virado)']];
 // lista que abre, na ponta da linha (como nas Configurações do Windows). Valor fora da lista fica em branco
 function escolhe(rotulo, ops, valor, f) { const s = el('select', { 'aria-label': rotulo, onchange: () => f(ops[Number(s.value)][0]) }, ops.map(([, l], i) => el('option', { value: i }, l))); s.value = String(ops.findIndex((o) => o[0] === valor)); return s; }
@@ -221,8 +229,10 @@ const barraBloco = (nome, ...bts) => el('div', { class: 'linha barrab' }, el('st
 function escolheAparelhos(mudou) {
   const l = inicioCasa(), poe1 = async (x) => { if (await muda({ inicioCasa: x })) mudou(); }, res = el('div', { class: 'pilha' });
   return el('div', { class: 'pilha' }, el('div', { class: 'grade' }, l.map((id, i) => { const q = quadro(id, el('span', { class: 'ordem' }, i ? botao('left', 'Mover para antes', () => { const x = [...l]; [x[i - 1], x[i]] = [x[i], x[i - 1]]; poe1(x); }) : null, botao('x', 'Tirar do Início', () => poe1(l.filter((y) => y !== id))))); q.querySelector('.aparelho').inert = true; return q; })),
-    est.ha.estado === 'conectado' ? busca('Buscar aparelho para pôr no Início', '', async (q) => { const a = q.trim() ? (await app.casaBusca(q).catch(() => [])).filter((x) => !l.includes(x.id)) : []; res.replaceChildren(...a.slice(0, 6).map((x) => item(iconeDe(x), x.nome, x.area || x.texto, botao('plus', 'Pôr ' + x.nome + ' no Início', () => poe1([...l, x.id]))))); }) : nota('Conecte o Home Assistant para escolher aparelhos.'), res);
+    est.ha.estado === 'conectado' ? busca('Buscar aparelho para pôr no Início', '', async (q) => { const a = q.trim() ? (await app.casaBusca(q).catch(() => [])).filter((x) => !l.includes(x.id)) : []; res.replaceChildren(...a.slice(0, 6).map((x) => item(iconeDe(x), x.nome, x.area || x.texto, botao('plus', 'Pôr ' + x.nome + ' no Início', () => poe1([...l, x.id]))))); }) : nota(`Conecte ${oDaCasa()} para escolher aparelhos.`), res);
 }
 // alertas que a pessoa pediu, os mais novos primeiro
 async function alertasRecentes(n, soHoje) { const l = await app.eventos({ de: (soHoje ? zera(Date.now()) : somaDias(zera(Date.now()), -1)).getTime() / 1000, limite: 60 }); return l.filter((e) => est.config.regras.some((r) => r.ligada && r.camera === e.camera && r.objeto === e.label)).slice(0, n); }
 const avisosCasa = () => [...Casa.itens.values()].filter((i) => i.on && (ABRE.has(i.classe) || ['moisture', 'smoke', 'gas', 'problem', 'carbon_monoxide'].includes(i.classe)) && !i.toca);
+// de onde vem a casa: da caixinha (Tuya Local) ou, só em quem usa o app sem caixinha, do Home Assistant
+const casaCx = () => !!est.config.caixinha && !est.config.semCaixinha, temCasa = () => casaCx() || !!est.config.ha, casaDe = () => (casaCx() ? 'Tuya Local' : 'Home Assistant'), oDaCasa = () => 'o ' + casaDe();

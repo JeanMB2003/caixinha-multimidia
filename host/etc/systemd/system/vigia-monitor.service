@@ -1,0 +1,15 @@
+[Unit]
+Description=Caixinha: traz a tela de volta quando o monitor nao respondeu ao ligar
+After=sys-kernel-debug.mount pve-guests.service
+
+[Service]
+EnvironmentFile=-/etc/caixinha/caixinha.conf
+ExecStart=/usr/bin/python3 -u /usr/local/bin/vigia-monitor
+Restart=always
+RestartSec=20
+Nice=10
+MemoryMax=64M
+CPUQuota=10%
+
+[Install]
+WantedBy=multi-user.target

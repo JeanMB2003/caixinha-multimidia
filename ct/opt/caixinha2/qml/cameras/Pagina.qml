@@ -95,7 +95,7 @@ Item { id: p
                     Loader { width: parent.width; active: !!p.painel; visible: active; source: p.painel === "ir" ? "IrPara.qml" : p.painel ? "Exportar.qml" : ""; onLoaded: item.pag = p } } }
             // eventos do dia
             Rectangle { id: ce; width: parent.width; height: Math.max(230, rola.height - y - 16); radius: 22; color: Qt.rgba(1, 1, 1, .08)
-                Row { x: 16; y: 14; height: 24; spacing: 8; Txt { text: "Eventos"; tam: 17; font.weight: Font.DemiBold } Txt { visible: p.evs.length > 0; text: p.evs.length + (p.d0 === T.zera(T.agora()) ? " hoje" : " nesse dia"); tam: 13; opacity: .75; anchors.verticalCenter: parent.verticalCenter } }
+                Row { x: 16; y: 14; height: 24; spacing: 8; Txt { text: "Eventos"; tam: 17; font.weight: Font.DemiBold } Txt { visible: p.evs.length > 0; text: { const dia = p.d0 === T.zera(T.agora()) ? " hoje" : " nesse dia"; return p.evs.length + dia } tam: 13; opacity: .75; anchors.verticalCenter: parent.verticalCenter } }
                 ListView { id: lv; x: 10; y: 46; width: parent.width - 20; height: parent.height - 56; clip: true; model: p.evs; spacing: 2; boundsBehavior: Flickable.StopAtBounds; reuseItems: true
                     delegate: Rectangle { id: li; required property var modelData; width: lv.width; height: 66; radius: 14; color: p.aberto && p.aberto.id === modelData.id ? Qt.rgba(1, 1, 1, .18) : ml.pressed ? Qt.rgba(1, 1, 1, .1) : "transparent"
                         Mini { x: 6; y: 6; width: 96; height: 54; e: li.modelData } Icone { x: 116; text: li.modelData.icone; tam: 20; color: T.COR[li.modelData.k]; y: 11 } Txt { x: 144; y: 10; width: parent.width - 190; text: li.modelData.nome; font.weight: Font.DemiBold }

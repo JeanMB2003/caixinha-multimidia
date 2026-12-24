@@ -15,10 +15,6 @@ PCS = "/var/lib/multimidia/pc/aparelhos.json"  # PCs pareados com o app (quem es
 
 # id, nome, glifo, cor, arquivo, campos [(chave, rotulo, padrao)], teste
 CONEXOES = [
-    ("ha", "Home Assistant", "home", "#13a37a", "/etc/multimidia/ha.env",
-     [("HA_URL", "Endereço", ""), ("HA_TOKEN", "Token de acesso", "")], "ha"),
-    ("ha_admin", "Home Assistant (administrador)", "admin_panel_settings", "#0F6E56", "/etc/multimidia/ha-admin.env",
-     [("HA_TOKEN", "Token de administrador", "")], "ha_admin"),
     ("frigate", "Frigate", "videocam", "#534AB7", "/etc/multimidia/frigate.env",
      [("FRIGATE_URL", "Endereço", ""),
       ("FRIGATE_RTSP", "Vídeo (RTSP)", "")], "frigate"),
@@ -49,8 +45,7 @@ IA_PARTES = [(i, n, g, c, CONEXOES_ENV, [(k, "Endereço", "")], t) for i, n, g, 
     ("ia_cadastro", "Pessoas", "person", "#7F77DD", "IA_CADASTRO", "cadastro"), ("ia_ollama", "Ollama", "smart_toy", "#534AB7", "IA_OLLAMA", "ollama"),
     ("ia_ponte", "Filtro do Ollama", "filter_alt", "#185FA5", "IA_PONTE", "ollama"), ("ia_busca", "Busca na web", "search", "#BA7517", "IA_BUSCA", "searx"))]
 IA_DIRETO = {"ia"}  # lido na hora do uso: nada para reiniciar
-DICA = {"ha_admin": "Usado só para trocar a voz e o modelo da IA. Sem ele, o resto continua funcionando.",
-        "ia": "O computador que ouve, fala e pensa. Basta o endereço dele: a caixinha acha o resto.",
+DICA = {"ia": "O computador que ouve, fala e pensa. Basta o endereço dele: a caixinha acha o resto.",
         "ponte": f"Endereço {__import__('local').ip()} · porta 8097",
         "sunshine": "Login do painel do Sunshine (porta 47990)"}
 
@@ -184,17 +179,6 @@ def _host_porta(url, padrao):
 def testa(teste, v):
     """(ok, texto)."""
     try:
-        if teste == "ha":
-            if not v["HA_URL"] or not v["HA_TOKEN"]:
-                return False, "Falta o endereço ou o token"
-            _http(v["HA_URL"].rstrip("/") + "/api/", {"Authorization": "Bearer " + v["HA_TOKEN"]})
-            return True, "Conectado (token aceito)"
-        if teste == "ha_admin":
-            u = le_env("/etc/multimidia/ha.env").get("HA_URL", "")
-            if not u or not v["HA_TOKEN"]:
-                return None, "Falta o token de administrador"
-            _http(u.rstrip("/") + "/api/", {"Authorization": "Bearer " + v["HA_TOKEN"]})
-            return True, "Conectado (token aceito)"
         if teste == "frigate":
             _http(v["FRIGATE_URL"].rstrip("/") + "/api/version")
             return True, "Conectado"

@@ -29,9 +29,10 @@ Item {
     // chamado por quem recebe o toque, logo antes de abrir
     function nasce(id, item, de) {
         var p = item.mapToItem(raiz, 0, 0)
-        nas = { ident: id, em: Date.now(), pag: inicioItem.pagina, de: de === "barra" || de === "mais" ? "bar" : de === "gaveta" || de === "pasta" ? "gav" : "ini", r: { x: p.x, y: p.y, w: item.width, h: item.height } } }
+        nas = { ident: id, em: Date.now(), pag: inicioItem.pagina, de: de === "barra" || de === "mais" || de === "mini" ? "bar" : de === "gaveta" || de === "pasta" ? "gav" : "ini", r: { x: p.x, y: p.y, w: item.width, h: item.height } } }
     // aberto pelo menu do app ou largado na tela: nao houve toque no icone, entao o lugar vem pronto
-    function nasceu(id, de, r) { nas = { ident: id, em: Date.now(), pag: inicioItem.pagina, de: de === "barra" || de === "mais" ? "bar" : de === "gaveta" || de === "pasta" ? "gav" : "ini", r: r } }
+    // de "" = largado na tela: ali nao ha icone nenhum, entao na volta (pag -1) ele vai para a barra
+    function nasceu(id, de, r) { nas = { ident: id, em: Date.now(), pag: de ? inicioItem.pagina : -1, de: de === "barra" || de === "mais" || de === "mini" ? "bar" : de === "gaveta" || de === "pasta" ? "gav" : "ini", r: r } }
     function deOnde(id) { var o = nas && nas.ident === id && Date.now() - nas.em < 800 ? nas : daBarra(id); nas = null; return o }
     function daBarra(id) { var p = raiz.barraItem.centro(id); return { de: "bar", pag: -1, r: { x: p.x - 23, y: p.y - 25, w: 46, h: 46 } } }
     function prepara(id, o) {
@@ -66,7 +67,8 @@ Item {
     Timer { id: socorro; interval: 6000; onTriggered: if (ab.fase === "espera") ab.mostrou(ab.ident) }     // ja foi para a tela e nao desenhou: mostra como estiver
 
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; preventStealing: true; onWheel: e => e.accepted = true }
-    ImagemApp { visible: !!ab.jan; janela: ab.jan; viva: true; acorda: ab.indo && !!ab.jan && ab.jan.interno; x: ab.fj ? ab.fj.x : 0; y: ab.fj ? ab.fj.y : 0; width: ab.fj ? ab.fj.w : 1; height: ab.fj ? ab.fj.h : 1
+    // na volta a imagem congela antes de o app sair da tela: escondido ele descarrega o fundo e as fotos, e encolhia so o texto
+    ImagemApp { visible: !!ab.jan; janela: ab.jan; viva: ab.fase !== "volta"; acorda: ab.indo && !!ab.jan && ab.jan.interno; x: ab.fj ? ab.fj.x : 0; y: ab.fj ? ab.fj.y : 0; width: ab.fj ? ab.fj.w : 1; height: ab.fj ? ab.fj.h : 1
         raio: ab.fj ? Math.min(ab.fj.w / 2, 18 + 70 * (1 - ab.fj.w / ab.width)) : 18; opacity: ab.cobre * Math.min(1, ab.fj ? Math.max(0, ab.fj.w - ab.c.r.w * 1.05) / 90 : 0) }
     Rectangle { x: ab.q.f.x; y: ab.q.f.y; width: ab.q.f.w; height: ab.q.f.h; radius: ab.q.q; opacity: ab.q.op * ab.cobre; visible: opacity > 0 && !ab.jan
         color: Qt.rgba(raiz.painel.r + (ab.cor.r - raiz.painel.r) * ab.q.cm, raiz.painel.g + (ab.cor.g - raiz.painel.g) * ab.q.cm, raiz.painel.b + (ab.cor.b - raiz.painel.b) * ab.q.cm, 1) }
@@ -77,5 +79,5 @@ Item {
         RotationAnimation on rotation { running: roda.visible; from: 0; to: 360; duration: 900; loops: Animation.Infinite }
         Timer { interval: 350; running: ab.fase === "espera"; onTriggered: roda.vista = true; onRunningChanged: if (!running && ab.fase !== "espera") roda.vista = false } }
     Item { width: 260; height: 56; x: (parent.width - width) / 2; y: parent.height - 56; visible: ab.fase === "espera" && roda.vista
-        Rectangle { width: 130; height: 6; radius: 3; color: "white"; opacity: .8; anchors.horizontalCenter: parent.horizontalCenter; y: 35 } MouseArea { anchors.fill: parent; onClicked: ab.cancela() } }
+        Rectangle { width: 130; height: 6; radius: 3; color: "white"; opacity: .8; anchors.horizontalCenter: parent.horizontalCenter; y: 35 } MouseArea { anchors.fill: parent; onPressed: ab.cancela() } }      // "pressed", como a pilula de sempre: quem ouve "clicked" acende com o mouse em cima (passa.cpp)
 }

@@ -4,7 +4,7 @@ Item {
     id: q
     readonly property int naFrente: raiz.b && raiz.dividida ? raiz.b : raiz.a
     function atual() { return raiz.ehSolta(raiz.foco) ? raiz.identDe(raiz.foco) : raiz.a ? raiz.identDe(raiz.a) : raiz.b ? raiz.identDe(raiz.b) : "" }
-    function acorda() { if (descansa.aberto) descansa.fecha() }
+    function acorda() { if (descansa.aberto) descansa.fecha(); if (modoMus.quer) modoMus.sai() }
     function poe(onde) { var i = atual(); if (i) raiz.poe(raiz.uidDe(i), onde); else raiz.avisa("Nenhum app na tela") }
     readonly property var mapa: ({
         abrir: v => { acorda(); raiz.mostra(v, "cheia") },
@@ -30,6 +30,7 @@ Item {
         gaveta: () => { acorda(); raiz.gaveta = !raiz.gaveta },
         teclado: () => raiz.teclado = !raiz.teclado,
         descanso: v => { if (v === "sair") descansa.fecha(); else if (v === "escuro") descansa.escurece(); else if (descansa.aberto) descansa.fecha(); else descansa.abre() },
+        modo_musica: v => { v = raiz.simples(v || "").trim(); var n = /^\d$/.test(v) ? +v : ["disco", "montanhas", "barras", "liquido"].indexOf(v); if (v === "sair") modoMus.sai(); else if (n >= 0) { if (modoMus.quer) modoMus.vaiCena(n); else if (!/^\d$/.test(v)) { modoMus.abre(null); modoMus.vaiCena(n) } } else if (v === "abrir") modoMus.abre(null); else if (modoMus.quer) modoMus.sai(); else modoMus.abre(null) },
         cheia: () => q.poe("cheia"), cima: () => q.poe("cima"), baixo: () => q.poe("baixo"),
         janela: () => { var i = atual(); if (!i) return raiz.avisa("Nenhum app na tela"); var u = raiz.uidDe(i); if (raiz.ehSolta(u)) raiz.poe(u, "cheia"); else raiz.solta(u) },
         minimizar: () => { if (raiz.ehSolta(raiz.foco)) raiz.minimiza(raiz.foco); else if (raiz.a || raiz.b) raiz.minimiza(raiz.a || raiz.b) },

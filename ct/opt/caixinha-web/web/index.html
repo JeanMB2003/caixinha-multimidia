@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#120f29">
+<title>Caixinha</title>
+<link rel="icon" href="/icone.svg">
+<link rel="manifest" href="/caixinha.webmanifest">
+<link rel="stylesheet" href="/estilo.css">
+</head>
+<body>
+<div id="papel"></div><div id="veu"></div>
+
+<main id="paginas" hidden>
+  <section class="pag" id="p-inicio" aria-label="Início"><div id="grade">
+    <div class="w" data-w="relogio"><div class="cartao rel"><b id="hora"></b><span id="dia"></span></div></div>
+    <div class="w" data-w="musica"><div class="cartao mus">
+      <div class="faixa"><div class="capa"><i>music_note</i><img id="capa" alt="" hidden></div><div class="nomes"><b id="titulo">Conectando…</b><small id="artista"></small></div></div>
+      <div class="botoes">
+        <button class="red" id="bvol" aria-label="Volume e saída de som"><i>volume_up</i></button>
+        <button class="red" data-mus="Previous" aria-label="Anterior"><i>skip_previous</i></button>
+        <button class="red forte" data-mus="PlayPause" aria-label="Tocar ou pausar"><i class="toca">play_arrow</i></button>
+        <button class="red" data-mus="Next" aria-label="Próxima"><i>skip_next</i></button>
+        <button class="red" data-buscamus aria-label="Buscar música"><i>search</i></button>
+      </div>
+      <div class="tempo"><div class="fio"><span id="andou"></span></div><small id="pos"></small><small id="dur"></small></div>
+    </div></div>
+    <div class="w" data-w="busca"><div class="busca"><label class="cartao"><i>search</i><input id="busca" type="search" placeholder="Pesquisar" autocomplete="off" aria-label="Pesquisar apps, luzes, links, músicas ou na internet"></label><div id="achados" class="cartao folhinha" hidden></div></div></div>
+    <div class="w" data-w="camera"><div class="cam passa" data-eixo="y" id="wcam"><div class="corre"></div><div class="bolas"></div></div></div>
+    <div class="w" data-w="grupo"><div class="cartao grupo passa" data-eixo="x" id="wgrupo"><div class="corre">
+      <div class="folha"><div class="luzinhas wluzes"></div></div>
+      <div class="folha"><h3>Alertas de hoje <em class="nalertas"></em></h3><div class="lista walertas"></div></div>
+      <div class="folha passa" data-eixo="y" id="waneis"><div class="corre"></div><div class="bolas"></div></div>
+    </div><div class="bolas"></div></div></div>
+    <div class="w" data-w="icones"><div class="icones" id="icones"></div></div>
+    <div class="w" data-w="discos"><div class="cartao discos"><h3>Armazenamento</h3><div class="barras wdiscos"></div></div></div>
+    <div class="w" data-w="maquinas"><div class="cartao maqs"><h3>Contêineres <em class="nmaqs"></em></h3><div class="lista wmaqs"></div></div></div>
+    <div class="w" data-w="luzes"><div class="cartao"><h3>Luzes</h3><div class="lista wtodas"></div></div></div>
+    <div class="w" data-w="alertas"><div class="cartao"><h3>Alertas de hoje <em class="nalertas"></em></h3><div class="lista walertas"></div></div></div>
+    <div class="w" data-w="uso"><div class="cartao tres aneis3"></div></div>
+    <div class="w" data-w="links"><div class="cartao"><h3>Links</h3><div class="lista wlinks"></div></div></div>
+  </div></section>
+
+  <section class="pag" id="p-servidor" aria-label="Monitor"><div class="miolo"><h2>Monitor <small id="ligado"></small></h2>
+    <div class="cartao tres aneis3"></div>
+    <div class="cartao discos"><h3>Armazenamento</h3><div class="barras wdiscos"></div></div>
+    <div class="cartao maqs"><h3>Contêineres <em class="nmaqs"></em></h3><div class="lista wmaqs comandos"></div></div></div></section>
+  <section class="pag" id="p-casa" aria-label="Casa"><div class="miolo"><h2 class="comlapis"><span>Casa <small id="nluzes"></small></span><button class="red" id="lapis" aria-pressed="false" aria-label="Trocar nomes das luzes"><i aria-hidden="true">edit</i></button></h2><div class="fichas" id="areas"></div><div class="quadros" id="luzes"></div><div id="resto"></div></div></section>
+  <section class="pag" id="p-cameras" aria-label="Câmeras"><div class="miolo"><h2>Câmeras <small id="cdiz"></small></h2>
+    <div class="fichas" id="cabas" role="tablist"></div><div class="fichas" id="ccams"></div>
+    <div id="cvivo" class="pilha"><div class="cams" id="cams"></div><div class="ferramentas" id="cferra"></div><div class="cartao"><h3>Alertas de hoje</h3><div class="lista fotos" id="alertas"></div></div></div>
+    <div id="chist" class="pilha" hidden></div><div id="cexp" class="pilha" hidden></div></div></section>
+  <section class="pag" id="p-links" aria-label="Links"><div class="miolo"><h2 class="comlapis"><span>Links <small id="ldiz"></small></span><span class="lado"><button class="red" id="lorg" aria-pressed="false" aria-label="Organizar os links"><i aria-hidden="true">edit</i></button><button class="red forte" id="lnovo" aria-label="Novo link"><i aria-hidden="true">add</i></button></span></h2>
+    <form class="busca" id="lform"><label class="cartao"><i>search</i><input id="lbusca" type="search" placeholder="Achar um link, digitar um endereço ou pesquisar" autocomplete="off" aria-label="Achar um link, digitar um endereço ou pesquisar" enterkeyhint="go"></label></form>
+    <div class="fichas" id="lgrupos"></div><div id="links"></div></div></section>
+</main>
+
+<footer id="pe" hidden>
+  <div id="pontos"><button class="acima" id="maisw" hidden><i>widgets</i>Widgets</button><button class="acima" id="pronto" hidden><i>check</i>Pronto</button></div>
+  <nav id="barra"><button class="red" id="inicio" aria-label="Início"><i>radio_button_unchecked</i></button><div id="fixos"></div><button class="pilula" id="relogio" aria-label="Painel: volume e ajustes"></button></nav>
+</footer>
+
+<div id="painel" class="cartao" hidden></div>
+<div id="mini" hidden></div>
+<div id="cobre" hidden></div>
+<div id="olha" role="status" hidden></div>
+<div id="aviso" role="status" hidden></div>
+
+<form id="entrar" hidden autocomplete="off">
+  <div class="rel"><b class="hora"></b><span class="dia"></span></div>
+  <div class="cartao">
+    <h2>Caixinha</h2><p id="conta">Digite o PIN da Caixinha Web.</p>
+    <input id="pin" type="password" inputmode="numeric" maxlength="32" autocomplete="off" aria-label="PIN">
+    <button class="largo forte" type="submit">Entrar</button>
+    <button class="largo" type="button" id="codigo"><i>tv</i><span>Mostrar um código na tela da caixinha</span></button>
+    <p id="erro" role="alert"></p>
+  </div>
+</form>
+<script src="/vivo.js"></script><script src="/app.js"></script><script src="/cameras.js"></script><script src="/links.js"></script><script src="/musica.js"></script><script src="/grade.js"></script>
+</body>
+</html>

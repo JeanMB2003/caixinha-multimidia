@@ -1,0 +1,551 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "minha caixinha",
+      "intents": [
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        },
+        {
+          "name": "Livre",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery",
+              "samples": [
+                "{pedido}"
+              ]
+            }
+          ],
+          "samples": [
+            "por favor {pedido}",
+            "eu quero {pedido}"
+          ]
+        },
+        {
+          "name": "Acende",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "acende {pedido}",
+            "acenda {pedido}",
+            "acender {pedido}"
+          ]
+        },
+        {
+          "name": "Apaga",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "apaga {pedido}",
+            "apague {pedido}",
+            "apagar {pedido}"
+          ]
+        },
+        {
+          "name": "Liga",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "liga {pedido}",
+            "ligue {pedido}",
+            "ligar {pedido}"
+          ]
+        },
+        {
+          "name": "Desliga",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "desliga {pedido}",
+            "desligue {pedido}",
+            "desligar {pedido}"
+          ]
+        },
+        {
+          "name": "Toca",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "toca {pedido}",
+            "toque {pedido}",
+            "tocar {pedido}",
+            "quero ouvir {pedido}"
+          ]
+        },
+        {
+          "name": "Abre",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "abre {pedido}",
+            "abra {pedido}",
+            "abrir {pedido}",
+            "mostra {pedido}",
+            "mostrar {pedido}"
+          ]
+        },
+        {
+          "name": "Aumenta",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "aumenta {pedido}",
+            "aumente {pedido}",
+            "aumentar {pedido}"
+          ]
+        },
+        {
+          "name": "Abaixa",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "abaixa {pedido}",
+            "abaixe {pedido}",
+            "abaixar {pedido}",
+            "diminui {pedido}",
+            "diminuir {pedido}"
+          ]
+        },
+        {
+          "name": "Volume",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "volume {pedido}",
+            "volume em {pedido}",
+            "volume para {pedido}"
+          ]
+        },
+        {
+          "name": "Coloca",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "coloca {pedido}",
+            "coloque {pedido}",
+            "colocar {pedido}",
+            "bota {pedido}",
+            "põe {pedido}"
+          ]
+        },
+        {
+          "name": "Marca",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "marca {pedido}",
+            "marque {pedido}",
+            "marcar {pedido}",
+            "cria {pedido}",
+            "criar {pedido}"
+          ]
+        },
+        {
+          "name": "Cancela",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "cancela o {pedido}",
+            "cancela a {pedido}",
+            "cancelar o {pedido}",
+            "cancelar a {pedido}"
+          ]
+        },
+        {
+          "name": "Pergunta",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "pergunta {pedido}",
+            "pergunte {pedido}",
+            "responde {pedido}",
+            "me diz {pedido}",
+            "me fala {pedido}",
+            "me explica {pedido}",
+            "quero saber {pedido}"
+          ]
+        },
+        {
+          "name": "Quem",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "quem {pedido}"
+          ]
+        },
+        {
+          "name": "OQue",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "o que {pedido}"
+          ]
+        },
+        {
+          "name": "Qual",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "qual {pedido}"
+          ]
+        },
+        {
+          "name": "Quais",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "quais {pedido}"
+          ]
+        },
+        {
+          "name": "Quando",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "quando {pedido}"
+          ]
+        },
+        {
+          "name": "Onde",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "onde {pedido}"
+          ]
+        },
+        {
+          "name": "Como",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "como {pedido}"
+          ]
+        },
+        {
+          "name": "Quanto",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "quanto {pedido}"
+          ]
+        },
+        {
+          "name": "Quantos",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "quantos {pedido}"
+          ]
+        },
+        {
+          "name": "Quantas",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "quantas {pedido}"
+          ]
+        },
+        {
+          "name": "PorQue",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "por que {pedido}",
+            "porque {pedido}"
+          ]
+        },
+        {
+          "name": "Conta",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "conta {pedido}",
+            "conte {pedido}",
+            "me conta {pedido}",
+            "me conte {pedido}",
+            "contar {pedido}"
+          ]
+        },
+        {
+          "name": "Pronta",
+          "slots": [
+            {
+              "name": "frase",
+              "type": "FRASE"
+            }
+          ],
+          "samples": [
+            "{frase}"
+          ]
+        }
+      ],
+      "types": [
+        {
+          "name": "FRASE",
+          "values": [
+            {
+              "name": {
+                "value": "que horas são"
+              }
+            },
+            {
+              "name": {
+                "value": "pausa a música"
+              }
+            },
+            {
+              "name": {
+                "value": "pausa"
+              }
+            },
+            {
+              "name": {
+                "value": "continua a música"
+              }
+            },
+            {
+              "name": {
+                "value": "próxima música"
+              }
+            },
+            {
+              "name": {
+                "value": "música anterior"
+              }
+            },
+            {
+              "name": {
+                "value": "quais luzes estão acesas"
+              }
+            },
+            {
+              "name": {
+                "value": "apaga tudo"
+              }
+            },
+            {
+              "name": {
+                "value": "acende tudo"
+              }
+            },
+            {
+              "name": {
+                "value": "acende a luz"
+              }
+            },
+            {
+              "name": {
+                "value": "apaga a luz"
+              }
+            },
+            {
+              "name": {
+                "value": "sim"
+              }
+            },
+            {
+              "name": {
+                "value": "não"
+              }
+            },
+            {
+              "name": {
+                "value": "pode"
+              }
+            },
+            {
+              "name": {
+                "value": "isso"
+              }
+            },
+            {
+              "name": {
+                "value": "todas"
+              }
+            },
+            {
+              "name": {
+                "value": "a da sala"
+              }
+            },
+            {
+              "name": {
+                "value": "a da cozinha"
+              }
+            },
+            {
+              "name": {
+                "value": "a do quarto"
+              }
+            },
+            {
+              "name": {
+                "value": "e aí"
+              }
+            },
+            {
+              "name": {
+                "value": "aumenta o volume"
+              }
+            },
+            {
+              "name": {
+                "value": "abaixa o volume"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "dialog": {
+      "delegationStrategy": "SKILL_RESPONSE",
+      "intents": [
+        {
+          "name": "Livre",
+          "confirmationRequired": false,
+          "prompts": {},
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery",
+              "confirmationRequired": false,
+              "elicitationRequired": true,
+              "prompts": {
+                "elicitation": "Elicit.Livre.pedido"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "prompts": [
+      {
+        "id": "Elicit.Livre.pedido",
+        "variations": [
+          {
+            "type": "PlainText",
+            "value": "Diga."
+          }
+        ]
+      }
+    ]
+  }
+}

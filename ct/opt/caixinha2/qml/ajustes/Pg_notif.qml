@@ -21,4 +21,4 @@ Column { id: p; spacing: 12
     Caixa { Repeater { model: [["tudo", "Tudo", "Todo aviso aparece no relógio"], ["urgentes", "Câmera e urgentes", "O resto só soma na contagem"], ["nada", "Nada", "Só alarme e temporizador"]]; Lin { required property var modelData; marca: true; marcada: aj.v.notif_descanso === modelData[0]; nome: modelData[1]; sub: modelData[2]; onTocou: aj.muda("notif_descanso", modelData[0]) } } }
     Caixa { Liga { k: "notif_privado"; nome: "Esconder o texto das mensagens"; sub: "No descanso aparece só o nome do app" } }
     Rotulo { text: "Casa e apps" }
-    Caixa { Liga { k: "notif_ha"; icone: "home"; cor: "#16835F"; nome: "Home Assistant"; sub: "O que as automações mandarem" } Lin { icone: "apps"; cor: "#5F6B8A"; nome: "Escolher por app"; seta: true; onTocou: a.vai("notifapps") } } }
+    Caixa { Liga { k: "notif_ha"; icone: "home"; cor: "#16835F"; nome: "Avisos da casa"; sub: "O que outros programas da casa mandarem" } Lin { icone: "apps"; cor: "#5F6B8A"; nome: "Escolher por app"; seta: true; onTocou: a.vai("notifapps") } } }

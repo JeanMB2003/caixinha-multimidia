@@ -5,7 +5,8 @@ Item {
     property bool ativo: false
     property bool voltando: false    // ja soltou: esta deslizando para o lugar
     property string ident
-    property string de               // inicio, gaveta, pasta, barra, mais
+    property string de               // inicio, gaveta, pasta, barra, mais, mini (logo na miniatura da barra)
+    readonly property bool separa: ativo && de === "mini"      // sai do par: quem estava junto nao vem
     property string zona             // "" = dentro da gaveta/barra; cima, cheia, baixo, barra, ou um destino de Destinos.qml (cancela, min, tira)
     property real dx; property real dy   // onde o dedo pegou, contado do centro do icone
     property real fx; property real fy   // centro do icone
@@ -19,7 +20,7 @@ Item {
         menuApp.aberto = false
         ident = id; de = d; zona = ""; voltando = false; aoFim = null
         origem = Qt.point(ox, oy); dx = px - ox; dy = py - oy; fx = ox; fy = oy
-        bola.tam = d === "barra" || d === "mais" ? 46 : d === "inicio" ? 96 : 64
+        bola.tam = d === "barra" || d === "mais" ? 46 : d === "inicio" ? 96 : d === "mini" ? 26 : 64
         gavetaItem.comeca(); destinos.prepara(id)
         apaga = 1; ativo = true
     }
@@ -48,8 +49,9 @@ Item {
         if (z === "") { if (de === "barra") barra.solta(); else if (de === "gaveta" || de === "pasta") gavetaItem.solta(); else volta(); return }
         if (z === "cancela") return volta()
         if (z === "tira") { if (raiz.aberto(id)) volta(); else somer.restart(); aoFim = () => barra.fixa(id, false); return }
+        if (de === "mini" && raiz.par.indexOf(raiz.uidDe(id)) >= 0) raiz.par = []
         if (z === "min") { gavetaItem.desfaz(); raiz.gaveta = false; raiz.mais = false
-            if (raiz.visivel(id)) { volta(); raiz.minimiza(raiz.uidDe(id)) } else { abertura.nasceu(id, "", { x: bola.x, y: bola.y, w: bola.width, h: bola.height }); baixa(); raiz.abreMinimizado(id) }
+            if (raiz.visivel(id)) { var so = de === "mini" && raiz.dividida; volta(); if (so) raiz.tiraDaTela(raiz.uidDe(id)); else raiz.minimiza(raiz.uidDe(id)) } else { abertura.nasceu(id, "", { x: bola.x, y: bola.y, w: bola.width, h: bola.height }); baixa(); raiz.abreMinimizado(id) }
             return }
         if (z === "barra") { gavetaItem.desfaz(); if (!barra.recebe(id)) volta(); return }
         gavetaItem.desfaz(); raiz.gaveta = false; raiz.mais = false
@@ -65,7 +67,8 @@ Item {
         gavetaItem.desfaz()
         if (de === "gaveta") p = gavetaItem.centro(ident)
         if (de === "pasta" && !gavetaItem.pasta) p = gavetaItem.centro(gavetaItem.donoDe(ident))
-        encaixa(p.x, p.y, de === "barra" || de === "mais" ? 46 : de === "inicio" ? 96 : 64, null)
+        if (de === "mini") { var c = barra.centro(ident); p = Qt.point(c.x, c.y) }      // a miniatura ja sumiu
+        encaixa(p.x, p.y, de === "mini" || de === "barra" || de === "mais" ? 46 : de === "inicio" ? 96 : 64, null)
     }
     function encaixa(x, y, tam, fim) {
         voltando = true; zona = ""; aoFim = fim

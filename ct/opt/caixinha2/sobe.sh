@@ -3,7 +3,9 @@
 DONO=$(cat /mnt/estacao/dono 2>/dev/null)
 CARD=$(ls /dev/dri/card* 2>/dev/null | head -1)
 if [ -n "$DONO" ] || [ -z "$CARD" ]; then echo "virtual - dono=$DONO" > "$XDG_RUNTIME_DIR/tela-modo"; exec sleep infinity; fi
-SAIDA=HDMI; for d in /sys/class/drm/$(basename "$CARD")-*; do [ "$(cat "$d/status")" = connected ] && SAIDA=$(basename "$d" | sed "s/^card[0-9]*-//") && break; done
+# HDMI primeiro (modo_tela.py); se ele falhar, a primeira saida ligada, como antes
+SAIDA=$(python3 /opt/caixinha2/ajustes/modo_tela.py "$CARD")
+[ -n "$SAIDA" ] || { SAIDA=HDMI; for d in /sys/class/drm/$(basename "$CARD")-*; do [ "$(cat "$d/status")" = connected ] && SAIDA=$(basename "$d" | sed "s/^card[0-9]*-//") && break; done; }
 echo "hdmi $SAIDA $(basename "$CARD")" > "$XDG_RUNTIME_DIR/tela-modo"
 cfg="$XDG_RUNTIME_DIR/eglfs.json"
 # com a resolucao escolhida em Ajustes > Tela; qualquer erro ali cai na do monitor

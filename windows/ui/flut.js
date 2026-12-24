@@ -21,7 +21,7 @@ function camPequena(c) {
 let camGrande = '';
 const luzesAcesas = () => { const n = [...Casa.itens.values()].filter((i) => i.on && i.id.startsWith('light.')).length; return n ? n + (n === 1 ? ' luz acesa' : ' luzes acesas') : 'Tudo apagado'; };
 function topo() {
-  const d = deckAtivo(), fixo = est.config.flut.fixo, sub = d && est.ha.estado === 'conectado' ? luzesAcesas() : d || est.config.semCaixinha || !est.config.caixinha ? (est.ha.estado === 'conectado' ? 'Home Assistant conectado' : est.config.ha ? est.ha.detalhe || 'Conectando' : 'Home Assistant não conectado')
+  const d = deckAtivo(), fixo = est.config.flut.fixo, sub = d && est.ha.estado === 'conectado' ? luzesAcesas() : d || est.config.semCaixinha || !est.config.caixinha ? (est.ha.estado === 'conectado' ? casaDe() + ' conectado' : temCasa() ? est.ha.detalhe || 'Conectando' : 'Home Assistant não conectado')
     : est.cx.estado === 'conectada' ? 'Conectada' + (est.cx.dados.conectado ? ' · ' + est.cx.dados.conectado.nome : '') : est.cx.detalhe || 'Conectando';
   return el('header', {}, bola(d ? 'home' : est.config.semCaixinha ? 'home' : 'spk', 'forte'), el('div', { class: 'cresce arrasta' }, el('strong', {}, d ? 'Casa' : 'Caixinha'), el('div', { class: 'sub', id: 'sub' }, sub)),
     d && deckTela === 'deck' ? (editando ? bt('Pronto', () => editaDeck(false), 'check', true) : botao('edita', 'Editar o deck', () => editaDeck(true))) : null,
@@ -29,7 +29,7 @@ function topo() {
     SOLTO ? null : el('button', { type: 'button', class: 'redondo pino' + (fixo ? ' on' : ''), 'aria-pressed': String(fixo), 'aria-label': 'Manter na tela', title: fixo ? 'Volta a fechar ao clicar fora' : 'Manter na tela', onclick: async () => { await muda({ flut: { fixo: !fixo } }); desenha(); } }, icone('pin')),
     botao('win', 'Abrir a janela completa', () => app.flut('janela')), SOLTO || fixo ? botao('x', 'Fechar', () => app.flut('fechar')) : null);
 }
-const semHA = () => el('div', { class: 'cartao vazio' }, el('h2', {}, est.config.ha ? est.ha.detalhe || 'Conectando ao Home Assistant…' : 'Conecte o Home Assistant'), est.config.ha && est.ha.estado !== 'recusado' ? null : bt('Abrir a janela', () => app.flut('janela'), null, true));
+const semHA = () => el('div', { class: 'cartao vazio' }, el('h2', {}, temCasa() ? est.ha.detalhe || 'Conectando…' : 'Conecte o Home Assistant'), temCasa() && est.ha.estado !== 'recusado' ? null : bt('Abrir a janela', () => app.flut('janela'), null, true));
 
 // ---- abas
 let meio;
@@ -65,13 +65,13 @@ function blocosFlut() {
     if (d) { l.som = ['Volume e brilho', () => el('div', { class: 'pilha junta' }, volume(), brilho())]; l.atalhos = ['Atalhos da caixinha', atalhosCx]; }
   }
   l.aparelhos = ['Aparelhos', () => (editaIni ? escolheAparelhos(desenha) : inicioCasa().length ? el('div', { class: 'grade larg' }, inicioCasa().map((id) => quadro(id))) : nota('Toque em Editar para escolher os aparelhos.'))];
-  l.cenas = ['Cenas', () => { const c = [...Casa.itens.values()].filter((i) => i.id.startsWith('scene.')).slice(0, 8); return c.length ? el('div', { class: 'linha quebra junta' }, c.map((i) => pilula(i.nome, false, () => tocar(i, () => recado(i.nome + ' ativada'))))) : nota('Nenhuma cena no Home Assistant.'); }];
+  l.cenas = ['Cenas', () => { const c = [...Casa.itens.values()].filter((i) => i.id.startsWith('scene.')).slice(0, 8); return c.length ? el('div', { class: 'linha quebra junta' }, c.map((i) => pilula(i.nome, false, () => tocar(i, () => recado(i.nome + ' ativada'))))) : nota('Nenhuma cena.'); }];
   l.alertas = ['Últimos alertas', () => el('div', { class: 'pilha', id: 'ultimos', 'data-n': 3 }, nota('Buscando…'))]; return l;
 }
 function atalhosCx() {
   const d = est.cx.dados, g = el('div', { class: 'grade larg' });
-  return ajPeca(g, (v) => { const n = v && v.noturno !== 'colorido', p = v && v.nao_perturbe; g.replaceChildren(atalho('bt', 'Bluetooth', !d.bt_ligado ? 'Desligado' : d.conectado ? d.conectado.nome : 'Ligado', d.bt_ligado, () => cmd('bt_ligado', d.bt_ligado ? 'OFF' : 'ON')),
-    atalho('lua', 'Modo noturno', !v ? '—' : v.noturno === 'auto' ? 'Automático' : n ? 'Ligado' : 'Desligado', n, () => poeAj('noturno', n ? 'colorido' : 'noturno', { noturno: n ? 'colorido' : 'noturno' })), atalho('nao', 'Não perturbe', !v ? '—' : p ? 'Ligado' : 'Desligado', p, () => poeAj('nao_perturbe', !p, { nao_perturbe: !p })), atalho('resumo', 'Descanso', 'Mostrar o relógio', false, () => poeAj('descansar', true))); });
+  return ajPeca(g, (v) => { const n = v && v.noturno !== 'colorido', p = v && v.nao_perturbe; g.replaceChildren(atalho('bt', 'Bluetooth', !d.bt_ligado ? 'Desligado' : d.conectado ? d.conectado.nome : 'Ligado', d.bt_ligado, () => cmd('bt_ligado', d.bt_ligado ? 'OFF' : 'ON'), 'conexoes'),
+    atalho('lua', 'Modo noturno', !v ? '—' : v.noturno === 'auto' ? 'Automático' : n ? 'Ligado' : 'Desligado', n, () => poeAj('noturno', n ? 'colorido' : 'noturno', { noturno: n ? 'colorido' : 'noturno' }), 'cxajustes', 'tela'), atalho('nao', 'Não perturbe', !v ? '—' : p ? 'Ligado' : 'Desligado', p, () => poeAj('nao_perturbe', !p, { nao_perturbe: !p }), 'cxajustes', 'dnd'), atalho('resumo', 'Descanso', 'Ver relógio', false, () => poeAj('descansar', true), 'cxajustes', 'desc')); });
 }
 function inicioAba() {
   const l = blocosFlut(), c1 = est.cameras.find((x) => x.id === est.config.camera) || est.cameras[0], ordem = (est.config.flutInicio || ['cam:' + (c1 ? c1.id : ''), 'musica', 'som', 'atalhos', 'aparelhos']).filter((k) => l[k]), guarda = async (x) => { if (await muda({ flutInicio: x })) desenha(); };
@@ -84,11 +84,12 @@ function inicioAba() {
   if (editaIni) { if (fora.length) meio.append(el('div', { class: 'linha quebra junta' }, fora.map((k) => bt(l[k][0], () => guarda([...ordem, k]), 'plus')))); } else meio.append(el('div', { class: 'linha' }, el('span', { class: 'cresce' }), bt('Editar o Início', () => { editaIni = true; desenha(); }, 'edita')));
   pintaCx(); pintaDetec(); ultimos();
 }
-const atalho = (n, a, b, on, f) => el('div', { class: 'quadrinho' + (on ? ' ligado' : '') }, el('button', { type: 'button', class: 'aparelho', 'aria-pressed': String(!!on), onclick: f }, el('span', { class: 'ic' }, icone(n)), el('span', { class: 'nm' }, el('strong', {}, a), el('span', { class: 'est' }, b))));
+// toque: liga e desliga na hora. Seta: a página dele na janela
+const atalho = (n, a, b, on, f, tela, parte) => el('div', { class: 'quadrinho' + (on ? ' ligado' : '') }, el('button', { type: 'button', class: 'aparelho', 'aria-pressed': String(!!on), onclick: f }, el('span', { class: 'ic' }, icone(n)), el('span', { class: 'nm' }, el('strong', {}, a), el('span', { class: 'est' }, b))), el('button', { type: 'button', class: 'redondo pino seta', 'aria-label': 'Abrir ' + a + ' na janela', title: 'Abrir ' + a, onclick: () => app.flut('janela', tela, parte).catch(falha) }, icone('chev', 20)));
 const segm = (ops, v, f) => el('div', { class: 'segmentos', role: 'group' }, ops.map(([k, n, l]) => el('button', { type: 'button', 'aria-pressed': String(v === k), onclick: () => f(k) }, icone(n, 18), l)));
 let ondeLink = localStorage.getItem('ondeLink') || 'pc', verRede = 'bt', novoLink = false;
 function linksAba() {
-  const sem = est.config.semCaixinha, onde = sem ? 'pc' : ondeLink, l = [...est.config.links, ...(est.config.ha ? [{ nome: 'Home Assistant', url: est.config.ha }] : []), ...(est.config.frigate ? [{ nome: 'Frigate', url: est.config.frigate }] : [])];
+  const sem = est.config.semCaixinha, onde = sem ? 'pc' : ondeLink, l = [...est.config.links, ...(est.config.ha && !casaCx() ? [{ nome: 'Home Assistant', url: est.config.ha }] : []), ...(est.config.frigate ? [{ nome: 'Frigate', url: est.config.frigate }] : [])];
   const abre = (x) => app.link(x.url, onde).then(() => recado(onde === 'pc' ? 'Aberto no navegador' : x.nome + ' na caixinha')).catch(falha);
   meio.append(...[sem ? null : el('div', { class: 'linha' }, nota('Abrir em'), el('div', { class: 'cresce' }, segm([['pc', 'tela', 'Este PC'], ['caixinha', 'spk', 'Caixinha']], onde, (k) => { ondeLink = k; localStorage.setItem('ondeLink', k); desenha(); }))),
     el('div', { class: 'grade' }, l.map((x) => el('button', { type: 'button', class: 'linkf', title: x.url, onclick: () => abre(x) }, letra(x), el('strong', {}, x.nome)))), novoLink ? null : bt('Novo link', () => { novoLink = true; desenha(); }, 'plus')].filter(Boolean));
@@ -116,8 +117,8 @@ function escolher() {
   const campo = busca('Buscar pelo nome', '', async (x) => { if (tipo === 'prog') return mostraProg(x); const l = await app.casaBusca(x || ' ').catch(() => []); res.replaceChildren(...l.map((i) => linhaN(iconeDe(i), i.nome, i.area || i.texto, { t: 'ha', id: i.id, w: 1, h: 1 }))); });
   const mostra = async () => {
     campo.hidden = !['ha', 'prog'].includes(tipo); campo.querySelector('input').value = ''; res.replaceChildren();
-    if (tipo === 'ha') { if (est.ha.estado !== 'conectado') return res.replaceChildren(el('span', { class: 'sub' }, 'Conecte o Home Assistant na janela.')); const l = await app.casaBusca('').catch(() => []); res.replaceChildren(...l.map((i) => linhaN(iconeDe(i), i.nome, i.area || i.texto, { t: 'ha', id: i.id, w: 1, h: 1 }))); }
-    if (tipo === 'cena') { const l = [...Casa.itens.values()].filter((i) => /^(scene|script)\./.test(i.id)); res.replaceChildren(...(l.length ? l.map((i) => linhaN(iconeDe(i), i.nome, 'Cena', { t: 'ha', id: i.id, w: 1, h: 1 })) : [nota('Nenhuma cena no Home Assistant.')])); }
+    if (tipo === 'ha') { if (est.ha.estado !== 'conectado') return res.replaceChildren(el('span', { class: 'sub' }, `Conecte ${oDaCasa()} na janela.`)); const l = await app.casaBusca('').catch(() => []); res.replaceChildren(...l.map((i) => linhaN(iconeDe(i), i.nome, i.area || i.texto, { t: 'ha', id: i.id, w: 1, h: 1 }))); }
+    if (tipo === 'cena') { const l = [...Casa.itens.values()].filter((i) => /^(scene|script)\./.test(i.id)); res.replaceChildren(...(l.length ? l.map((i) => linhaN(iconeDe(i), i.nome, 'Cena', { t: 'ha', id: i.id, w: 1, h: 1 })) : [nota('Nenhuma cena.')])); }
     if (tipo === 'prog') { res.replaceChildren(nota('Buscando…')); progs = await app.programas().catch(() => []); if (tipo === 'prog') mostraProg(''); }
     if (tipo === 'cam') res.replaceChildren(...est.cameras.map((c) => linhaN('cam', c.nome, 'Ao vivo', { t: 'cam', id: c.id, w: 2, h: 2 })));
     if (tipo === 'player') res.replaceChildren(linhaN('nota', 'Música da caixinha', 'Capa e botões', { t: 'player', w: 4, h: 1 }));
@@ -133,7 +134,7 @@ function escolher() {
   return el('div', { class: 'folha', role: 'dialog', 'aria-label': 'Adicionar ao deck' }, el('div', { class: 'linha' }, el('h2', { class: 'cresce' }, 'Adicionar ao deck'), botao('x', 'Fechar', fecha)), chips, campo, res);
 }
 
-const chave = () => JSON.stringify([est.config.flut.fixo, est.config.fixados, est.config.links, est.config.flutInicio, est.config.inicioCasa, est.pausadoAte, est.cx.dados && est.cx.dados.visivel, deckAtivo() ? 0 : est.config.nomes, est.config.deck, est.config.semCaixinha, est.config.ha, est.config.caixinha, est.ha.estado, !!est.cx.dados, est.cx.estado, est.cameras, est.frigate.base, est.cx.dados && [est.cx.dados.saidas, est.cx.dados.saida_atual, est.cx.dados.pareados, est.cx.dados.proximos, est.cx.dados.conectado, est.cx.dados.bt_ligado, est.cx.dados.procurando]]);
+const chave = () => JSON.stringify([est.config.flut.fixo, est.config.fixados, est.config.links, est.config.flutInicio, est.config.inicioCasa, est.pausadoAte, est.cx.dados && est.cx.dados.visivel, deckAtivo() ? 0 : est.config.nomes, est.config.deck, est.config.semCaixinha, est.config.ha, est.ha.via, est.config.caixinha, est.ha.estado, !!est.cx.dados, est.cx.estado, est.cameras, est.frigate.base, est.cx.dados && [est.cx.dados.saidas, est.cx.dados.saida_atual, est.cx.dados.pareados, est.cx.dados.proximos, est.cx.dados.conectado, est.cx.dados.bt_ligado, est.cx.dados.procurando]]);
 function desenha() { solta(); Casa.limpa(); desenhou = chave(); if (document.hidden) return; if (!ABAS.some(([k]) => k === aba) || (aba === 'caixinha' && est.config.semCaixinha)) aba = 'casa'; deckAtivo() ? deck() : resumido(); }
 app.ouve((n) => {
   if (!est) return;

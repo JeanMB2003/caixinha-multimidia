@@ -31,6 +31,10 @@ sua licença, publicada no respectivo repositório.
 | **Shortwave**, de Felix Häcker | O app de rádio (radio-browser.info) | https://gitlab.gnome.org/World/Shortwave |
 | **Qt 6 e PySide6**, da The Qt Company | A interface da 2.0 | https://www.qt.io |
 | **Electron** | O app do Windows | https://www.electronjs.org |
+| **Tuya Local** (make-all) | O catálogo de aparelhos do motor Tuya foi gerado a partir das definições dele | https://github.com/make-all/tuya-local |
+| **TinyTuya** | A conversa com os aparelhos Tuya pela rede | https://github.com/jasonacox/tinytuya |
+| **Ollama** | Roda a IA local do Quíron | https://ollama.com |
+| **SearXNG** | A busca na internet do Quíron | https://github.com/searxng/searxng |
 | **LVGL** e **TFT_eSPI** | A tela da telinha ESP32 | https://lvgl.io · https://github.com/Bodmer/TFT_eSPI |
 | **Eclipse Paho MQTT** | Python ↔ broker MQTT | https://eclipse.dev/paho |
 | **Mosquitto**, da Eclipse | O broker MQTT, pelo app do Home Assistant | https://mosquitto.org |

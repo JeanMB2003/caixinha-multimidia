@@ -1,7 +1,7 @@
 # Caixinha Plugin Windows 1.0 (beta)
 
 App para o Windows que conversa com a [Caixinha 2.0](../docs/caixinha-2.md): câmeras, casa, música, arquivos e o mouse e o
-teclado do PC passando para a tela dela. Também funciona **sem caixinha**, só com o Home Assistant e o Frigate.
+teclado do PC passando para a tela dela. Também funciona **sem caixinha**, só com o Home Assistant e o Frigate. Com a caixinha pareada, as luzes vêm dela (Tuya Local), e o Home Assistant não é usado.
 
 > **Beta.** Só foi usado num único PC (Windows 11) e só funciona com a caixinha **2.0 beta**.
 
@@ -9,7 +9,7 @@ teclado do PC passando para a tela dela. Também funciona **sem caixinha**, só 
 
 - **Câmeras:** ao vivo com pouco atraso, histórico com linha do tempo e zoom, vídeo solto por cima de tudo e aviso quando
   o Frigate detecta algo.
-- **Casa:** os aparelhos do Home Assistant num deck que você arruma. Dar outro nome aqui não muda o Home Assistant.
+- **Casa:** os aparelhos da casa num deck que você arruma, pela caixinha (Tuya Local) ou pelo Home Assistant. Com a caixinha, dar outro nome aqui muda em todo lugar; sem ela, só no PC.
 - **Teclado e mouse:** passe pela borda da tela e continue na caixinha. `Ctrl+Shift+F11` liga e desliga a passagem.
 - **Caixinha:** ver e controlar a tela ao vivo, som, Bluetooth, rede e Ajustes.
 - **Arquivos:** ver, enviar, baixar, renomear e apagar os arquivos da caixinha, com Lixeira. O FTP liga e desliga por aqui.

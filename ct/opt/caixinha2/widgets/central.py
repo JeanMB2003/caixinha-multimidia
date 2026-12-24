@@ -14,6 +14,7 @@ from widgets.fonte import Fonte, anota, lembra
 
 class Widgets(QObject):
     casaMudou = Signal()
+    vozMudou = Signal()          # mudo, volume, palavra: o programa de voz contou algo novo
     alertasMudou = Signal()
     btMudou = Signal()
     wifiMudou = Signal()
@@ -32,12 +33,13 @@ class Widgets(QObject):
         f = lambda *a: Fonte(a[0], a[1], self._na_tela.emit, a[2], a[3])  # noqa: E731
         self.fontes = {x.nome: x for x in (f("alertas", alertas.le, 4, []), f("bt", redes.bt, 2, {"itens": []}), f("wifi", redes.wifi, 8, {"itens": []}),
                                            f("uso", maquinas.uso, 3, {"itens": [], "partes": []}), f("maquinas", maquinas.lista, 5, []))}
+        self._casa_de, self._voz = (False, False), {}
         self._casa, self._nat, self._brilho, self._ddc = lembra("casa", {}), None, -1, None
         self._guarda = QTimer(self, singleShot=True, interval=15000)
         self._guarda.timeout.connect(lambda: anota("casa", self._casa))
         self._junta = QTimer(self, singleShot=True, interval=120)
         self._junta.timeout.connect(self._le_casa)
-        self.casa = casa.Casa(lambda: self._na_tela.emit(self._casa_mexeu))
+        self.casa = casa.Casa(lambda: self._na_tela.emit(self._casa_mexeu), self.aviso.emit)
 
     def _chega(self, f):
         nome = f()
@@ -62,49 +64,58 @@ class Widgets(QObject):
     def le(self, nome):
         self.fontes[nome].pede()
 
-    # -- casa (o Home Assistant fala muito: junta as mudancas)
+    # -- casa (o motor fala muito: junta as mudancas)
+    def _avisa_se(self, erro):
+        if erro:
+            self.aviso.emit(erro)
+
     def _casa_mexeu(self):
         if not self._junta.isActive():
             self._junta.start()
 
     def _le_casa(self):
+        v = self.casa.voz.estados
+        if v != self._voz:
+            self._voz = v
+            self.vozMudou.emit()
         d = self.casa.tudo()
-        if d != self._casa:
-            self._casa = d
+        de = (True, bool(self.casa.de.ok))
+        if d != self._casa or de != self._casa_de:
+            self._casa, self._casa_de = d, de
             self.casaMudou.emit()
             if not self._guarda.isActive():
                 self._guarda.start()
 
     @Slot(str)
     def toca(self, eid):
-        self.casa.toca(eid)
+        self._avisa_se(self.casa.toca(eid))
         self._le_casa()
 
     @Slot(str, str)
     def renomeia(self, eid, novo):
-        self.casa.renomeia(eid, novo)
+        self._avisa_se(self.casa.renomeia(eid, novo))
         self._le_casa()
 
     def nomeDeFora(self, v):
-        """"nome atual = nome novo" (sem o novo, volta ao do Home Assistant)."""
+        """"nome atual = nome novo"."""
         velho, tem, novo = str(v).partition("=")
         q = limpa(velho)
-        e = next((a["id"] for a in self._casa.values() if q in (a["id"], limpa(a["nome"]), limpa(a["nomeHa"]))), "") if q and tem else ""
+        e = next((a["id"] for a in self._casa.values() if q in (a["id"], limpa(a["nome"]))), "") if q and tem else ""
         if not e:
             return "use: nome atual = nome novo"
         self.renomeia(e, novo)
 
     @Slot(str, int)
     def brilhoLuz(self, eid, pct):
-        self.casa.brilho(eid, pct)
+        self._avisa_se(self.casa.brilho(eid, pct))
 
     @Slot(str, float)
     def tomLuz(self, eid, v):
-        self.casa.tom(eid, v)
+        self._avisa_se(self.casa.tom(eid, v))
 
     @Slot(str, str)
     def corLuz(self, eid, c):
-        self.casa.cor(eid, c)
+        self._avisa_se(self.casa.cor(eid, c))
 
     # -- redes
     @Slot(bool)
@@ -187,6 +198,8 @@ class Widgets(QObject):
             self.cx.abre_link(u)
 
     casaFixos = Property("QVariantList", lambda s: [x["entity_id"] for p in le("casa.json", {}).get("deck", []) for x in p if x and x.get("entity_id")], notify=casaMudou)
+    casaDe = Property(str, lambda s: "Tuya Local", notify=casaMudou)
+    casaOk = Property(bool, lambda s: s._casa_de[1], notify=casaMudou)
     aparelhos = Property("QVariantMap", lambda s: s._casa, notify=casaMudou)
     alertas = Property("QVariantList", lambda s: s.fontes["alertas"].valor, notify=alertasMudou)
     bt = Property("QVariantMap", lambda s: s.fontes["bt"].valor, notify=btMudou)

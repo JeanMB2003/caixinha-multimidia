@@ -12,8 +12,8 @@ let editaIni = false;
 const listaLinks = () => { const lk = est.config.links.slice(0, 4); return cartao(cab('Links', bt('Ver todos', () => vai('links'))), lk.length ? el('div', { class: 'meia' }, lk.map((x) => el('button', { type: 'button', class: 'serv', onclick: () => app.link(x.url, 'pc').catch(falha) }, letra(x), el('strong', {}, x.nome)))) : nota('Os links que você salvar aparecem aqui.')); };
 function casaResumo() {
   const f = inicioCasa(), cenas = [...Casa.itens.values()].filter((i) => i.id.startsWith('scene.')).slice(0, 4), sem = est.config.semCaixinha;
-  return cartao(cab('Casa', sem ? bt('Soltar o deck', () => app.flut('solta'), 'deck') : null, est.config.ha ? bt('Ver tudo', () => vai('casa')) : bt('Conectar', () => vai('casa'), null, true)),
-    editaIni ? escolheAparelhos(desenha) : f.length ? el('div', { class: 'grade' }, f.map((id) => quadro(id))) : nota(est.config.ha ? 'Toque em Editar para escolher os aparelhos que ficam aqui.' : 'Conecte o Home Assistant para controlar a casa.'), !editaIni && cenas.length ? el('div', { class: 'linha quebra junta' }, cenas.map((i) => pilula(i.nome, false, () => tocar(i, () => recado(i.nome + ' ativada'))))) : null);
+  return cartao(cab('Casa', sem ? bt('Soltar o deck', () => app.flut('solta'), 'deck') : null, temCasa() ? bt('Ver tudo', () => vai('casa')) : bt('Conectar', () => vai('casa'), null, true)),
+    editaIni ? escolheAparelhos(desenha) : f.length ? el('div', { class: 'grade' }, f.map((id) => quadro(id))) : nota(temCasa() ? 'Toque em Editar para escolher os aparelhos que ficam aqui.' : 'Conecte o Home Assistant para controlar a casa.'), !editaIni && cenas.length ? el('div', { class: 'linha quebra junta' }, cenas.map((i) => pilula(i.nome, false, () => tocar(i, () => recado(i.nome + ' ativada'))))) : null);
 }
 // blocos do Início: chave -> [nome, desenho]. "a" e "b" são as duas colunas
 function blocosIni() {
@@ -34,7 +34,7 @@ function inicio(m) {
     ...(cols.flat().length || editaIni ? blocos(l, cols, editaIni, guarda, ['casa']) : [cartao(nota('O Início está vazio. Toque em Editar para escolher o que aparece.'))]));
   alertasDeHoje(); pintaCx(); pintaDetec();
 }
-const caixinhaResumo = () => { const x = est.cx.dados || {}; return cartao(el('h2', {}, 'Caixinha'), itemVai('conexoes', 'bt', 'Bluetooth', !cxOk() ? 'Sem conexão' : !x.bt_ligado ? 'Desligado' : x.conectado ? 'Conectado a ' + x.conectado.nome : 'Ligado', seletor(cxOk() && x.bt_ligado, 'Bluetooth da caixinha', () => (cxOk() ? cmd('bt_ligado', x.bt_ligado ? 'OFF' : 'ON') : recado('A caixinha não está conectada.')))), nota('Brilho da tela'), brilho(), naoPerturbe()); };
+const caixinhaResumo = () => { const x = est.cx.dados || {}; return cartao(cab('Caixinha', bt('Ver tudo', () => vai('caixinha'))), itemVai('conexoes', 'bt', 'Bluetooth', !cxOk() ? 'Sem conexão' : !x.bt_ligado ? 'Desligado' : x.conectado ? 'Conectado a ' + x.conectado.nome : 'Ligado', seletor(cxOk() && x.bt_ligado, 'Bluetooth da caixinha', () => (cxOk() ? cmd('bt_ligado', x.bt_ligado ? 'OFF' : 'ON') : recado('A caixinha não está conectada.')))), nota('Brilho da tela'), brilho(), naoPerturbe()); };
 async function alertasDeHoje() {
   const d = $('hoje'); if (!d) return; if (!est.cameras.length) return d.replaceChildren(nota('Conecte o Frigate para ver os alertas.'));
   try {
@@ -53,14 +53,14 @@ function conexoes(m) {
     wifiCartao(),
     cartao(el('h2', {}, 'Teste de conexão'), item('no', quedas().map((x) => x[0]).join(', ').replace(/, ([^,]*)$/, ' e $1') || 'Serviços da casa', resumoRede(), bt('Testar', () => testaTudo())))]));
 }
-const quedas = () => [['Home Assistant', est.ha.estado === 'conectado', est.config.ha], ['Frigate', est.frigate.estado === 'conectado', est.config.frigate], ['Caixinha', cxOk(), est.config.caixinha && !est.config.semCaixinha]].filter((x) => x[2]);
+const quedas = () => [[casaDe(), est.ha.estado === 'conectado', temCasa()], ['Frigate', est.frigate.estado === 'conectado', est.config.frigate], ['Caixinha', cxOk(), est.config.caixinha && !est.config.semCaixinha]].filter((x) => x[2]);
 const resumoRede = () => { const l = quedas(), r = l.filter((x) => !x[1]).map((x) => x[0]); return !l.length ? 'Nada conectado ainda' : r.length ? 'Sem resposta: ' + r.join(', ') : 'Todos no ar'; };
 async function testaTudo() { try { est = await app.estado(); if (est.cameras.length) await app.eventos({ limite: 1 }); recado(resumoRede()); } catch { recado('O Frigate não respondeu agora.'); } desenha(); }
 
 // ---- Links: salvos neste PC
 let filtroLink = '';
 function links(m) {
-  const sem = est.config.semCaixinha, l = est.config.links, fixos = [est.config.ha && { nome: 'Home Assistant', url: est.config.ha, grupo: 'Casa', fixo: true }, est.config.frigate && { nome: 'Frigate', url: est.config.frigate, grupo: 'Casa', fixo: true }].filter(Boolean), todos = [...l, ...fixos], grupos = [...new Set(todos.map((x) => x.grupo).filter(Boolean))]; if (filtroLink && !grupos.includes(filtroLink)) filtroLink = '';
+  const sem = est.config.semCaixinha, l = est.config.links, fixos = [est.config.ha && !casaCx() && { nome: 'Home Assistant', url: est.config.ha, grupo: 'Casa', fixo: true }, est.config.frigate && { nome: 'Frigate', url: est.config.frigate, grupo: 'Casa', fixo: true }].filter(Boolean), todos = [...l, ...fixos], grupos = [...new Set(todos.map((x) => x.grupo).filter(Boolean))]; if (filtroLink && !grupos.includes(filtroLink)) filtroLink = '';
   const campo = el('input', { type: 'text', class: 'cresce', 'aria-label': 'Endereço do site', placeholder: 'Cole um endereço para abrir ou salvar' }), abre = (onde) => () => { const u = arrumaLink(campo.value); if (!u) return recado('Endereço inválido'); app.link(u.href, onde).then(() => recado(onde === 'pc' ? 'Aberto no navegador' : 'Enviado para a caixinha')).catch(falha); };
   const form = el('div', { hidden: true }), salva = () => {
     const u = arrumaLink(campo.value); if (!u) { campo.focus(); return recado(campo.value.trim() ? 'Endereço inválido' : 'Cole o endereço primeiro.'); }
@@ -77,7 +77,7 @@ function links(m) {
 
 // ---- Serviços: a lista, os testes e os endereços vêm da caixinha; o que se salva aqui vai para ela
 const GRUPO_SRV = [['casa', 'Casa e câmeras'], ['som', 'Som'], ['tela', 'Tela e controle'], ['servidor', 'Servidor'], ['ia', 'IA local']];
-const ICONE_SRV = { ha: 'home', ha_admin: 'lock', frigate: 'cam', mqtt: 'srv', proxmox: 'srv', musica: 'nota', ytm: 'yt', sunshine: 'cast', ponte: 'ext', ia_whisper: 'mic', ia_filtro: 'escudo', ia_cadastro: 'user', ia_palavra: 'onda', ia_ollama: 'chip', ia_ponte: 'escudo', ia_busca: 'search', ia_voz: 'spk', ia: 'chip' };
+const ICONE_SRV = { frigate: 'cam', mqtt: 'srv', proxmox: 'srv', musica: 'nota', ytm: 'yt', sunshine: 'cast', ponte: 'ext', ia_whisper: 'mic', ia_filtro: 'escudo', ia_cadastro: 'user', ia_palavra: 'onda', ia_ollama: 'chip', ia_ponte: 'escudo', ia_busca: 'search', ia_voz: 'spk', ia: 'chip' };
 const Srv = { lista: null, res: {}, erro: '', testando: new Set(), rascunho: {} };
 let servico = '';
 const naTela = () => tela === 'servicos';
@@ -95,7 +95,7 @@ function pintaSrv(id) { for (const t of document.querySelectorAll(`[data-srv="${
 function servicos(m) {
   const sem = est.config.semCaixinha, c = est.config, linhaS = (k, ic, a, b, st) => el('button', { type: 'button', class: 'serv', 'aria-current': servico === k ? 'true' : null, onclick: () => { servico = k; desenha(); } }, bola(ic), dois(a, b), st, icone('chev', 18));
   const stApp = (e, tem) => (e === 'conectado' ? tag('Ligado', 'certo', 'check') : !tem ? tag('Não configurado') : e === 'conectando' ? tag('Conectando') : tag('Fora', 'erro', 'x'));
-  const esteApp = cartao(el('h2', {}, 'Este app'), linhaS('app:ha', 'home', 'Home Assistant', c.daCaixinha.ha === true ? 'Usa o acesso da caixinha' : 'Acesso próprio deste PC', stApp(est.ha.estado, c.ha)), linhaS('app:frigate', 'cam', 'Frigate', c.daCaixinha.frigate === true ? 'Usa o endereço da caixinha' : 'Endereço próprio deste PC', stApp(est.frigate.estado, c.frigate)));
+  const esteApp = cartao(el('h2', {}, 'Este app'), linhaS('app:ha', 'home', casaDe(), casaCx() ? 'As luzes, pela caixinha' : 'Acesso próprio deste PC', stApp(est.ha.estado, temCasa())), linhaS('app:frigate', 'cam', 'Frigate', c.daCaixinha.frigate === true ? 'Usa o endereço da caixinha' : 'Endereço próprio deste PC', stApp(est.frigate.estado, c.frigate)));
   if (sem || !cxOk()) {
     if (!servico.startsWith('app:')) servico = 'app:ha';
     return m.append(titulo('Serviços', 'O que este app usa na rede', bt('Testar', () => testaTudo(), 'restart', true)), el('div', { class: 'colunas' }, el('div', { class: 'larga' }, esteApp, sem ? null : cartao(item('spk', 'Serviços da caixinha', est.config.caixinha ? est.cx.detalhe || 'Conectando à caixinha' : 'Conecte a caixinha para ver e editar', est.config.caixinha ? null : bt('Conectar', () => vai('caixinha'))))), el('div', { class: 'fixo400' }, servico === 'app:ha' ? detalheHA() : detalheFrigate(), avisoQueda())));
@@ -123,10 +123,11 @@ function detalheSrv(s) {
   return cartao(el('div', { class: 'linha' }, bola(ICONE_SRV[s.id] || 'srv', 'forte'), dois(s.nome, 'Fica guardado na caixinha'), el('span', { 'data-srv': s.id }, tagSrv(s.id))), campos, el('span', { class: 'sub', 'data-srvtxt': s.id }), aviso, el('div', { class: 'meia' }, bt('Testar', () => testaSrv([s.id]), 'restart'), bs), s.dica ? nota(s.dica) : null);
 }
 function detalheHA() {
-  const c = est.config, ok = est.ha.estado === 'conectado', campo = el('input', { type: 'text', 'aria-label': 'Endereço do Home Assistant', placeholder: 'Exemplo: 192.168.0.10:8123', value: c.ha }), daCx = c.daCaixinha.ha === true;
+  if (casaCx()) return cartao(el('div', { class: 'linha' }, bola('home', 'forte'), dois('Tuya Local', 'As luzes vêm da caixinha, direto pela rede'), est.ha.estado === 'conectado' ? tag('Conectado', 'certo', 'check') : tag('Fora', 'erro', 'x')), est.ha.detalhe ? el('span', { class: 'erro' }, est.ha.detalhe) : null, nota('Nome, cômodo e aparelho se mudam no app Tuya Local da caixinha e aparecem aqui sozinhos.'));
+  const c = est.config, ok = est.ha.estado === 'conectado', campo = el('input', { type: 'text', 'aria-label': 'Endereço do Home Assistant', placeholder: 'Exemplo: 192.168.0.10:8123', value: c.ha });
   const entra = bt(c.ha ? 'Entrar de novo' : 'Entrar', async () => { entra.disabled = true; try { await app.haEntrar(campo.value); recado('Home Assistant conectado'); } catch (e) { falha(e); } entra.disabled = false; }, null, true);
-  return cartao(el('div', { class: 'linha' }, bola('home', 'forte'), dois('Home Assistant', c.ha ? (daCx ? 'Acesso que veio da caixinha' : 'Você entrou neste PC') : 'Ainda não conectado'), ok ? tag('Conectado', 'certo', 'check') : null), nota('Endereço'), campo, ok ? el('span', { class: 'certo linha junta' }, icone('check', 18), 'Conectado. O acesso foi aceito.') : est.ha.detalhe ? el('span', { class: 'erro' }, est.ha.detalhe) : null, el('div', { class: 'meia' }, c.ha ? bt('Sair', async () => { await app.haSair().catch(falha); est = await app.estado(); desenha(); }) : bt('Abrir a página', () => app.link('http://homeassistant.local:8123', 'pc').catch(falha)), entra),
-    c.semCaixinha ? null : [el('div', { class: 'risca' }), item('spk', 'Usar os dados da caixinha', 'Mudou lá, muda aqui também', seletor(daCx, 'Usar os dados da caixinha', () => (daCx ? recado('Para usar outro acesso, clique em "Entrar de novo".') : app.haDaCaixinha().then(() => recado('Usando o acesso da caixinha')).catch(falha))))], nota('Você entra na página do próprio Home Assistant. A chave fica guardada e cifrada pelo Windows.'));
+  return cartao(el('div', { class: 'linha' }, bola('home', 'forte'), dois('Home Assistant', c.ha ? 'Você entrou neste PC' : 'Ainda não conectado'), ok ? tag('Conectado', 'certo', 'check') : null), nota('Endereço'), campo, ok ? el('span', { class: 'certo linha junta' }, icone('check', 18), 'Conectado. O acesso foi aceito.') : est.ha.detalhe ? el('span', { class: 'erro' }, est.ha.detalhe) : null, el('div', { class: 'meia' }, c.ha ? bt('Sair', async () => { await app.haSair().catch(falha); est = await app.estado(); desenha(); }) : bt('Abrir a página', () => app.link('http://homeassistant.local:8123', 'pc').catch(falha)), entra),
+    nota('Você entra na página do próprio Home Assistant. A chave fica guardada e cifrada pelo Windows.'));
 }
 function detalheFrigate() {
   const f = est.frigate, campo = el('input', { type: 'text', 'aria-label': 'Endereço do Frigate', placeholder: 'Exemplo: 192.168.0.10:5000', value: est.config.frigate }), salva = () => { campo.blur(); mudaEDesenha({ frigate: campo.value }); }; campo.onkeydown = (e) => { if (e.key === 'Enter') salva(); };

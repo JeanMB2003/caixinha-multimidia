@@ -6,7 +6,8 @@ pc - conector do app do Windows (porta 8098, HTTPS com certificado proprio da ca
   POST /pc/parear {codigo, nome}   -> {chave}: o PC guarda; aqui fica so o resumo (sha256)
 Com "Authorization: Bearer <chave>":
   GET  /pc/estado | /pc/capa | /pc/apps | /pc/modelo
-  GET  /pc/conexoes                -> Home Assistant (endereco e token comum, nunca o de administrador) e Frigate
+  GET  /pc/conexoes                -> endereco do Frigate
+  GET  /pc/casa | POST /pc/casa     -> luzes da casa (casa_pc.py); voz, conversa e fala do PC tambem estao la
   GET  /pc/tela                    -> a tela em video (tela_pc.py)
   POST /pc/entrada                 -> teclado e mouse do PC, conexao aberta (tela_pc.py)
   ajustes, links, servicos, arquivos, ftp, pessoas, rede -> pc_mais.py; tem, sistema, wifi -> sistema_pc.py;
@@ -28,10 +29,14 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+if "/opt/multimidia" not in sys.path:
+    sys.path.append("/opt/multimidia")
+
 PORTA = 8098
 PASTA = os.environ.get("CAIXINHA_PC_PASTA", "/var/lib/multimidia/pc")
 APPS = "/var/lib/multimidia/apps.json"
-CONEXOES = {"ha": "/etc/multimidia/ha.env", "frigate": "/etc/multimidia/frigate.env"}
+VOZ_MAX = 16000 * 2 * 20      # vinte segundos de microfone do PC
+CONEXOES = {"frigate": "/etc/multimidia/frigate.env"}
 VALE = 180
 # o que o PC pode mandar; "link" e "abrir" vao para a tela, o resto e o comando() de sempre
 COMANDOS = {"midia", "saida", "volume", "procurar", "parear", "conectar", "desconectar", "esquecer", "visivel",
@@ -153,7 +158,7 @@ class Conector:
                 m.append(str(os.stat(p).st_mtime_ns))
             except OSError:
                 m.append("0")
-        return "-".join(m)
+        return "-".join(m) + "-tuya"
 
     def conexoes(self):
         def env(p):
@@ -167,10 +172,8 @@ class Conector:
         def url(v):
             v = (v or "").rstrip("/")
             return v if v.startswith(("http://", "https://")) else ""
-        h, f = env(CONEXOES["ha"]), env(CONEXOES["frigate"])
-        u, tok = url(h.get("HA_URL")), h.get("HA_TOKEN", "")
-        return 200, {"marca": self.marca_conexoes(), "ha": {"url": u, "token": tok} if u and tok else None,
-                     "frigate": url(f.get("FRIGATE_URL")) or None}
+        # "ha" vazio: o app do Windows de antes ainda procura por ele
+        return 200, {"marca": self.marca_conexoes(), "casa": "caixinha", "ha": None, "frigate": url(env(CONEXOES["frigate"]).get("FRIGATE_URL")) or None}
 
     @staticmethod
     def apps():
@@ -197,13 +200,8 @@ class Conector:
 
     @staticmethod
     def modelo(novo=None):
-        if "/opt/multimidia" not in sys.path:
-            sys.path.append("/opt/multimidia")
-        import ia_modelo
-        try:
-            return 200, ia_modelo.troca(novo) if novo else ia_modelo.estado()
-        except ia_modelo.Falha as e:
-            return 502, {"erro": str(e)}
+        """Era a escolha do modelo no Home Assistant. O Quiron usa o que estiver na placa: lista vazia para o app de antes."""
+        return (400, {"erro": "O Quíron usa o modelo que já está carregado no IA Local"}) if novo else (200, {"modelos": [], "atual": ""})
 
 
 def _certificado():
@@ -263,10 +261,16 @@ def inicia(caixinha, porta=PORTA):
         def do_PUT(self):  # arquivo vindo do PC: nao passa pela memoria
             rota, _, q = self.path.partition("?")
             tam = self.headers.get("Content-Length", "")
-            if not con.dono(self.headers.get("Authorization")) or rota not in ("/pc/arquivo", "/pc/papel") or not tam.isdigit():
+            if not con.dono(self.headers.get("Authorization")) or rota not in ("/pc/arquivo", "/pc/papel", "/pc/fala") or not tam.isdigit():
                 self.close_connection = True
                 return self._resp(401 if tam.isdigit() else 411, {"erro": "Este PC não está pareado"})
             import pc_mais
+            if rota == "/pc/fala":  # o microfone do PC
+                if not 0 < int(tam) <= VOZ_MAX:
+                    self.close_connection = True
+                    return self._resp(413, {"erro": "Fale um pedido mais curto"})
+                b = self.rfile.read(int(tam))
+                return mais._faz(self, lambda: pc_mais.casa_pc.fala(b))
             if rota == "/pc/papel":  # foto para o papel de parede
                 if not 0 < int(tam) <= pc_mais.papel_pc.FOTO_MAX:
                     self.close_connection = True

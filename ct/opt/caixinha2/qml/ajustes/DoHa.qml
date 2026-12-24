@@ -1,7 +1,7 @@
 import QtQuick
 import ".."
 import "../pecas"
-// uma opcao que mora no Home Assistant: lista, numero ou chave, conforme o que ele oferece
+// uma opcao do programa de voz: lista, numero ou chave, conforme o que ele oferece
 Column { id: d; property string chave; property string nome; property string dica; property var rotulos: ({}); readonly property var e: hv.v[chave]; readonly property bool lista: !!e && e.ops.length > 0; readonly property bool liga: !!e && (e.v === "on" || e.v === "off"); width: parent ? parent.width : 400; visible: !!e
     // sem o nome tecnico na frente; o "(OWW)" so fica quando existem duas palavras iguais
     function limpo(o) { var t = o.replace(/^.* - /, ""), s = t.replace(" (OWW)", ""); if (s !== t && e.ops.some(q => q !== o && q.replace(/^.* - /, "") === s)) s += " 2"; s = s.replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1) }

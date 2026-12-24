@@ -28,10 +28,12 @@ primeiro (HA ou tela) decide. Sem resposta em 45 s o pareamento e recusado.
 import json
 import os
 import re
+import select
 import socket
 import subprocess
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import paho.mqtt.client as mqtt
@@ -790,10 +792,13 @@ def midia(metodo):
         midia_cond.notify_all()
 
 
-def midia_espera(segundos):
+def midia_espera(segundos, vivo=lambda: True):
+    """vivo(): quem pediu ainda esta la? Se desistiu, o comando fica na fila para o proximo pedido (a tela liga de novo logo)."""
     with midia_cond:
         if not midia_fila:
             midia_cond.wait(segundos)
+        if not vivo():
+            return []
         itens = list(midia_fila)
         midia_fila.clear()
     return itens
@@ -893,29 +898,84 @@ def _ytm_itens(resposta, limite=10):
     return [{k: v for k, v in x.items() if k != "m"} for x in itens[:limite]]
 
 
+_ytm_busca = {"n": 0}
+_ytm_acordando = threading.Lock()
+
+
+def ytm_acorda(como="abrir_minimizado", ao_abrir=None, calado=False):
+    """App fechado: abre (na barra, sem tapar a tela) e espera ele poder tocar. -> False se nao abriu.
+    calado: foi so uma busca, entao nao deixa a ultima musica voltar a tocar sozinha."""
+    if not _ytm_acordando.locked() and _ytm_vivo():
+        return True
+    if ao_abrir:
+        ao_abrir()
+    with _ytm_acordando:        # o segundo pedido espera o primeiro abrir
+        if _ytm_vivo():
+            return True
+        print("[ytmusic] fechado: abrindo", flush=True)
+        if not central_acao(como, "ytmusic"):
+            return False
+        fim, vivo = time.time() + 45, 0
+        while time.time() < fim:
+            time.sleep(0.5)
+            try:
+                pronto = bool(_ytm_fila_ids()) or bool((ytm("GET", "/api/v1/song") or {}).get("videoId"))
+            except Exception:
+                continue
+            vivo = vivo or time.time()
+            if pronto or time.time() - vivo > 8:        # sem nada na fila tambem serve, depois de um tempo
+                break
+        if not vivo:
+            return False
+        time.sleep(3)       # a API responde antes de o player aceitar musica
+        ate = time.time() + 4
+        while calado and time.time() < ate:
+            try:
+                if (ytm("GET", "/api/v1/song") or {}).get("isPaused") is False:
+                    ytm("POST", "/api/v1/pause")
+                    break
+            except Exception:
+                pass
+            time.sleep(0.3)
+        return True
+
+
 def ytm_buscar(q):
-    q = (q or "").strip()[:80]
+    """A resposta leva a pergunta inteira de volta: quem pediu so aceita a dele. Se chegou outra busca no meio, esta nao publica."""
+    with lock:
+        _ytm_busca["n"] += 1
+        vez = _ytm_busca["n"]
+    q = (q or "").strip()
+
+    def abrindo():
+        client.publish(f"{BASE}/ytmusic/resultados", json.dumps({"q": q, "abrindo": True}, ensure_ascii=False))
     try:
-        itens = _ytm_itens(ytm("POST", "/api/v1/search", {"query": q})) if q else []
+        if q and not ytm_acorda(ao_abrir=abrindo, calado=True):
+            raise RuntimeError("o app nao abriu")
+        if vez != _ytm_busca["n"]:      # ja pediram outra enquanto abria
+            return
+        itens = _ytm_itens(ytm("POST", "/api/v1/search", {"query": q[:80]})) if q else []
         saida = {"q": q, "itens": itens}
     except Exception as e:
         print(f"[ytmusic] busca: {e}", flush=True)
-        saida = {"q": q, "itens": [], "erro": "YT Music não respondeu (o app está aberto?)"}
-    client.publish(f"{BASE}/ytmusic/resultados", json.dumps(saida, ensure_ascii=False))
+        saida = {"q": q, "itens": [], "erro": "O YT Music não abriu. Tente de novo." if isinstance(e, RuntimeError) else "O YT Music não respondeu. Tente de novo."}
+    if vez == _ytm_busca["n"]:
+        client.publish(f"{BASE}/ytmusic/resultados", json.dumps(saida, ensure_ascii=False))
 
 
 def ytm_tocar(video_id, ja=True):
-    """ja=True: toca agora (entra depois da atual e pula para ela); False: vai para o fim da fila."""
+    """ja=True: toca agora; False: vai para o fim da fila."""
     if not re.fullmatch(r"[A-Za-z0-9_-]{6,20}", video_id or ""):
         return
+    if not ytm_acorda():
+        central_acao("aviso", "O YT Music não abriu")
+        return
     try:
-        ytm("POST", "/api/v1/queue", {"videoId": video_id,
-                                      "insertPosition": "INSERT_AFTER_CURRENT_VIDEO" if ja else "INSERT_AT_END"})
         if ja:
-            time.sleep(0.6)
-            ytm("POST", "/api/v1/next")
-            time.sleep(0.4)
-            ytm("POST", "/api/v1/play")
+            ytm_tocar_agora(video_id)
+        else:
+            with _ytm_vez:
+                ytm("POST", "/api/v1/queue", {"videoId": video_id, "insertPosition": "INSERT_AT_END"})
     except Exception as e:
         print(f"[ytmusic] tocar {video_id}: {e}", flush=True)
 
@@ -1056,31 +1116,58 @@ def _ytm_fila_ids():
     return out
 
 
+_ytm_vez = threading.Lock()     # um pedido por vez na fila do app
+_ytm_alvo = {"n": 0}
+
+
+def _ytm_e(video_id):
+    """O app esta mesmo nesta musica? (ele pode trocar o clipe pela versao de audio, que tem outro id)"""
+    sel = next((ids for _i, ids, s in _ytm_fila_ids() if s), set())
+    return video_id in sel or (ytm("GET", "/api/v1/song") or {}).get("videoId") == video_id
+
+
 def ytm_tocar_agora(video_id):
-    """Poe na fila logo depois da atual, acha o indice exato e pula para ele (sem depender do 'next')."""
-    ytm("POST", "/api/v1/queue", {"videoId": video_id, "insertPosition": "INSERT_AFTER_CURRENT_VIDEO"})
-    for tentativa in range(3):
-        alvo = None
-        for _ in range(8):  # a fila demora um pouco para mostrar o item novo
-            fila = _ytm_fila_ids()
-            atual = next((i for i, _ids, sel in fila if sel), -1)
-            achados = [i for i, ids, _sel in fila if video_id in ids]
-            if achados:
-                alvo = min((i for i in achados if i > atual), default=achados[-1])
-                break
-            time.sleep(0.4)
-        if alvo is None:
-            print(f"[ytmusic] {video_id} nao apareceu na fila", flush=True)
+    """Poe na fila logo depois da atual, espera ela aparecer, pula para o lugar exato e confere o que ficou tocando.
+    Antes era "poe, espera 0,6 s e proxima": com a fila atrasada, a proxima ainda era outra musica.
+    Cliques seguidos: vale o ultimo, os anteriores desistem no meio."""
+    with lock:
+        _ytm_alvo["n"] += 1
+        vez = _ytm_alvo["n"]
+
+    def velho():
+        return vez != _ytm_alvo["n"]
+    with _ytm_vez:
+        if velho():
             return False
-        ytm("PATCH", "/api/v1/queue", {"index": alvo})
-        time.sleep(1.0)
-        ytm("POST", "/api/v1/play")
-        time.sleep(0.6)
-        agora = (ytm("GET", "/api/v1/song") or {}).get("videoId")
-        sel = next((ids for _i, ids, s in _ytm_fila_ids() if s), set())
-        if agora == video_id or video_id in sel:  # o app pode trocar o clipe pela versao de audio (outro id)
+        if _ytm_e(video_id):     # ja e a musica da vez
+            ytm("POST", "/api/v1/play")
             return True
-        print(f"[ytmusic] tentativa {tentativa + 1}: tocando {agora}, queria {video_id}", flush=True)
+        ytm("POST", "/api/v1/queue", {"videoId": video_id, "insertPosition": "INSERT_AFTER_CURRENT_VIDEO"})
+        for tentativa in range(3):
+            alvo, ate = None, time.time() + 6
+            while alvo is None and time.time() < ate and not velho():
+                fila = _ytm_fila_ids()
+                atual = next((i for i, _ids, sel in fila if sel), -1)
+                achados = [i for i, ids, _sel in fila if video_id in ids]
+                if achados:
+                    alvo = min((i for i in achados if i > atual), default=achados[-1])
+                else:
+                    time.sleep(0.15)
+            if velho():
+                return False
+            if alvo is None:
+                print(f"[ytmusic] {video_id} nao apareceu na fila", flush=True)
+                return False
+            ytm("PATCH", "/api/v1/queue", {"index": alvo})
+            ate = time.time() + 3
+            while time.time() < ate and not velho():
+                if _ytm_e(video_id):
+                    ytm("POST", "/api/v1/play")
+                    return True
+                time.sleep(0.2)
+            if velho():
+                return False
+            print(f"[ytmusic] tentativa {tentativa + 1}: ainda nao e {video_id}", flush=True)
     return False
 
 
@@ -1088,13 +1175,10 @@ def ytm_pedir(q):
     q = (q or "").strip()[:80]
     if not q:
         return
-    if not _ytm_vivo():  # app fechado: abre e espera a API subir
-        central_acao("abrir", "ytmusic")
-        for _ in range(30):
-            time.sleep(1)
-            if _ytm_vivo():
-                time.sleep(3)  # o player ainda esta carregando
-                break
+    if not ytm_acorda("abrir"):
+        client.publish(f"{BASE}/ytmusic/pedido", json.dumps({"q": q, "erro": "o YT Music não abriu"}, ensure_ascii=False), retain=True)
+        central_acao("aviso", "O YT Music não abriu")
+        return
     try:
         it = _ytm_melhor(ytm("POST", "/api/v1/search", {"query": q}), q)
     except Exception as e:
@@ -1142,6 +1226,9 @@ def comando(nome, valor=""):
         v = valor if isinstance(valor, dict) else {}
         telinha_.aviso_camera(str(v.get("cam") or ""), str(v.get("texto") or "")[:60], str(v.get("icone") or ""))
         return
+    if nome == "central":  # da central: descanso, Modo Musica e avisos, para a telinha andar junto
+        telinha_.central(valor if isinstance(valor, dict) else {})
+        return
     print(f"[comando] {nome} = {valor}", flush=True)
     if nome == "renomear":
         renomeia(valor)
@@ -1165,9 +1252,7 @@ def comando(nome, valor=""):
             pass
         in_thread(publish_state)
     elif nome == "tocar":
-        if client.is_connected():
-            client.publish(f"{BASE}/tocar", str(valor)[:255], retain=True)
-            client.publish(f"{BASE}/tocar/set", str(valor)[:255])  # a automacao do HA escuta este topico
+        in_thread(ytm_pedir, str(valor or ""))
     elif nome == "procurar":
         in_thread(scan)
     elif nome == "parear":
@@ -1221,8 +1306,7 @@ def on_message(_c, _u, msg):
     payload = msg.payload.decode("utf8", "ignore").strip()
     sub = msg.topic[len(BASE) + 1:]
     if sub == "tocar/set":
-        # quem toca e a automacao do HA; so mostra no campo o ultimo pedido
-        client.publish(f"{BASE}/tocar", payload[:255], retain=True)
+        comando("tocar", payload)
     elif sub == "moonlight_pin/set":
         if payload:
             in_thread(moonlight_pin, payload)
@@ -1247,7 +1331,7 @@ def on_connect(c, _u, _f, rc, _p=None):
 
 client.on_connect = on_connect
 client.on_message = on_message
-telinha_ = telinha.Telinha(client, BASE)
+telinha_ = telinha.Telinha(client, BASE, central_acao)
 telinha_.inicia()
 
 
@@ -1288,7 +1372,7 @@ def estado_json():
             "procurando": state["scanning"], "visivel": state["visivel"], "pin": state["pin"],
             "mpd": state["mpd"],
             "tem_tocando": state["tocando"] is not None,  # False: servico reiniciou, a central reenvia
-            "nome": IDENTIDADE.get("nome") or "Caixinha", "node": NODE, "ha_ok": ha_par["ok"],
+            "nome": IDENTIDADE.get("nome") or "Caixinha", "node": NODE,
         }
     s["saida_atual"] = default_sink()
     s["volume"] = get_volume()
@@ -1298,9 +1382,24 @@ def estado_json():
     return s
 
 
+def midia_devolve(itens):
+    """A resposta nao chegou: os comandos voltam para a frente da fila."""
+    with midia_cond:
+        midia_fila[:0] = itens
+        del midia_fila[:-5]
+        midia_cond.notify_all()
+
+
 class Api(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
+
+    def _vivo(self):
+        """A conexao fechada do outro lado fica pronta para ler, e vazia."""
+        try:
+            return not select.select([self.connection], [], [], 0)[0] or bool(self.connection.recv(1, socket.MSG_PEEK))
+        except OSError:
+            return False
 
     def _json(self, obj, code=200):
         b = json.dumps(obj).encode()
@@ -1315,11 +1414,33 @@ class Api(BaseHTTPRequestHandler):
             self._json(estado_json())
         elif self.path.startswith("/midia"):  # long-poll da central: comandos de midia vindos do HA/telinha
             m = re.search(r"espera=(\d+)", self.path)
-            self._json({"comandos": midia_espera(min(int(m.group(1)) if m else 0, 60))})
+            itens = midia_espera(min(int(m.group(1)) if m else 0, 60), self._vivo)
+            try:
+                self._json({"comandos": itens})
+            except OSError:      # a tela reiniciou no meio da espera
+                self.close_connection = True
+                if itens:
+                    midia_devolve(itens)
+        elif self.path.split("?")[0] == "/casa":  # para a pagina web, que nao alcanca o motor
+            import casa_pc
+            q = urllib.parse.parse_qs(self.path.partition("?")[2])
+            try:
+                self._json(casa_pc.le(q.get("v", [None])[0], int(q.get("espera", ["0"])[0])))
+            except (ValueError, OSError):
+                self.close_connection = True
         else:
             self._json({"erro": "?"}, 404)
 
     def do_POST(self):
+        if self.path == "/casa":
+            import casa_pc
+            try:
+                d = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or b"{}")
+                return self._json(casa_pc.faz(d))
+            except casa_pc.Falha as e:
+                return self._json({"erro": str(e)}, 409)
+            except (ValueError, TypeError, AttributeError):
+                return self._json({"erro": "Pedido inválido"}, 400)
         if not self.path.startswith("/comando"):
             return self._json({"erro": "?"}, 404)
         try:
@@ -1331,14 +1452,10 @@ class Api(BaseHTTPRequestHandler):
             self._json({"erro": str(e)}, 400)
 
 
-# ---------------------------------------------------------------- nome e pareamento com o Home Assistant
-# A integracao "Caixinha" do HA acha a caixinha na rede (mDNS _caixinha._tcp, porta 8096) e:
-#   GET  /ha/info                -> id, nome, node, versao (sem segredo nenhum)
-#   POST /ha/codigo              -> a caixinha mostra um codigo de 6 digitos na tela (vale 3 min)
-#   POST /ha/configurar {codigo, mqtt: {host, port, user, pass}, ha: {url, token}}
-#                                -> grava mqtt.env e ha.env e reinicia este servico ja conectado
+# ---------------------------------------------------------------- nome na rede (mDNS _caixinha._tcp, porta 8096)
+#   GET  /ha/info   -> id, nome, node, versao (sem segredo nenhum)
+#   POST /api/...   -> a Casa da telinha, com a chave dela (casa_pc.telinha)
 HA_PORTA = 8096
-ha_par = {"codigo": None, "ate": 0, "erros": 0, "ok": 0}
 _avahi = {"p": None}
 
 
@@ -1358,7 +1475,7 @@ def _meu_ip():
 
 
 def anuncia():
-    """mDNS: o HA acha a caixinha sozinho (o nome do servico e o nome da caixinha). O avahi do container
+    """mDNS: quem procura acha a caixinha (o nome do servico e o nome da caixinha). O avahi do container
     pode ser o do host (socket compartilhado): o endereco tem que ser o desta caixinha, com host proprio."""
     for p in _avahi.values():
         if p and p.poll() is None:
@@ -1395,53 +1512,14 @@ def renomeia(nome):
         publish_discovery()  # o HA atualiza o nome do dispositivo
 
 
-def _escreve_env(caminho, cabecalho, valores):
-    linhas = [f"# {cabecalho} (gravado pela integracao Caixinha do Home Assistant)"]
-    for k, v in valores.items():
-        v = str(v)
-        if "\n" in v or "\r" in v:
-            raise ValueError(f"valor invalido em {k}")
-        linhas.append(f"{k}={v}")
-    # no lugar (a pasta e do root; o arquivo e root:som 660, criado pelo instalador)
-    with open(caminho, "w", encoding="utf8") as f:
-        f.write("\n".join(linhas) + "\n")
-
-
-def ha_configurar(d):
-    import hmac
-    cod = str(d.get("codigo") or "")
-    with lock:
-        certo = ha_par["codigo"] and time.time() < ha_par["ate"] and hmac.compare_digest(cod, ha_par["codigo"])
-        if not certo:
-            ha_par["erros"] += 1
-            if ha_par["erros"] >= 5:  # chute: o codigo morre, tem que pedir outro
-                ha_par["codigo"] = None
-                state["pin"] = None
-            return 403, {"erro": "codigo errado ou vencido"}
-        ha_par["codigo"] = None
-        state["pin"] = None
-    m, h = d.get("mqtt") or {}, d.get("ha") or {}
-    if not m.get("host"):
-        return 400, {"erro": "faltou o servidor MQTT"}
-    _escreve_env("/etc/caixinha/mqtt.env", "Broker MQTT",
-                 {"MQTT_HOST": m["host"], "MQTT_PORT": int(m.get("port") or 1883),
-                  "MQTT_USER": m.get("user", ""), "MQTT_PASS": m.get("pass", "")})
-    if h.get("url") and h.get("token"):
-        _escreve_env("/etc/multimidia/ha.env", "Home Assistant do painel Casa",
-                     {"HA_URL": str(h["url"]).rstrip("/"), "HA_TOKEN": h["token"]})
-    ha_par["ok"] = int(time.time())  # a central ve no /estado e recarrega
-    print("[ha] configurada pela integracao do Home Assistant; reiniciando", flush=True)
-    threading.Timer(4, lambda: os._exit(0)).start()  # o systemd religa com o mqtt.env novo
-    return 200, {"ok": True, "node": NODE, "id": IDENTIDADE["id"]}
-
-
 class ApiHA(BaseHTTPRequestHandler):
-    """Porta da rede (8096): so o que a integracao do HA precisa; configurar exige o codigo da tela."""
+    """Porta da rede (8096): so diz o nome da caixinha e atende a Casa da telinha (casa_pc.telinha), com a chave dela."""
+    protocol_version, timeout = "HTTP/1.1", 60      # a telinha reaproveita a conexao: abrir uma por pedido esgotava as dela
     def log_message(self, *a):
         pass
 
     def _resp(self, code, obj):
-        b = json.dumps(obj, ensure_ascii=False).encode()
+        b = obj if isinstance(obj, bytes) else json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(b)))
@@ -1460,20 +1538,12 @@ class ApiHA(BaseHTTPRequestHandler):
             n = min(int(self.headers.get("Content-Length", "0")), 16384)
             d = json.loads(self.rfile.read(n) or b"{}")
         except (ValueError, OSError):
+            self.close_connection = True
             return self._resp(400, {"erro": "json"})
-        if self.path.startswith("/ha/codigo"):
-            import secrets
-            with lock:
-                ha_par.update(codigo=f"{secrets.randbelow(10 ** 6):06d}", ate=time.time() + 180, erros=0)
-                state["pin"] = {"aparelho": "Home Assistant", "codigo": ha_par["codigo"], "tipo": "ha"}
-            threading.Timer(180, _vence_codigo).start()
-            return self._resp(200, {"ok": True})
-        if self.path.startswith("/ha/configurar"):
-            try:
-                code, obj = ha_configurar(d)
-            except (OSError, ValueError) as e:
-                code, obj = 500, {"erro": str(e)}
-            return self._resp(code, obj)
+        if self.path == "/api/template" or self.path.startswith("/api/services/"):
+            import casa_pc
+            r = casa_pc.telinha(self.path, d, self.headers.get("Authorization")) if isinstance(d, dict) else None
+            return self._resp(*(r or (404, {"erro": "?"})))
         self._resp(404, {"erro": "?"})
 
 
@@ -1484,7 +1554,7 @@ class _ParaPC:
 
     def estado(self):
         s = estado_json()
-        if (s.get("pin") or {}).get("tipo") in ("pc", "ha"):
+        if (s.get("pin") or {}).get("tipo") == "pc":
             s["pin"] = None  # codigo de pareamento de rede: so na tela da caixinha
         with lock:
             s["tocando"] = dict(state["tocando"] or {})
@@ -1508,14 +1578,6 @@ class _ParaPC:
         with lock:
             if p or (state["pin"] or {}).get("tipo") == "pc":
                 state["pin"] = p
-
-
-def _vence_codigo():
-    with lock:
-        if ha_par["codigo"] and time.time() >= ha_par["ate"]:
-            ha_par["codigo"] = None
-            if (state["pin"] or {}).get("tipo") == "ha":
-                state["pin"] = None
 
 
 def main():

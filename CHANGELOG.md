@@ -2,6 +2,24 @@
 
 A caixinha mostra o resumo de cada versão em **Ajustes > Sistema > Atualizações** (arquivo `ct/opt/multimidia/VERSAO`).
 
+## 2.0.0 beta 2 (24/12/2026)
+
+A 2.0 passa a morar na `main`. A 1.4 continua na ramificação `telinha-1.4.0`.
+
+- **Sem o Home Assistant:** casa, voz, telinha, app do Windows e Caixinha Web funcionam sem ele. Ele continua opcional.
+- **Tuya Local** (`ct/opt/dispositivos`): luzes, tomadas, interruptores e câmera Tuya pela rede da casa. Entrada por QR, nome, cômodo e
+  apelido por tecla, brilho e cor, câmera com girar e posições guardadas, troca de aparelho sem perder o nome.
+- **Quíron** (`ct/opt/quiron`): assistente com IA local (Ollama), Whisper e Piper. Controla luzes, música, alarmes e a câmera; lembra o
+  assunto da conversa; pesquisa na internet por um SearXNG seu; não abre portão nem porta. Tem app próprio e nome e jeito à sua escolha.
+- **Alexa** (`skill-alexa`, `ct/opt/alexa`): skill pessoal que leva a frase ao Quíron. O que vem de fora só alcança uma lista fechada.
+- **Caixinha Web** (`ct/opt/caixinha-web`): tela inicial, música, Casa, câmeras com aviso na hora, links e monitor, com PIN e só na rede local.
+- **Modo Música:** Disco, Montanhas, Barras e Líquido, na caixinha e na telinha.
+- **Telinha:** servidor de mensagens e clima da própria caixinha, busca do YouTube, Casa pelo Tuya Local; se a rede travar, ela se solta
+  em 5 segundos em vez de reiniciar.
+- **App do Windows 1.1.2:** funciona só com a caixinha, abre as páginas certas da central e tem brilho e cor nas luzes.
+- **Central:** Papel de parede abre na própria central; segurar uma bola e "Mais ajustes" abrem a parte certa dos Ajustes.
+- **Monitor:** um monitor a mais na placa não toma o lugar do HDMI, e a tela volta quando a NVIDIA sobe sem ler o monitor.
+
 ## 2.0.0 beta (22/12/2026)
 
 - Interface nova em Qt 6. **O que ainda falta em relação à 1.4** e o que é novo: [docs/caixinha-2.md](docs/caixinha-2.md).

@@ -27,6 +27,7 @@ from nucleo.tocadores import Mpris  # noqa: E402
 from acoes.fora import Porta  # noqa: E402
 from acoes.lista import Acoes, liga, passo  # noqa: E402
 from acoes.midia import Midia  # noqa: E402
+from acoes.telinha import Juntas  # noqa: E402
 from bandeja.central import Bandeja  # noqa: E402
 from avisos.apps import Apps as AvisosApps  # noqa: E402
 from avisos.cameras import Cameras as AvisosCameras  # noqa: E402
@@ -45,6 +46,7 @@ from ajustes.rede import Rede  # noqa: E402
 from ajustes.taxa import Taxa  # noqa: E402
 from gravacoes.central import Gravacoes  # noqa: E402
 from musica.busca import Musica  # noqa: E402
+from musica.modo import Modo  # noqa: E402
 from chromium.baixas import Baixas  # noqa: E402
 from chromium.ponte import Navegador  # noqa: E402
 from pesquisa.central import Pesquisa  # noqa: E402
@@ -56,6 +58,8 @@ from fotos.central import Fotos  # noqa: E402
 from musica.acervo import Acervo  # noqa: E402
 from videos.central import Videos  # noqa: E402
 from links.central import Links  # noqa: E402
+from devquiron.central import DevQuiron  # noqa: E402
+from devtuya.central import DevTuya  # noqa: E402
 from som.deapp import SomDoApp  # noqa: E402
 from som.saidas import Som  # noqa: E402
 from relogio.tempo import Tempo  # noqa: E402
@@ -366,7 +370,7 @@ def liga_tudo(cx, wd, ds):
                     "acende": lambda v: wd.casa.liga(v, True), "apaga": lambda v: wd.casa.liga(v, False)})
     wd.leBrilho()
     cx.guarda = [Porta(cx, cx.acoes, cx.prefs, cx.papel), Noturno(cx, cx.prefs, wd, ds, TELA.cx_tom), AvisosCameras(cx, cx.avisos, cx.prefs), AvisosApps(cx, cx.avisos, cx.prefs)]
-    cx.acoes.junta({"testa_aviso": lambda v: cx.guarda[2].testa(v or "")})
+    cx.acoes.junta({"testa_aviso": lambda v: cx.guarda[2].testa(v or ""), "avisos_diz": lambda v: " ".join(cx.avisos.diz().split())})
 
 
 def main():
@@ -387,7 +391,7 @@ def main():
     cx.som, cx.mus, cx.red, cx.grav, cx.lk = Som(cx, wd), Musica(cx), Rede(cx), Gravacoes(cx), Links(cx)
     rc("gr", cx.grav); rc("lk", cx.lk)
     cx.midia = Midia(cx)
-    cx.paginas = {"hv": Voz(cx, wd), "pes": Pessoas(cx, wd), "con": Conexoes(cx), "sis": Sistema(cx), "pgm": Programa(cx), "par": Pareia(cx, cx.midia)}
+    cx.paginas = {"hv": Voz(cx, wd), "pes": Pessoas(cx, wd), "con": Conexoes(cx), "sis": Sistema(cx), "pgm": Programa(cx), "par": Pareia(cx, cx.midia), "dt": DevTuya(cx), "dq": DevQuiron(cx)}
     for n, o in cx.paginas.items():
         rc(n, o)
     rc("som", cx.som); rc("mus", cx.mus); rc("red", cx.red)
@@ -404,6 +408,8 @@ def main():
     cx.ft = Fotos(cx, cx.arq, cx.gd); rc("ft", cx.ft)
     rc("gd", cx.gd); rc("fp", cx.fp)
     rc("arq", cx.arq); rc("vid", cx.vid); rc("ms", cx.ms)
+    cx.mm = Modo(cx); rc("mm", cx.mm)
+    cx.juntas = Juntas(cx, ds, cx.mm)
     liga_tudo(cx, wd, ds)
     m.load(f"{AQUI}/qml/Main.qml")
     if not m.rootObjects():
@@ -430,6 +436,7 @@ def main():
     vivo = QTimer(); vivo.timeout.connect(lambda: None); vivo.start(500)  # deixa o Python atender os sinais
     r = app.exec()
     cx.grav.som.poe("")
+    cx.mm.escuta(False)
     del ctl, m
     sys.exit(r)
 

@@ -9,6 +9,7 @@ import sys
 
 ARQ = os.path.join(os.environ.get("CX_VAR", "/var/lib/multimidia"), "tela-modo.json")
 RUN = os.environ.get("XDG_RUNTIME_DIR", "/run/som")
+DRM = os.environ.get("CX_DRM", "/sys/class/drm")      # os testes usam outra pasta
 
 
 def le():
@@ -26,6 +27,25 @@ def grava(d):
     os.replace(ARQ + ".tmp", ARQ)
 
 
+def ligadas(placa):
+    """Saidas com monitor nesta placa. HDMI primeiro: um cabo DisplayPort a mais nao pode tomar o lugar da tela da caixinha."""
+    r = []
+    for d in glob.glob(f"{DRM}/{placa}-*"):
+        try:
+            with open(f"{d}/status") as f:
+                if f.read().strip() == "connected":
+                    r.append(os.path.basename(d)[len(placa) + 1:])
+        except OSError:
+            pass
+    return sorted(r, key=lambda n: (not n.startswith("HDMI"), n))
+
+
+def nome_qt(nome):
+    """HDMI-A-3 -> HDMI3, DVI-D-1 -> DVI1: como o Qt chama a saida."""
+    q = re.fullmatch(r"([A-Za-z]+)(?:-[A-Z])?-(\d+)", nome)
+    return q[1] + q[2] if q else ""
+
+
 def saida():
     """("card1", "HDMI-A-2") da tela em uso."""
     try:
@@ -40,7 +60,7 @@ def modos():
     """Resolucoes 16:9 do monitor, da maior para a menor; a primeira da lista do monitor e a dele."""
     placa, nome = saida()
     try:
-        with open(f"/sys/class/drm/{placa}-{nome}/modes") as f:
+        with open(f"{DRM}/{placa}-{nome}/modes") as f:
             l = [x.strip() for x in f if re.fullmatch(r"\d+x\d+", x.strip())]
     except OSError:
         return {"lista": [], "dele": ""}
@@ -73,11 +93,19 @@ def config(placa, nome):
         volta()
         d = le()
     c = {"device": placa, "hwcursor": False, "pbuffers": True}
-    q = re.fullmatch(r"([A-Za-z]+)(?:-[A-Z])?-(\d+)", nome)
-    if d.get("modo") and q and glob.glob(f"/sys/class/drm/*-{nome}"):
-        c["outputs"] = [{"name": q[1] + q[2], "mode": d["modo"]}]
+    eu = nome_qt(nome)
+    s = [{"name": eu, "mode": d["modo"]}] if d.get("modo") and eu and glob.glob(f"{DRM}/*-{nome}") else []
+    # sem isto o Qt acende todos os monitores e escolhe sozinho em qual a interface aparece
+    todas = ligadas(os.path.basename(placa))
+    if nome in todas:
+        s += [{"name": nome_qt(o), "mode": "off"} for o in todas if o != nome and nome_qt(o)]
+    if s:
+        c["outputs"] = s
     return json.dumps(c)
 
 
 if __name__ == "__main__":
-    print(config(sys.argv[1], sys.argv[2]))
+    if len(sys.argv) > 2:
+        print(config(sys.argv[1], sys.argv[2]))
+    else:      # so a placa: diz em qual saida a interface vai
+        print("".join(ligadas(os.path.basename(sys.argv[1]))[:1]))

@@ -1,0 +1,25 @@
+[Unit]
+Description=Quiron: assistente direto com a IA local, sem o Home Assistant (beta)
+After=network-online.target dispositivos.service multimidia-sessao.service
+Wants=network-online.target
+
+[Service]
+# usuario som: e o unico que fala com a tela (caixinha2.sock) e com o motor de dispositivos (grupo som)
+User=som
+EnvironmentFile=-/etc/caixinha/ambiente
+RuntimeDirectory=quiron
+RuntimeDirectoryMode=0700
+# quem a IA e (quem.json), escrito no app
+StateDirectory=quiron
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -B /opt/quiron/servico.py
+Restart=always
+RestartSec=5
+MemoryMax=150M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

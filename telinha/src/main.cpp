@@ -1,7 +1,7 @@
 // Telinha da caixinha multimidia: ESP32-2432S028R (CYD, 320x240, toque resistivo)
 //
 // Controle remoto com tela da central (CT caixinha-multimidia). Nao transmite a tela da central:
-// desenha a propria interface (LVGL) e conversa com o caixinha_bt.py pelo broker MQTT do Home Assistant.
+// desenha a propria interface (LVGL) e conversa com o caixinha_bt.py pelo servidor de mensagens da caixinha (MQTT).
 //   caixinha/<NODE>/faixa   JSON {player, estado, titulo, artista, tem_capa}
 //   caixinha/<NODE>/capa    JPEG 120x120 (vazio = sem capa)
 //   caixinha/<NODE>/pin     JSON {aparelho, codigo, tipo} | {}     -> pin/set aceitar|recusar
@@ -17,17 +17,21 @@
 #include <SPI.h>
 #include <TFT_eSPI.h>
 #include <TJpg_Decoder.h>
+#include <esp_task_wdt.h>
 #include <WiFi.h>
 #include <lvgl.h>
 #include <time.h>
 
 #include <vector>
 
-#include "abertura.h"
 #include "agora.h"
 #include "casa.h"
 #include "icones_tela.h"
+#include "linha.h"
+#include "modo_musica.h"
+#include "pane.h"
 #include "papel.h"
+#include "trava.h"
 
 SET_LOOP_TASK_STACK_SIZE(16 * 1024);  // padrao 8 KB: LVGL + JSON + MQTT no mesmo laco precisam de folga
 
@@ -55,7 +59,8 @@ static constexpr int T_CS = 33, T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25
 static TFT_eSPI tft;
 static SPIClass toqueSPI(VSPI);
 static lv_disp_draw_buf_t drawBuf;
-static lv_color_t *buf1;  // LARGURA * 24 pixels, alocado no setup
+static lv_color_t *buf1, *buf2;       // duas faixas: enquanto uma viaja para a tela (DMA), a outra ja e desenhada
+static constexpr int FAIXA = 12;      // linhas de cada uma. As duas juntas gastam o mesmo que a faixa unica de antes
 
 static bool cameraNaTela();
 #ifdef TELINHA_TESTE  // print da tela e toque simulado por MQTT, so nas versoes de teste
@@ -64,26 +69,39 @@ static void mandaFaixa(const lv_area_t *a, lv_color_t *c);
 static int testeX = 0, testeY = 0;
 static uint32_t testeAte = 0;
 static uint32_t quadros = 0, quadrosMs = 0, quadroMax = 0;
+static uint32_t tqEm = 0, tqPrim = 0, tqFim = 0, tqN = 0, tqMs = 0, tqPx = 0, voltaMax = 0;  // regua do toque
+#endif
+
+static void IRAM_ATTR trocaBytes(uint16_t *p, uint32_t n) {  // a tela quer o byte alto primeiro; dois pontos por vez
+  if (n && ((uint32_t)p & 2)) *p = *p << 8 | *p >> 8, p++, n--;
+  uint32_t *q = (uint32_t *)p;
+  for (uint32_t i = n / 2; i; i--, q++) *q = (*q & 0x00FF00FF) << 8 | (*q >> 8 & 0x00FF00FF);
+  if (n & 1) p[n - 1] = p[n - 1] << 8 | p[n - 1] >> 8;
+}
+
+#ifdef TELINHA_TESTE
+uint32_t usEspera = 0, usTroca = 0, usPapel = 0;
+#define CRONO(var, faz) { uint32_t u_ = micros(); faz; var += micros() - u_; }
+#else
+#define CRONO(var, faz) faz;
 #endif
 
 static void flushTela(lv_disp_drv_t *d, const lv_area_t *a, lv_color_t *c) {
 #ifdef TELINHA_TESTE
   if (printando) mandaFaixa(a, c);
 #endif
-  if (aberturaRecorta(tft, a, c)) {
-    lv_disp_flush_ready(d);
-    return;
-  }
   int y1 = a->y1;
   if (cameraNaTela() && y1 < 180) y1 = 180;  // a foto da camera foi desenhada direto: nao apaga
   if (y1 <= a->y2) {
-    uint32_t w = a->x2 - a->x1 + 1, h = a->y2 - y1 + 1;
+    uint32_t w = a->x2 - a->x1 + 1, h = a->y2 - y1 + 1, n = w * h;
+    uint16_t *p = (uint16_t *)&c->full + (y1 - a->y1) * w;
+    CRONO(usTroca, trocaBytes(p, n))
+    CRONO(usEspera, tft.dmaWait())  // so se a faixa anterior ainda estiver indo
     tft.startWrite();
     tft.setAddrWindow(a->x1, y1, w, h);
-    tft.pushColors((uint16_t *)&c->full + (y1 - a->y1) * w, w * h, true);
-    tft.endWrite();
+    tft.pushPixelsDMA(p, n);
   }
-  lv_disp_flush_ready(d);
+  lv_disp_flush_ready(d);  // a outra faixa ja pode ser desenhada
 }
 
 static uint16_t xpt(uint8_t cmd) {
@@ -113,14 +131,41 @@ static bool lerToque(int16_t &x, int16_t &y, int &cruX, int &cruY) {
   return true;
 }
 
+// Decodificar uma foto da camera leva uns 350 ms sem olhar o toque: um toque rapido no meio se perdia.
+// Quem demora chama isto de vez em quando; o toque visto fica guardado para a proxima leitura.
+static bool guardou = false;
+static int16_t guardX = 0, guardY = 0;
+static void espiaToque() {
+  static uint32_t em = 0;
+  if (guardou || millis() - em < 12) return;
+  em = millis();
+#ifdef TELINHA_TESTE
+  if ((int32_t)(testeAte - millis()) > 0) {
+    guardX = testeX, guardY = testeY, guardou = true;
+    return;
+  }
+#endif
+  int cx, cy;
+  guardou = lerToque(guardX, guardY, cx, cy);
+}
+
 static void lerIndev(lv_indev_drv_t *, lv_indev_data_t *data) {
   // O toque resistivo "pisca" (a pressao cai por instantes com o dedo parado). Sem este filtro o LVGL via
-  // varios toques curtos e nunca chegava ao "segurar" (LONG_PRESSED): so solta depois de 120 ms sem leitura.
+  // varios toques curtos e nunca chegava ao "segurar" (LONG_PRESSED): so solta depois de 70 ms sem leitura (7 leituras
+  // seguidas). Eram 120 ms, e todo botao respondia com esse atraso.
   static bool apertado = false;
   static uint32_t ultimoToque = 0;
   static int16_t ux = 0, uy = 0;
   int16_t x, y;
   int cx, cy;
+  if (guardou && !apertado) {
+    guardou = false;
+    data->point.x = guardX;
+    data->point.y = guardY;
+    data->state = LV_INDEV_STATE_PR;
+    return;
+  }
+  guardou = false;
 #ifdef TELINHA_TESTE
   if ((int32_t)(testeAte - millis()) > 0) {
     data->point.x = testeX;
@@ -140,7 +185,7 @@ static void lerIndev(lv_indev_drv_t *, lv_indev_data_t *data) {
     data->point.x = ux;
     data->point.y = uy;
     data->state = LV_INDEV_STATE_PR;
-  } else if (apertado && millis() - ultimoToque < 120) {
+  } else if (apertado && millis() - ultimoToque < 70) {
     data->point.x = ux;
     data->point.y = uy;
     data->state = LV_INDEV_STATE_PR;
@@ -151,8 +196,8 @@ static void lerIndev(lv_indev_drv_t *, lv_indev_data_t *data) {
 }
 
 // ------------------------------------------------------------------ MQTT
-static WiFiClient wifiCli;
-static PubSubClient mqtt(wifiCli);
+static Linha linhaMqtt;
+static PubSubClient mqtt(linhaMqtt);
 static const String BASE = String("caixinha/") + CAIXINHA_NODE + "/";
 static const String DISC = String("homeassistant/select/") + CAIXINHA_NODE + "/";
 
@@ -207,8 +252,20 @@ static int matiz = -1, nMinis = 0, miniAtual = -1;  // matiz -1 = automatica
 static uint32_t posBase = 0, posEm = 0, durTotal = 0;
 
 // ---- ajustes da propria telinha (guardados nela)
-static int brilho = 100, descansoMin = 1;
+static int brilho = 100, descansoMin = -1;  // descanso -1 = junto com a caixinha
 static bool avisosCam = true;
+
+// ---- as duas telas juntas: como a caixinha esta agora (topico telinha/central)
+static int cenDesc = -1, cenCena = -1;       // descanso: 0 acordada, 1 descansando, 2 escura; -1 = ainda nao contou
+static bool cenMus = false, cenVale = false;  // cenVale: ha algo novo para acompanhar
+static uint32_t cenEspera = 0;               // a pessoa acabou de mexer aqui: a caixinha ainda vai responder
+static bool junto() { return descansoMin < 0 && caixinhaOnline && cenDesc >= 0; }
+static lv_obj_t *telaAviso;
+static String avisoId;
+static uint32_t avisoFim = 0;
+static void fechaAviso();
+static const char *ultimaTrava();
+static void vigiaTrava();
 
 static constexpr size_t CAPA_BYTES = 120 * 120 * 2;
 static uint16_t *capaPx;  // no heap: a regiao estatica (.bss) do ESP32 e pequena
@@ -262,39 +319,6 @@ static lv_obj_t *cartao(lv_obj_t *pai, int x, int y, int w, int h, lv_color_t co
   return o;
 }
 
-// ---- animacoes: so mudam de lugar ou de tamanho. Transparencia em grupo pediria uma copia da tela na memoria, que nao ha
-static void moveX(void *o, int32_t v) { lv_obj_set_style_translate_x((lv_obj_t *)o, v, 0); }
-static void moveY(void *o, int32_t v) { lv_obj_set_style_translate_y((lv_obj_t *)o, v, 0); }
-static void anima(lv_obj_t *o, lv_anim_exec_xcb_t f, int de, int para, int ms, lv_anim_path_cb_t jeito = lv_anim_path_ease_out) {
-  lv_anim_t a;
-  lv_anim_init(&a);
-  lv_anim_set_var(&a, o);
-  lv_anim_set_exec_cb(&a, f);
-  lv_anim_set_values(&a, de, para);
-  lv_anim_set_time(&a, ms);
-  lv_anim_set_path_cb(&a, jeito);
-  lv_anim_start(&a);
-}
-void uiEntra(lv_obj_t *o, int dx, int dy, int ms) {
-  if (!o) return;
-  if (dx) anima(o, moveX, dx, 0, ms);
-  if (dy) anima(o, moveY, dy, 0, ms);
-}
-void uiAperta(lv_obj_t *o, int quanto) {
-  static const lv_style_prop_t PROPS[] = {LV_STYLE_TRANSFORM_WIDTH, LV_STYLE_TRANSFORM_HEIGHT, LV_STYLE_BG_OPA, LV_STYLE_BG_COLOR, LV_STYLE_PROP_INV};
-  static lv_style_transition_dsc_t vai, volta;
-  static bool pronto = false;
-  if (!pronto) {
-    lv_style_transition_dsc_init(&vai, PROPS, lv_anim_path_ease_out, 70, 0, nullptr);
-    lv_style_transition_dsc_init(&volta, PROPS, lv_anim_path_overshoot, 220, 0, nullptr);
-    pronto = true;
-  }
-  lv_obj_set_style_transform_width(o, -quanto, LV_STATE_PRESSED);
-  lv_obj_set_style_transform_height(o, -quanto, LV_STATE_PRESSED);
-  lv_obj_set_style_transition(o, &vai, LV_STATE_PRESSED);
-  lv_obj_set_style_transition(o, &volta, 0);
-}
-
 // cartao de vidro, como os da caixinha: deixa ver o papel e tem um fio claro na borda
 static void vidro(lv_obj_t *o, lv_opa_t opa = 205) {
   lv_obj_set_style_bg_opa(o, opa, 0);
@@ -313,7 +337,6 @@ static lv_obj_t *botaoRedondo(lv_obj_t *pai, int lado, const char *simbolo, cons
   lv_obj_set_style_bg_opa(b, opa, 0);
   lv_obj_set_style_bg_color(b, lv_color_mix(BRANCO, fundo, 80), LV_STATE_PRESSED);
   lv_obj_set_style_bg_opa(b, opa < 120 ? 120 : opa, LV_STATE_PRESSED);
-  uiAperta(b);
   lv_obj_set_ext_click_area(b, 3);
   lv_obj_center(rotulo(b, f, BRANCO, simbolo));
   if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
@@ -329,7 +352,6 @@ static lv_obj_t *botaoTexto(lv_obj_t *pai, const char *ic, const char *txt, lv_c
   lv_obj_set_style_bg_color(b, fundo, 0);
   lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_opa(b, 200, LV_STATE_PRESSED);
-  uiAperta(b);
   lv_obj_set_style_pad_hor(b, 12, 0);
   lv_obj_set_style_pad_column(b, 6, 0);
   lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
@@ -341,36 +363,31 @@ static lv_obj_t *botaoTexto(lv_obj_t *pai, const char *ic, const char *txt, lv_c
 }
 
 // ---- luz da tela
+static void daqui(const char *chave, const String &valor) {  // a pessoa mudou algo aqui: conta e espera a resposta
+  cenEspera = millis() + 2500;
+  comando(chave, valor);
+}
 static bool descansando() { return telaDescanso && !lv_obj_has_flag(telaDescanso, LV_OBJ_FLAG_HIDDEN); }
 static bool vozAberta();
 static bool camAberta = false;
 static bool cameraNaTela() { return camAberta; }
 
-static uint32_t descansaEm = 0;  // apagando para entrar no descanso
 static void aplicaBrilho() {
   static int agora = -1;
-  static uint32_t em = 0;
-  int b = descansaEm ? 0 : descansando() && !vozAberta() && !camAberta ? max(6, brilho * 35 / 100) : brilho;
-  if (b == agora || millis() - em < 12) return;
-  em = millis();
-  // a luz desce e sobe macia; com o dedo no controle de brilho a diferenca e pequena e acompanha na hora
-  agora = agora < 0 ? b : b > agora ? min(b, agora + 5) : max(b, agora - 3);
-  ledcWrite(0, agora * 256 / 100);  // 256 = sempre ligada, sem pulsar
-  if (descansaEm && !agora) {  // apagou: troca para o relogio do descanso no escuro, e a luz volta baixinha
-    descansaEm = 0;
-    lv_obj_clear_flag(telaDescanso, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_foreground(telaDescanso);
-  }
+  int b = descansando() && !vozAberta() && !camAberta && !telaAviso ? max(junto() && cenDesc == 2 ? 2 : 6, brilho * (junto() && cenDesc == 2 ? 6 : 35) / 100) : brilho;
+  if (b == agora) return;
+  agora = b;
+  ledcWrite(0, b * 256 / 100);  // 256 = sempre ligada, sem pulsar
 }
 
 static void acorda() {
   lv_disp_trig_activity(nullptr);
-  descansaEm = 0;
   mostraSe(telaDescanso, false);
 }
 
 // ---- Inicio
 static void abreAgora();
+static void abreMusica() { musicaAbre(titulo, artista, tocandoAgora, temCapa ? capaPx : nullptr, true); }
 static void tempoTxt(lv_obj_t *l, uint32_t s) {
   char b[12];
   snprintf(b, sizeof(b), "%lu:%02lu", (unsigned long)(s / 60), (unsigned long)(s % 60));
@@ -378,22 +395,18 @@ static void tempoTxt(lv_obj_t *l, uint32_t s) {
 }
 
 static void atualizaTempo() {
+  if (musicaAberta()) return;  // esta coberto
   mostraSe(linhaTempo, durTotal > 0);
   if (!durTotal) return;
   uint32_t p = min<uint32_t>(durTotal, posBase + (tocandoAgora ? (millis() - posEm) / 1000 : 0));
   tempoTxt(lblPos, p);
   tempoTxt(lblDur, durTotal);
-  lv_bar_set_value(barraTempo, p * 1000 / durTotal, LV_ANIM_ON);
+  lv_bar_set_value(barraTempo, p * 1000 / durTotal, LV_ANIM_OFF);
 }
 
 // Tocando: capa grande e botoes. Parado: relogio e o cartao pequeno da musica.
-static int pulou = 0;          // para que lado foi a troca de musica
-static lv_obj_t *cartaoMini;
 static void atualizaInicio() {
   bool tem = titulo.length() > 0, tocando = tem && tocandoAgora;
-  bool troca = tocando == lv_obj_has_flag(grupoTocando, LV_OBJ_FLAG_HIDDEN), outra = strcmp(lv_label_get_text(lblTitulo), titulo.c_str());
-  int lado = pulou < 0 ? -1 : 1;
-  pulou = 0;
   mostraSe(grupoRelogio, !tocando);
   mostraSe(grupoTocando, tocando);
   poe(lblTitulo, titulo.c_str());
@@ -415,11 +428,7 @@ static void atualizaInicio() {
   mostraSe(imgCapa, temCapa);
   mostraSe(icoSemCapa, !temCapa);
   atualizaTempo();
-  if (troca) {  // tocar e parar: o cartao sobe, e a capa e o nome chegam de lado
-    if (tocando) uiEntra(grupoTocando, 0, 46, 300);
-    else uiEntra(cartaoMini, 0, 40, 260), uiEntra(lblRelogio, 0, -26, 260);
-  }
-  if (tocando && (troca || outra)) uiEntra(lblTitulo, 46 * lado, 0, 280), uiEntra(lblArtista, 66 * lado, 0, 340);
+  musicaAtualiza(titulo, artista, tocandoAgora);
 }
 
 static lv_obj_t *molduraCapa(lv_obj_t *pai, int x, int y, int lado, int raio, lv_obj_t **img, lv_obj_t **ico) {
@@ -458,10 +467,10 @@ static void criaInicio(lv_obj_t *p) {
   lv_obj_set_size(alvo, LARGURA, 100);
   lv_obj_add_flag(alvo, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(alvo, [](lv_event_t *) { abreAgora(); }, LV_EVENT_CLICKED, nullptr);
-  lv_obj_t *c = cartaoMini = cartao(grupoRelogio, 8, 126, 304, 62, T.f, 190, 20);
+  lv_obj_t *c = cartao(grupoRelogio, 8, 126, 304, 62, T.f, 190, 20);
   vidro(c);
   lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(c, [](lv_event_t *) { if (!titulo.length()) casaAbreYt(); }, LV_EVENT_CLICKED, nullptr);
+  lv_obj_add_event_cb(c, [](lv_event_t *) { titulo.length() ? abreMusica() : casaAbreYt(); }, LV_EVENT_CLICKED, nullptr);
   molduraCapa(c, 6, 6, 48, 14, &miniCapa, &miniIcone);
   lblMiniTit = umaLinha(rotulo(c, &fonte_14, BRANCO, ""), 142);
   lv_obj_set_pos(lblMiniTit, 63, 12);
@@ -478,6 +487,8 @@ static void criaInicio(lv_obj_t *p) {
 
   grupoTocando = cartao(p, 8, 22, 304, 168, T.f, 190, 20);
   vidro(grupoTocando);
+  lv_obj_add_flag(grupoTocando, LV_OBJ_FLAG_CLICKABLE);  // tocar no cartao (fora dos botoes) abre o Modo Musica
+  lv_obj_add_event_cb(grupoTocando, [](lv_event_t *) { abreMusica(); }, LV_EVENT_CLICKED, nullptr);
   molduraCapa(grupoTocando, 9, 9, 120, 14, &imgCapa, &icoSemCapa);
   const int tx = 140, tw = 154;
   lblPlayer = umaLinha(rotulo(grupoTocando, &fonte_11, T.t, ""), tw);
@@ -488,7 +499,7 @@ static void criaInicio(lv_obj_t *p) {
   lv_label_set_long_mode(lblTitulo, LV_LABEL_LONG_DOT);
   lblArtista = umaLinha(rotulo(grupoTocando, &fonte_14, T.t, ""), tw);
   lv_obj_set_pos(lblArtista, tx, 64);
-  lv_obj_t *b = botaoRedondo(grupoTocando, 40, IC_ANTERIOR, &icones_tela, BRANCO, 40, [](lv_event_t *) { pulou = -1; publica("midia/set", "Previous"); });
+  lv_obj_t *b = botaoRedondo(grupoTocando, 40, IC_ANTERIOR, &icones_tela, BRANCO, 40, [](lv_event_t *) { publica("midia/set", "Previous"); });
   lv_obj_set_pos(b, tx + 1, 91);
   btPlay = botaoRedondo(grupoTocando, 48, IC_PAUSAR, &icones_grandes, T.a, LV_OPA_COVER, [](lv_event_t *) { publica("midia/set", "PlayPause"); });
   lv_obj_set_style_text_color(lv_obj_get_child(btPlay, 0), T.f, 0);
@@ -507,7 +518,6 @@ static void criaInicio(lv_obj_t *p) {
   lv_obj_set_size(barraTempo, 210, 5);
   lv_obj_center(barraTempo);
   lv_bar_set_range(barraTempo, 0, 1000);
-  lv_obj_set_style_anim_time(barraTempo, 400, LV_PART_MAIN);
   for (lv_part_t pt : {LV_PART_MAIN, LV_PART_INDICATOR}) {
     lv_obj_set_style_radius(barraTempo, 3, pt);
     lv_obj_set_style_bg_opa(barraTempo, LV_OPA_COVER, pt);
@@ -518,11 +528,10 @@ static void criaInicio(lv_obj_t *p) {
 // ---- barra de baixo: Inicio, Musica, Casa, Quíron, Ajustes e volume
 static void pedeAjustes(int pagina);
 
-static lv_obj_t *volCheio, *marca;  // o quanto o volume esta cheio, atras do numero; e o tracinho embaixo de onde se esta
+static lv_obj_t *marca;  // o tracinho embaixo de onde se esta
 static void mostraVolume() {
   if (volume < 0) return;
-  lv_label_set_text_fmt(lblVol, "%d%%", volume);
-  anima(volCheio, [](void *o, int32_t v) { lv_obj_set_width((lv_obj_t *)o, v); }, lv_obj_get_width(volCheio), 30 + 70 * min(volume, 100) / 100, 200);
+  poe(lblVol, (String(volume) + "%").c_str());
 }
 
 static void mudaVolume(int d) {
@@ -555,8 +564,6 @@ static void criaBarra(lv_obj_t *scr) {
   }
   marca = cartao(dock, 15, 36, 12, 3, T.a, LV_OPA_COVER, 2);
   lv_obj_t *v = cartao(dock, 206, 4, 100, 32, lv_color_mix(BRANCO, T.b, 26), LV_OPA_COVER, 16);
-  lv_obj_set_style_clip_corner(v, true, 0);
-  volCheio = cartao(v, 0, 0, 30, 32, lv_color_mix(T.a, T.b, 110), LV_OPA_COVER, 16);
   lv_obj_align(botaoRedondo(v, 32, IC_MENOS, &icones_tela, BRANCO, 0, [](lv_event_t *) { mudaVolume(-5); }), LV_ALIGN_LEFT_MID, 0, 0);
   lv_obj_align(botaoRedondo(v, 32, IC_MAIS, &icones_tela, BRANCO, 0, [](lv_event_t *) { mudaVolume(5); }), LV_ALIGN_RIGHT_MID, 0, 0);
   lblVol = rotulo(v, &fonte_11, BRANCO, "--%");
@@ -769,7 +776,7 @@ static void ajBt() {
 static void ajVoz() {
   lv_obj_t *g = grupo();
   if (!vozOk) {
-    linha(g, IC_VOZ, 0x5B6B8C, "Sem conexão com a voz", "Confira o Home Assistant");
+    linha(g, IC_VOZ, 0x5B6B8C, "Sem conexão com a voz", "Tentando de novo sozinha");
     return;
   }
   chaveNa(linha(g, IC_VOZ, 0xD85A30, "Chamar pelo nome", "Desligado, o nome não acorda"), chamar, [](lv_event_t *e) {
@@ -854,10 +861,10 @@ static void ajTelinha() {
     aplicaBrilho();
   });
   g = grupo();
-  static const Opcao OPS[] = {{"1 min", 1}, {"5 min", 5}, {"15 min", 15}, {"Nunca", 0}};
-  opcoes(g, "Descanso depois de", OPS, 4, descansoMin, [](lv_event_t *e) {
+  static const Opcao OPS[] = {{"Junto", -1}, {"1 min", 1}, {"5 min", 5}, {"Nunca", 0}};
+  opcoes(g, "Descanso: junto com a caixinha, ou depois de", OPS, 4, descansoMin, [](lv_event_t *e) {
     descansoMin = VALOR(e);
-    guarda.putInt("descanso", descansoMin);
+    guarda.putInt("descanso2", descansoMin);
     ajSuja = true;
   });
   g = grupo();
@@ -920,15 +927,11 @@ static void abreAjustes(int p) {
              {"Bluetooth", AJ_MENU, ajBt}, {"Voz", AJ_MENU, ajVoz}, {"Papel e cores", AJ_MENU, ajCores},
              {"Esta telinha", AJ_MENU, ajTelinha}, {"Agora", -1, ajAgora}};
   int rol = telaAj && p == ajPagina ? lv_obj_get_scroll_y(corpoAj) : 0;
-  bool abriu = !telaAj, mesma = p == ajPagina, voltou = p >= 0 && ajPagina >= 0 && PAG[ajPagina].volta == p;
   if (telaAj) lv_obj_del(telaAj);
   telaAj = corpoAj = lblInfo = nullptr;
   ajSuja = false;
   ajPagina = p;
-  if (p < 0) {
-    uiEntra(dock, 0, 30, 200);
-    return;
-  }
+  if (p < 0) return;
   telaAj = cartao(lv_scr_act(), 0, 0, LARGURA, ALTURA, T.f, LV_OPA_COVER, 0);
   lv_obj_add_flag(telaAj, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_t *b = botaoRedondo(telaAj, 32, IC_VOLTAR, &icones_tela, T.c, LV_OPA_COVER, [](lv_event_t *e) { pedeAjustes(VALOR(e)); }, (void *)(intptr_t)PAG[p].volta);
@@ -944,13 +947,12 @@ static void abreAjustes(int p) {
   lv_obj_set_style_pad_row(corpoAj, 6, 0);
   lv_obj_set_style_pad_bottom(corpoAj, 8, 0);
   lv_obj_set_scroll_dir(corpoAj, LV_DIR_VER);
+  lv_obj_clear_flag(corpoAj, LV_OBJ_FLAG_SCROLL_ELASTIC);
   PAG[p].monta();
   if (rol) {
     lv_obj_update_layout(corpoAj);
     lv_obj_scroll_to_y(corpoAj, rol, LV_ANIM_OFF);
   }
-  if (abriu) uiEntra(corpoAj, 0, 56, 320);
-  else if (!mesma) uiEntra(corpoAj, voltou ? -64 : 64, 0, 320), uiEntra(nome, voltou ? -24 : 24, 0, 320);
   if (telaDescanso) lv_obj_move_foreground(telaDescanso);
 }
 
@@ -962,17 +964,14 @@ static bool vozFechada = false;  // a pessoa fechou: fica fechada ate esta conve
 static bool vozAberta() { return telaVoz != nullptr; }
 static void fechaCamera();
 
-static void desenhaLuz(lv_event_t *e) {  // a linha de luz que corre embaixo, como na tela da caixinha
+static void desenhaLuz(lv_event_t *e) {  // a linha de luz embaixo, como na tela da caixinha, mas parada
   lv_draw_ctx_t *dc = lv_event_get_draw_ctx(e);
   lv_area_t a;
   lv_obj_get_coords(lv_event_get_target(e), &a);
   const lv_area_t *c = dc->clip_area, *b = dc->buf_area;
   int x1 = max(c->x1, a.x1), x2 = min(c->x2, a.x2), y1 = max(c->y1, a.y1), y2 = min(c->y2, a.y2);
   if (x1 > x2 || y1 > y2) return;
-  float seg = millis() / 1000.0f;
-  bool pensa = vozEstado == "pensando";
-  float meio = LARGURA * (0.5f + (pensa ? 0.45f : 0.2f) * sinf(seg * (pensa ? 4.0f : 1.6f)));
-  float larg = LARGURA * (pensa ? 0.22f : vozEstado == "ouvindo" ? 0.42f + 0.08f * sinf(seg * 5) : 0.34f);
+  float meio = LARGURA * 0.5f, larg = LARGURA * (vozEstado == "pensando" ? 0.22f : vozEstado == "ouvindo" ? 0.5f : 0.34f);
   int w = lv_area_get_width(b);
   for (int x = x1; x <= x2; x++) {
     float d = fabsf(x - meio) / larg;
@@ -1012,7 +1011,6 @@ static void aplicaVoz(const char *estado, const char *fala, const char *resposta
     lv_obj_move_background(telaVoz);  // o PIN continua por cima
     lv_obj_t *p = cartao(telaVoz, 0, 82, LARGURA, 178, T.f, LV_OPA_COVER, 24);
     vidro(p, LV_OPA_COVER);
-    uiEntra(p, 0, 158, 280);
     lblVozTit = rotulo(p, &fonte_14, T.a, "");
     lv_obj_set_pos(lblVozTit, 14, 10);
     lblVozFala = umaLinha(rotulo(p, &fonte_11, T.t, ""), 240);
@@ -1039,6 +1037,7 @@ static void aplicaVoz(const char *estado, const char *fala, const char *resposta
     lv_obj_set_size(vozLuz, LARGURA, 5);
     lv_obj_add_event_cb(vozLuz, desenhaLuz, LV_EVENT_DRAW_MAIN, nullptr);
   }
+  lv_obj_invalidate(vozLuz);
   poe(lblVozTit, vozEstado == "ouvindo" ? "Ouvindo" : vozEstado == "pensando" ? "Só um instante" : vozEstado == "erro" ? "Não deu certo" : "Quíron");
   poe(lblVozFala, *fala ? fala : vozEstado == "ouvindo" ? "Pode falar" : "");
   if (strcmp(lv_label_get_text(lblVozResp), resposta)) {
@@ -1054,6 +1053,16 @@ static void aplicaVoz(const char *estado, const char *fala, const char *resposta
 // Enquanto a camera esta aberta, flushTela() nao mexe nos 180 pontos de cima.
 static lv_obj_t *telaCam, *lblCamTit, *lblCamSub;
 static uint32_t camFechaEm = 0, camFotoEm = 0;
+static bool camPorAviso = false, avisoTemCam = false;
+static void dispensaAviso() {  // a pessoa dispensou aqui: some la tambem
+  if (avisoId.length()) {
+    String i = avisoId;
+    i.replace("\\", "\\\\");
+    i.replace("\"", "\\\"");
+    comando("aviso_fecha", "\"" + i + "\"");
+  }
+  avisoId = "";
+}
 
 static void fechaCamera() {
   if (!camAberta) return;
@@ -1068,6 +1077,7 @@ static void abreCamera(bool aviso) {
   if (!lv_obj_has_flag(fundoPin, LV_OBJ_FLAG_HIDDEN) || vozAberta()) return;
   camFechaEm = millis() + (aviso ? 25000 : 110000);
   if (!camAberta) {
+    camPorAviso = aviso;
     telaCam = cartao(lv_layer_top(), 0, 0, LARGURA, ALTURA, T.f, LV_OPA_COVER, 0);
     lv_obj_add_flag(telaCam, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_move_background(telaCam);
@@ -1075,11 +1085,15 @@ static void abreCamera(bool aviso) {
     lv_obj_set_pos(lblCamTit, 12, 194);
     lblCamSub = rotulo(telaCam, &fonte_11, T.t, "Abrindo…");
     lv_obj_set_pos(lblCamSub, 12, 213);
-    lv_obj_t *x = botaoRedondo(telaCam, 42, IC_FECHAR, &icones_tela, T.c, LV_OPA_COVER, [](lv_event_t *) { camFechaEm = millis(); });
+    lv_obj_t *x = botaoRedondo(telaCam, 42, IC_FECHAR, &icones_tela, T.c, LV_OPA_COVER, [](lv_event_t *) {
+      camFechaEm = millis();
+      if (camPorAviso) dispensaAviso();
+    });
     lv_obj_set_pos(x, 268, 189);
     lv_obj_set_ext_click_area(x, 10);
     camAberta = true;
     camFotoEm = 0;
+    tft.dmaWait();
     tft.fillRect(0, 0, LARGURA, 180, TFT_BLACK);
   }
   comando("camera", "true");
@@ -1089,7 +1103,9 @@ void uiCamera() { abreCamera(false); }
 
 static bool jpegParaTela(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t *bmp) {
   if (y >= 180 || x >= LARGURA) return true;
+  espiaToque();
   if (y + h > 180) h = 180 - y;  // os blocos vem por linhas inteiras: cortar embaixo e so mandar menos
+  tft.dmaWait();
   tft.startWrite();
   tft.setAddrWindow(x, y, w, h);
   tft.pushColors(bmp, (uint32_t)w * h, true);
@@ -1109,6 +1125,57 @@ static void aplicaFoto(const uint8_t *p, unsigned int n) {
   TJpgDec.setCallback(jpegParaCapa);
   camFotoEm = millis();
   poe(lblCamSub, "Agora · foto a cada 2 s");
+}
+
+// ---- avisos: o que aparece na caixinha aparece aqui, e some junto
+static void fechaAviso() {
+  if (telaAviso) lv_obj_del(telaAviso);
+  telaAviso = nullptr;
+}
+
+static void chegaAviso(JsonDocument &d) {
+  if (d["fecha"].is<const char *>()) {  // saiu da tela de la
+    if (avisoId != (d["fecha"] | "")) return;
+    fechaAviso();
+    if (camAberta && camPorAviso) camFechaEm = millis();
+    avisoId = "";
+    return;
+  }
+  String cam = d["cam"] | "", tit = d["titulo"] | "";
+  if (!tit.length() || (cam.length() && !avisosCam)) return;
+  avisoId = d["id"] | "";
+  if (camAberta) return;  // a foto ja esta na tela
+  fechaAviso();
+  telaAviso = cartao(lv_layer_top(), 10, 8, 300, 48, lv_color_hex(0x251444), LV_OPA_COVER, 20);
+  lv_obj_add_flag(telaAviso, LV_OBJ_FLAG_CLICKABLE);
+  if (!lv_obj_has_flag(fundoPin, LV_OBJ_FLAG_HIDDEN)) lv_obj_move_background(telaAviso);
+  lv_obj_t *b = cartao(telaAviso, 7, 7, 34, 34, lv_color_hex(strtoul(d["cor"] | "7F77DD", nullptr, 16)), LV_OPA_COVER, 17);
+  lv_obj_center(rotulo(b, &icones_tela, BRANCO, cam.length() ? IC_CAMERA : IC_FALA));
+  lv_obj_set_pos(umaLinha(rotulo(telaAviso, &fonte_14, BRANCO, tit.c_str()), 236), 50, 5);
+  lv_obj_set_pos(umaLinha(rotulo(telaAviso, &fonte_11, lv_color_hex(0xD0CCDA), d["texto"] | ""), 236), 50, 26);
+  avisoTemCam = cam.length();
+  avisoFim = millis() + 60000;  // quem fecha e a caixinha; isto e so se ela sumir da rede
+  lv_obj_add_event_cb(telaAviso, [](lv_event_t *) {
+    bool c = avisoTemCam;
+    lv_async_call([](void *) { fechaAviso(); }, nullptr);
+    if (c) abreCamera(false);
+    else dispensaAviso();
+  }, LV_EVENT_CLICKED, nullptr);
+}
+
+// O descanso, o Modo Musica e a cena da caixinha valem aqui tambem. So nao tira ninguem do que esta fazendo
+static void acompanha(bool apertado) {
+  if (!cenVale || apertado || (int32_t)(millis() - cenEspera) < 0 || !caixinhaOnline) return;
+  if (cenCena >= 0) musicaCena(cenCena);
+  if (cenMus != musicaAberta()) {
+    if (cenMus && (lv_disp_get_inactive_time(nullptr) < 8000 || !titulo.length() || camAberta)) return;  // tenta de novo daqui a pouco
+    if (cenMus) {
+      if (telaAj) abreAjustes(-1);
+      casaFecha();
+      musicaAbre(titulo, artista, tocandoAgora, temCapa ? capaPx : nullptr, false);
+    } else musicaFecha(false);
+  }
+  cenVale = false;
 }
 
 // ---- janela do PIN (por cima de tudo)
@@ -1154,6 +1221,7 @@ static void criaDescanso(lv_obj_t *scr) {
   lv_obj_add_event_cb(telaDescanso, [](lv_event_t *) {
     lv_indev_wait_release(lv_indev_get_act());  // este toque so acorda: nao aperta o que estava embaixo
     lv_obj_add_flag(telaDescanso, LV_OBJ_FLAG_HIDDEN);
+    if (junto()) daqui("descanso", "false");
   }, LV_EVENT_PRESSED, nullptr);
   lv_obj_add_flag(telaDescanso, LV_OBJ_FLAG_HIDDEN);
 }
@@ -1166,7 +1234,7 @@ static void criaInterface() {
   lv_obj_set_style_text_color(scr, BRANCO, 0);
   fundoTela = caixa(scr);  // papel de parede, lido direto da flash
   lv_obj_set_size(fundoTela, LARGURA, ALTURA);
-  lv_obj_add_event_cb(fundoTela, [](lv_event_t *e) { papelDesenha(lv_event_get_draw_ctx(e), PAPEL, 0, 0, LARGURA, ALTURA, 0); },
+  lv_obj_add_event_cb(fundoTela, [](lv_event_t *e) { CRONO(usPapel, papelDesenha(lv_event_get_draw_ctx(e), PAPEL, 0, 0, LARGURA, ALTURA, 0)) },
                       LV_EVENT_DRAW_MAIN, nullptr);
   lblHora = rotulo(scr, &fonte_14, BRANCO, "");
   lv_obj_set_pos(lblHora, 12, 2);
@@ -1200,7 +1268,6 @@ static void leTema(const String &js, bool imagens) {
   }
   igual = d["igual"] | true;
   soCor = d["so_cor"] | false;
-  papelVivo(d["vivo"] | true);
   matiz = d["matiz"].is<int>() ? d["matiz"].as<int>() : -1;
   nMinis = d["np"] | 0;
   miniAtual = d["atual"] | -1;
@@ -1215,12 +1282,16 @@ static void refazTudo() {  // as cores mudaram: joga as telas fora e monta de no
   temaNovo = false;
   int p = ajPagina;
   if (camAberta) fechaCamera();
+  bool musica = musicaAberta();
+  musicaFecha(false);
+  fechaAviso();
   telaAj = corpoAj = lblInfo = telaVoz = nullptr;
   telaDescanso = nullptr;
   lv_obj_clean(lv_layer_top());
   lv_obj_clean(lv_scr_act());
   criaInterface();
   if (p >= 0) abreAjustes(p);
+  else if (musica) musicaAbre(titulo, artista, tocandoAgora, temCapa ? capaPx : nullptr, false);
   atualizaInfo();
 }
 
@@ -1235,11 +1306,40 @@ static void fazPrint() {
 }
 #endif
 
+#ifdef TELINHA_TESTE
+static bool pedePainel = false;
+static void fazPainel() {  // le de volta o que esta mesmo na tela: prova que o envio rapido nao estraga nada
+  pedePainel = false;
+  tft.dmaWait();
+  tft.endWrite();
+  uint16_t *b = (uint16_t *)malloc(LARGURA * 8 * 2);
+  for (int y = 0; b && y < ALTURA; y += 8) {
+    tft.readRect(0, y, LARGURA, 8, b);
+    lv_area_t a = {0, (lv_coord_t)y, LARGURA - 1, (lv_coord_t)(y + 7)};
+    mandaFaixa(&a, (lv_color_t *)b);
+  }
+  free(b);
+}
+#endif
+
 static void uiLoop() {
 #ifdef TELINHA_TESTE
   if (pedePrint) fazPrint();
+  if (pedePainel) fazPainel();
+  static uint32_t volta = 0;
+  voltaMax = max<uint32_t>(voltaMax, millis() - volta);  // quanto a placa ficou sem olhar o toque
+  volta = millis();
+  if (tqEm && millis() - tqEm > 1500) {
+    char b[260];
+    snprintf(b, sizeof(b), "primeiro %lu ms, assentou %lu ms, %lu quadros, %lu ms desenhando, %lu mil pontos, maior volta %lu ms, livre %u, menor %u, bloco %u, espera %lu troca %lu papel %lu",
+             (unsigned long)tqPrim, (unsigned long)tqFim, (unsigned long)tqN, (unsigned long)tqMs, (unsigned long)(tqPx / 1000), (unsigned long)voltaMax,
+             (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getMaxAllocHeap(), (unsigned long)usEspera / 1000,
+             (unsigned long)usTroca / 1000, (unsigned long)usPapel / 1000);
+    usEspera = usTroca = usPapel = 0;
+    tqEm = 0;
+    publica("telinha/teste/toque", b);
+  }
 #endif
-  static uint32_t luzEm = 0;
   lv_indev_t *dedo = lv_indev_get_next(nullptr);
   bool apertado = dedo && dedo->proc.state == LV_INDEV_STATE_PR;
   if (papelLoop([](const String &s) { publica("telinha/bloco/pedir", s); })) {
@@ -1257,20 +1357,14 @@ static void uiLoop() {
     if (telaAj) abreAjustes(ajPagina);
     ajSuja = false;
   }
-  if (vozAberta() && millis() - luzEm > 40) {
-    luzEm = millis();
-    lv_obj_invalidate(vozLuz);
-  }
   if (camAberta && (int32_t)(millis() - camFechaEm) >= 0) fechaCamera();
-  int y1, y2;
-  if (!apertado && !telaAj && !casaAberta() && !vozAberta() && !camAberta && !descansando() && papelMexe(y1, y2)) {
-    lv_area_t a = {0, (lv_coord_t)y1, LARGURA - 1, (lv_coord_t)y2};
-    lv_obj_invalidate_area(fundoTela, &a);
-  }
+  if (telaAviso && (int32_t)(millis() - avisoFim) >= 0) fechaAviso();
+  acompanha(apertado);
+  musicaLoop();
   static bool naCasa = false;
-  if (casaAberta() != naCasa) {  // o tracinho corre entre o Inicio e a Casa
+  if (casaAberta() != naCasa) {  // o tracinho fica embaixo do Inicio ou da Casa
     naCasa = !naCasa;
-    anima(marca, moveX, naCasa ? 0 : 80, naCasa ? 80 : 0, 260, lv_anim_path_ease_in_out);
+    lv_obj_set_x(marca, naCasa ? 95 : 15);
   }
   aplicaBrilho();
 }
@@ -1297,8 +1391,8 @@ static void aplicaCapa(const uint8_t *p, unsigned int n) {
     temCapa = TJpgDec.drawJpg(0, 0, p, n) == JDR_OK;
     lv_obj_invalidate(imgCapa);
     lv_obj_invalidate(miniCapa);
-    if (temCapa && tocandoAgora) uiEntra(imgCapa, 120, 0, 320);
   }
+  musicaCapa(temCapa ? capaPx : nullptr);
   atualizaInicio();
 }
 
@@ -1323,7 +1417,7 @@ static void aoMensagem(char *topico, byte *p, unsigned int n) {
     v.reserve(n);
     for (unsigned int i = 0; i < n; i++) v += (char)p[i];
   }
-  if (t.startsWith(DISC)) {  // listas vindas do Discovery do HA
+  if (t.startsWith(DISC)) {  // listas de aparelhos e de saidas
     JsonDocument d;
     if (deserializeJson(d, v)) return;
     bool ap = t.endsWith("/parear/config");
@@ -1354,7 +1448,7 @@ static void aoMensagem(char *topico, byte *p, unsigned int n) {
     artista = d["artista"] | "";
     player = d["player"] | "";
     bool tocando = String(d["estado"] | "") == "Playing";
-    if (tocando && !tocandoAgora) acorda();
+    if (tocando && !tocandoAgora && !junto()) acorda();
     tocandoAgora = tocando;
     posBase = d["pos"] | 0;
     durTotal = d["dur"] | 0;
@@ -1376,6 +1470,17 @@ static void aoMensagem(char *topico, byte *p, unsigned int n) {
   } else if (sub == "telinha/voz") {
     JsonDocument d;
     if (!deserializeJson(d, v)) aplicaVoz(d["estado"] | "parado", d["fala"] | "", d["resposta"] | "");
+  } else if (sub == "telinha/aviso") {  // o que apareceu, ou saiu, na tela da caixinha
+    JsonDocument d;
+    if (!deserializeJson(d, v)) chegaAviso(d);
+  } else if (sub == "telinha/central") {
+    JsonDocument d;
+    if (deserializeJson(d, v)) return;
+    cenDesc = d["descanso"] | 0;
+    cenMus = d["musica"] | false;
+    cenCena = d["cena"] | -1;
+    musicaSom(d["som"] | "");
+    cenVale = true;
   } else if (sub == "telinha/voz/lidas") {
     mostraLidas(v.toInt());
   } else if (sub == "telinha/ajustes") {
@@ -1388,7 +1493,7 @@ static void aoMensagem(char *topico, byte *p, unsigned int n) {
     troca(palavra, String(d["palavra"] | ""));
   } else if (sub == "telinha/camera/aviso") {
     // nao interrompe quem esta mexendo na telinha
-    if (avisosCam && (camAberta || lv_disp_get_inactive_time(nullptr) > 5000)) {
+    if (avisosCam && !musicaAberta() && (camAberta || lv_disp_get_inactive_time(nullptr) > 5000)) {
       abreCamera(true);
       JsonDocument d;
       if (camAberta && !deserializeJson(d, v)) poe(lblCamTit, d["texto"] | "Câmera");
@@ -1396,7 +1501,13 @@ static void aoMensagem(char *topico, byte *p, unsigned int n) {
 #ifdef TELINHA_TESTE
   } else if (sub == "telinha/teste/pede") {  // "" = print, "x y ms" = toque
     int ms = 0;
-    if (sscanf(v.c_str(), "%d %d %d", &testeX, &testeY, &ms) == 3) testeAte = millis() + ms;
+    if (v == "trava") while (true) {}      // prova que a placa se recupera sozinha
+    if (v == "falta") travou("teste.c", 1);
+    if (sscanf(v.c_str(), "%d %d %d", &testeX, &testeY, &ms) == 3) {
+      testeAte = millis() + ms;
+      tqEm = millis(), tqPrim = tqFim = tqN = tqMs = tqPx = voltaMax = 0;
+    }
+    else if (v == "painel") pedePainel = true;
     else pedePrint = true;
 #endif
   } else if (sub == "telinha/camera") {
@@ -1404,7 +1515,7 @@ static void aoMensagem(char *topico, byte *p, unsigned int n) {
   } else if (sub == "ytmusic/resultados") {
     casaYtResultados(v);
   } else if (sub == "capa") {
-    if (!casaLuzAberta()) aplicaCapa(p, n);  // buffer emprestado a roda de cores; volta em capaDevolvida()
+    aplicaCapa(p, n);
   } else if (sub == "pin") {
     JsonDocument d;
     if (!deserializeJson(d, v) && d["tipo"].is<const char *>()) {
@@ -1417,7 +1528,6 @@ static void aoMensagem(char *topico, byte *p, unsigned int n) {
       lv_label_set_text(lblPinTxt, txt.c_str());
       lv_label_set_text(lblPinCod, cod.c_str());
       mostraSe(linhaPinBotoes, tipo == "confirmar");
-      if (lv_obj_has_flag(fundoPin, LV_OBJ_FLAG_HIDDEN)) uiEntra(lv_obj_get_child(fundoPin, 0), 0, 70, 260);
       mostraSe(fundoPin, true);
     } else {
       mostraSe(fundoPin, false);
@@ -1452,13 +1562,14 @@ static void publicaDiag() {
   mqtt.publish((BASE + "telinha/teste/quadros").c_str(), (String(quadros) + " quadros, media " + String(quadros ? quadrosMs / quadros : 0) + " ms, pior " + String(quadroMax)).c_str());
   quadros = quadrosMs = quadroMax = 0;
 #endif
-  char b[260];
+  char b[380];
   snprintf(b, sizeof(b),
-           "{\"reinicio\":\"%s\",\"uptime_s\":%lu,\"heap\":%u,\"heap_min\":%u,\"maior_bloco\":%u,"
-           "\"rssi\":%d,\"canal\":%d,\"ap\":\"%s\",\"pilha\":%u,\"logo\":%d}",
-           r >= 0 && r <= 10 ? MOTIVOS[r] : "?", millis() / 1000, (unsigned)ESP.getFreeHeap(),
+           "{\"reinicio\":\"%s\",\"trava\":\"%s\",\"uptime_s\":%lu,\"heap\":%u,\"heap_min\":%u,\"maior_bloco\":%u,"
+           "\"rssi\":%d,\"canal\":%d,\"ap\":\"%s\",\"pilha\":%u,\"quedas\":%lu,\"queda\":\"%s\"}",
+           r >= 0 && r <= 10 ? MOTIVOS[r] : "?", ultimaTrava(), millis() / 1000, (unsigned)ESP.getFreeHeap(),
            (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getMaxAllocHeap(), WiFi.RSSI(), WiFi.channel(),
-           WiFi.BSSIDstr().substring(9).c_str(), (unsigned)uxTaskGetStackHighWaterMark(nullptr), aberturaQuadros);
+           WiFi.BSSIDstr().substring(9).c_str(), (unsigned)uxTaskGetStackHighWaterMark(nullptr),
+           (unsigned long)linhaMqtt.quedas, linhaMqtt.queda);
   Serial.printf("[diag] heap %u (min %u, maior bloco %u)\n", (unsigned)ESP.getFreeHeap(),
                 (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
   if (mqtt.connected()) mqtt.publish((BASE + "telinha/diag").c_str(), b, true);
@@ -1492,7 +1603,7 @@ static void vigiaWifi() {
   WiFi.begin(WIFI_SSID, WIFI_SENHA);
 }
 
-// Botao "Reconectar": derruba e refaz Wi-Fi, MQTT e a conexao com o Home Assistant agora.
+// Botao "Reconectar": derruba e refaz Wi-Fi, MQTT e a conexao com a Casa agora.
 static void reconectarTudo() {
   Serial.println("[rede] reconectando tudo (botao)");
   mqtt.disconnect();
@@ -1513,8 +1624,10 @@ static void conectaMqtt() {
     publicaDiag();
     for (const char *s : {"faixa", "capa", "pin", "volume", "bluetooth", "saida", "mpd", "visivel", "disponivel", "ytmusic/resultados",
                           "telinha/tema", "telinha/bloco", "telinha/agora", "telinha/voz", "telinha/voz/lidas", "telinha/ajustes",
-                          "telinha/camera", "telinha/camera/aviso", "telinha/teste/pede"})
-      mqtt.subscribe((BASE + s).c_str());
+                          "telinha/camera", "telinha/camera/aviso", "telinha/aviso", "telinha/central", "telinha/teste/pede"})
+      if (!mqtt.subscribe((BASE + s).c_str())) return;  // caiu no meio: a proxima tentativa refaz tudo
+    static String pane = paneTexto();
+    if (pane.length()) mqtt.publish((BASE + "telinha/pane").c_str(), pane.c_str(), true);
     mqtt.subscribe((DISC + "parear/config").c_str());
     mqtt.subscribe((DISC + "saida/config").c_str());
   } else {
@@ -1526,20 +1639,27 @@ static void conectaMqtt() {
 static void atualizaDescanso(const char *hora, const char *data) {
   if (!telaDescanso) return;
   bool escondida = lv_obj_has_flag(telaDescanso, LV_OBJ_FLAG_HIDDEN);
-  if (tocandoAgora || vozAberta() || camAberta) {
-    descansaEm = 0;
+  bool com = junto();
+  if ((tocandoAgora && !com) || vozAberta() || camAberta) {
     if (!escondida) lv_obj_add_flag(telaDescanso, LV_OBJ_FLAG_HIDDEN);
     return;
   }
-  if (escondida && descansoMin && lv_disp_get_inactive_time(nullptr) >= descansoMin * 60000UL) {
-    if (!descansaEm) descansaEm = millis();  // o resto e com a luz, em aplicaBrilho
-  } else if (descansaEm && lv_disp_get_inactive_time(nullptr) < 1000) {
-    descansaEm = 0;  // tocaram bem na hora de apagar
+  uint32_t parada = lv_disp_get_inactive_time(nullptr);
+  bool entra = false;
+  if (!com) entra = descansoMin && parada >= max(1, descansoMin) * 60000UL;
+  else if ((int32_t)(millis() - cenEspera) >= 0) {  // junto: entra e sai com ela, menos no meio de um uso aqui
+    entra = cenDesc > 0 && parada > 8000;
+    if (!cenDesc && !escondida) return acorda();
   }
-  if (!escondida || descansaEm) {
+  if (escondida && entra) {
+    lv_obj_clear_flag(telaDescanso, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(telaDescanso);
+    escondida = false;
+  }
+  if (!escondida) {
     poe(lblDescRelogio, hora);
     poe(lblDescData, data);
-    poe(lblDescFaixa, titulo.length() ? ("Pausado · " + titulo).c_str() : "");
+    poe(lblDescFaixa, titulo.length() ? ((tocandoAgora ? "Tocando · " : "Pausado · ") + titulo).c_str() : "");
   }
 }
 
@@ -1592,7 +1712,7 @@ void setup() {
   tft.fillScreen(TFT_BLACK);
   guarda.begin("telinha", false);
   brilho = constrain(guarda.getInt("brilho", 100), 5, 100);
-  descansoMin = guarda.getInt("descanso", 1);
+  descansoMin = guarda.getInt("descanso2", -1);
   avisosCam = guarda.getBool("avisos", true);
   ledcSetup(0, 5000, 8);  // luz da tela regulavel
   ledcAttachPin(TFT_BL, 0);
@@ -1606,12 +1726,14 @@ void setup() {
   TJpgDec.setSwapBytes(false);
   TJpgDec.setCallback(jpegParaCapa);
 
-  buf1 = (lv_color_t *)heap_caps_malloc(LARGURA * 24 * sizeof(lv_color_t), MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
+  tft.initDMA();
+  buf1 = (lv_color_t *)heap_caps_malloc(LARGURA * FAIXA * sizeof(lv_color_t), MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
+  buf2 = (lv_color_t *)heap_caps_malloc(LARGURA * FAIXA * sizeof(lv_color_t), MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
   capaPx = (uint16_t *)malloc(CAPA_BYTES);
   memset(capaPx, 0, CAPA_BYTES);
 
   lv_init();
-  lv_disp_draw_buf_init(&drawBuf, buf1, nullptr, LARGURA * 24);
+  lv_disp_draw_buf_init(&drawBuf, buf1, buf2, LARGURA * FAIXA);
   static lv_disp_drv_t disp;
   lv_disp_drv_init(&disp);
   disp.hor_res = LARGURA;
@@ -1620,6 +1742,11 @@ void setup() {
   disp.draw_buf = &drawBuf;
 #ifdef TELINHA_TESTE  // quanto demora desenhar um quadro grande
   disp.monitor_cb = [](lv_disp_drv_t *, uint32_t ms, uint32_t px) {
+    if (tqEm && !printando) {
+      tqFim = millis() - tqEm;
+      if (!tqPrim) tqPrim = tqFim;
+      tqN++, tqMs += ms, tqPx += px;
+    }
     if (px < 20000 || printando) return;
     quadros++;
     quadrosMs += ms;
@@ -1649,16 +1776,13 @@ void setup() {
   WiFi.setSleep(false);  // sem economia de energia no Wi-Fi: o radio "cochilando" perdia pacotes (OTA caia, ping falhava)
   configTzTime(FUSO, "a.st1.ntp.br", "pool.ntp.org");
 
-  esp_reset_reason_t motivo = esp_reset_reason();  // so ao ligar ou reiniciar por querer: depois de uma falha, volta direto
-  bool logo = motivo == ESP_RST_POWERON || motivo == ESP_RST_SW || motivo == ESP_RST_EXT;
-  if (logo) aberturaToca(tft);
   criaInterface();
   tiqueRelogio(nullptr);
-  if (logo) aberturaOnda();
 
   mqtt.setServer(MQTT_HOST, MQTT_PORTA);
   mqtt.setBufferSize(16 * 1024);  // capa (JPEG ~10 KB) e configs do Discovery
-  mqtt.setKeepAlive(30);
+  mqtt.setKeepAlive(15);     // sem resposta por 30 s: liga de novo
+  mqtt.setSocketTimeout(4);  // um pouco mais que Linha::PARADA_MS
   mqtt.setCallback(aoMensagem);
 
   lv_timer_create(tiqueRelogio, 1000, nullptr);
@@ -1668,9 +1792,10 @@ void setup() {
   ArduinoOTA.setHostname("caixinha-telinha");
   ArduinoOTA.setPassword(OTA_SENHA);
   ArduinoOTA.setMdnsEnabled(false);  // sem mDNS: atualizacao pelo IP; o mDNS gastava memoria e travou sem ela
-  ArduinoOTA.onStart([]() {  // durante a atualizacao a placa so cuida dela (HA, MQTT e tela pausados)
+  ArduinoOTA.onStart([]() {  // durante a atualizacao a placa so cuida dela (Casa, MQTT e tela pausados)
     atualizando = true;
     mqtt.disconnect();
+    tft.dmaWait();
     tft.fillScreen(TFT_BLACK);
     tft.setTextColor(TFT_WHITE);
     tft.drawCentreString("Atualizando...", LARGURA / 2, ALTURA / 2 - 8, 2);
@@ -1680,14 +1805,33 @@ void setup() {
     delay(500);
     ESP.restart();
   });
+  ArduinoOTA.onProgress([](unsigned, unsigned) { feedLoopWDT(); });
   ArduinoOTA.begin();
+  vigiaTrava();
 }
+
+// ---- a placa nunca fica parada esperando a tomada
+RTC_NOINIT_ATTR static char ondeTravou[40];
+RTC_NOINIT_ATTR static uint32_t travaMarca;
+extern "C" void travou(const char *arquivo, int linha) {
+  const char *n = strrchr(arquivo, '/');
+  snprintf(ondeTravou, sizeof(ondeTravou), "%.24s:%d %u", n ? n + 1 : arquivo, linha, (unsigned)ESP.getMaxAllocHeap());
+  travaMarca = 0x7E117A;
+  Serial.printf("[trava] %s\n", ondeTravou);
+  ESP.restart();
+}
+static void vigiaTrava() {  // o laco principal parado por 40 s: reinicia
+  esp_task_wdt_init(40, true);
+  enableLoopWDT();
+}
+static const char *ultimaTrava() { return travaMarca == 0x7E117A ? ondeTravou : ""; }
 
 void loop() {
   ArduinoOTA.handle();
   if (atualizando) return;
   vigiaWifi();
   conectaMqtt();
+  linhaMqtt.vez();
   mqtt.loop();
   casaLoop();
   uiLoop();
@@ -1695,12 +1839,7 @@ void loop() {
   delay(5);
 }
 
-uint16_t *capaEmprestada() { return capaPx; }
-
-void capaDevolvida() {  // a capa e mensagem retida: assinar de novo faz o broker reenviar
-  if (!mqtt.connected()) return;
-  mqtt.unsubscribe((BASE + "capa").c_str());
-  mqtt.subscribe((BASE + "capa").c_str());
-}
-
+void musicaPede(const char *metodo) { publica("midia/set", metodo); }
+void musicaConta(bool aberta) { daqui("musica", aberta ? "true" : "false"); }
+void musicaContaCena(int cena) { daqui("cena", String(cena)); }
 void ytPublica(const char *sub, const String &valor) { publica(sub, valor); }

@@ -11,6 +11,9 @@ class Avisos(QObject):
     mudou = Signal()
     chega = Signal(str, bool)     # id, e se ja estava na tela (so atualiza)
     some = Signal(str)
+    entrouNaTela = Signal(str)    # o cartao apareceu mesmo, e depois sumiu: a telinha acompanha (acoes/telinha.py)
+    foraDaTela = Signal(str)
+    recolhe = Signal(str)         # dispensado na telinha: o cartao sai daqui; o aviso continua na lista
     atualizou = Signal(str)       # o mesmo aviso, com algo novo (o evento da camera terminou)
 
     def __init__(self, cx, prefs):
@@ -40,6 +43,19 @@ class Avisos(QObject):
             a.update(k)
             self.mudou.emit()
             self.atualizou.emit(i)
+
+    @Slot(str)
+    def dentro(self, i):
+        self.entrouNaTela.emit(i)
+
+    @Slot(str)
+    def fora(self, i):
+        self.foraDaTela.emit(i)
+
+    def diz(self):
+        """Resumo para falar: de quem e o titulo. O texto das mensagens fica so na tela."""
+        n = len(self._l)
+        return "Nenhum aviso." if not n else f"{n} avisos. " * (n > 1) + " ".join(f"{a['gnome']}: {str(a['titulo'])[:60]}." for a in self._l[:3]) + (f" E mais {n - 3}." if n > 3 else "")
 
     def acha(self, i):
         return next((x for x in self._l if x["id"] == i), None)

@@ -13,7 +13,7 @@ from ajustes.fundo import Fundo
 from partes.arquivos import VAR, le
 
 GUARDADOS = ("barra", "drawer", "gaveta", "inicio", "inicio2", "apps", "cameras", "casa", "descanso", "links", "relogio", "alarmes", "tema", "ajustes", "voz", "grade", "sistema")
-CONEXOES = ["/etc/multimidia/" + f for f in ("ha.env", "frigate.env", "proxmox.env", "conexoes.env")] + ["/etc/caixinha/mqtt.env"]
+CONEXOES = ["/etc/multimidia/" + f for f in ("frigate.env", "proxmox.env", "conexoes.env")] + ["/etc/caixinha/mqtt.env"]
 PASTA = f"{VAR}/backups"
 FUSOS = [("America/Sao_Paulo", "Brasília"), ("America/Manaus", "Manaus"), ("America/Cuiaba", "Cuiabá"), ("America/Recife", "Recife"),
          ("America/Rio_Branco", "Rio Branco"), ("America/Noronha", "Fernando de Noronha")]

@@ -25,6 +25,7 @@ if "/opt/multimidia" not in sys.path:
 
 import ajustes_pc
 import arquivos_pc
+import casa_pc
 import papel_pc
 import sistema_pc
 import ssh_pc
@@ -33,7 +34,7 @@ from sistema_pc import Falha  # mensagem pronta para a tela do PC
 VAR = "/var/lib/multimidia"
 RUN = "/run/som"
 OTA = "/usr/local/sbin/multimidia-ota"
-GRUPOS = {"ha": "casa", "ha_admin": "casa", "frigate": "casa", "mqtt": "casa", "musica": "som", "ytm": "som", "sunshine": "tela",
+GRUPOS = {"frigate": "casa", "mqtt": "casa", "musica": "som", "ytm": "som", "sunshine": "tela",
           "ponte": "tela", "proxmox": "servidor"}
 SEGREDO = re.compile(r"TOKEN|SENHA|PASS|CHAVE")
 
@@ -143,7 +144,7 @@ class Ajustes:
         base = [f"{VAR}/{f}.json" for f in ("barra", "drawer", "inicio", "atalhos", "cameras", "casa", "descanso", "links",
                                             "relogio", "tema", "ajustes", "grade")]
         base += [f"{VAR}/apps.modo", f"{VAR}/tela-resolucao", "/etc/caixinha/mqtt.env"]
-        base += [f"/etc/multimidia/{f}.env" for f in ("ha", "frigate", "proxmox", "conexoes")]
+        base += [f"/etc/multimidia/{f}.env" for f in ("frigate", "proxmox", "conexoes")]
         d = VAR + "/backups"
         os.makedirs(d, exist_ok=True)
         with tarfile.open(os.path.join(d, time.strftime("backup-%Y-%m-%d_%H-%M.tar.gz")), "w:gz") as t:
@@ -686,13 +687,11 @@ def copia_texto(t, acao):
 
 
 def nome_aparelho(d, acao):
-    """Nome dado a um aparelho no app do PC: vale na Casa da caixinha tambem. Vazio volta ao do Home Assistant."""
+    """Nome dado a um aparelho no app do PC: vale na Casa da caixinha tambem. Vazio volta ao original."""
     e, n = str(d.get("id") or ""), " ".join(str(d.get("nome") or "").split())[:40]
     if not re.fullmatch(r"[a-z0-9_]+\.[a-z0-9_]+", e):
         raise Falha("Aparelho inválido")
-    if not acao("faz", f"nome_aparelho {e}={n}"):
-        raise Falha("A tela da caixinha não respondeu")
-    return {"ok": True}
+    return casa_pc.faz({"id": e, "nome": n})
 
 
 # ---------------------------------------------------------------- rotas
@@ -725,7 +724,7 @@ class Mais:
         f = {"/pc/ajustes": self.aj.le, "/pc/preferencias": lambda: ajustes_pc.rota(None, self.cx.acao), "/pc/links": links, "/pc/servicos": servicos, "/pc/arquivos": lambda: lista(p),
              "/pc/ssh": lambda: ssh_pc.le(self.eu(h)), "/pc/ftp": self.ftp.le, "/pc/pessoas": pessoas, "/pc/rede": rede, "/pc/ponte": ponte, "/pc/modelo/baixar": self.baixa.le,
              "/pc/tem": lambda: {"wifi": bool(sistema_pc.placa()), "proxmox": sistema_pc.configurado(), "arquivos2": arquivos_pc.tem(), "ssh": os.path.exists(ssh_pc.PRONTO), "papel": papel_pc.resumo(), "nomes": _json(VAR + "/casa_nomes.json", {})},
-             "/pc/papel": papel_pc.le,
+             "/pc/papel": papel_pc.le, "/pc/casa": lambda: self._casa(q), "/pc/voz": casa_pc.voz,
              "/pc/sistema": sistema_pc.sistema, "/pc/wifi": lambda: sistema_pc.wifi(p == "procura")}.get(rota)
         return self._faz(h, f)
 
@@ -737,10 +736,16 @@ class Mais:
              "/pc/servicos": lambda: salva_servico(str(d.get("id")), d.get("valores") or {}, self.cx.acao),
              "/pc/papel": lambda: papel_pc.muda(d, self.cx.acao), "/pc/texto": lambda: copia_texto(d.get("texto"), self.cx.acao),
              "/pc/nome": lambda: nome_aparelho(d, self.cx.acao),
+             "/pc/casa": lambda: casa_pc.faz(d), "/pc/voz": lambda: casa_pc.voz(d), "/pc/conversa": lambda: casa_pc.conversa(d.get("texto")),
              "/pc/sistema": lambda: sistema_pc.mexe(d), "/pc/wifi": lambda: sistema_pc.muda_wifi(d),
              "/pc/pessoas": lambda: pessoas(d), "/pc/modelo/baixar": lambda: self.baixa.comeca(d.get("modelo")),
              "/pc/arquivos": lambda: mexe(d), "/pc/ssh": lambda: ssh_pc.muda(d, self.eu(h)), "/pc/ftp": lambda: self.ftp.muda(d)}.get(rota)
         return self._faz(h, f)
+
+    @staticmethod
+    def _casa(q):
+        p = urllib.parse.parse_qs(q)
+        return casa_pc.le(p.get("v", [None])[0], int(p.get("espera", ["0"])[0]))
 
     @staticmethod
     def _faz(h, f):

@@ -1,0 +1,31 @@
+[Unit]
+Description=Porta da Alexa: leva o que foi pedido na skill para o Quiron (beta). Parar este servico desliga a Alexa daqui
+After=quiron.service network-online.target
+Wants=network-online.target
+
+[Service]
+# usuario som: o soquete do Quiron so abre para ele. Tudo o mais que esse usuario alcancaria fica escondido
+User=som
+StateDirectory=caixinha-alexa
+StateDirectoryMode=0700
+# ALEXA_SKILL_ID=... (o numero da skill no console da Amazon) e ALEXA_DE=... (o endereco do Nginx Proxy Manager na rede)
+EnvironmentFile=-/etc/caixinha-alexa/skill.env
+# 0 = so ensaia, nao aciona nada
+Environment=ALEXA_AGE=0
+ExecStart=/usr/bin/python3 -B /opt/alexa/porta.py
+Restart=always
+RestartSec=5
+MemoryMax=80M
+TasksMax=60
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+InaccessiblePaths=-/run/som -/run/dispositivos -/run/quiron-voz -/etc/multimidia -/etc/caixinha -/etc/dispositivos -/var/lib/multimidia -/var/lib/dispositivos -/mnt
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,8 +1,5 @@
-// Painel "Casa" da telinha: grade 3x4 de botoes do Home Assistant, busca com teclado e controle de lampada.
-// A logica segue o app Casa do PC (src2/Casa): mesmos icones por tipo, mesma busca (nome, comeco de palavra,
-// iniciais, entity_id), toque = homeassistant/toggle (ou press/turn_on/lock), lampada em HS ou Kelvin.
-//
-// A conversa com o HA (REST, token de longa duracao) roda numa tarefa propria (nucleo 0), para a tela nao travar.
+// Painel "Casa" da telinha: as luzes do Tuya Local em duas colunas, busca com teclado e a pagina da lampada.
+// Quem fala com elas e a caixinha (casa_pc.py). A conversa roda numa tarefa propria (nucleo 0), para a tela nao travar.
 
 #include "casa.h"
 
@@ -27,9 +24,9 @@ LV_FONT_DECLARE(fonte_18);
 LV_FONT_DECLARE(icones_mdi);
 LV_FONT_DECLARE(icones_tela);
 
-#ifndef HA_URL
-#define HA_URL ""
-#define HA_TOKEN ""
+#ifndef CASA_URL
+#define CASA_URL ""
+#define CASA_CHAVE ""
 #endif
 
 extern volatile bool atualizando;  // main.cpp
@@ -42,7 +39,7 @@ static constexpr int POR_PAGINA = 6, MAX_BOTOES = 24;
 
 // ------------------------------------------------------------------ dados
 struct Botao {
-  String eid, nome, estado, unidade, icone, classe;
+  String eid, nome, estado;
   bool ok = false;
   bool temCor = false, temTemp = false, temBrilho = false;
   int kmin = 2700, kmax = 6500, k = 4000, brilho = 100;
@@ -65,10 +62,12 @@ static std::vector<String> nomes;  // nome curto de cada botao ("" = ainda nao b
 static Botao botoes[MAX_BOTOES];
 static std::vector<Ent> lista;  // todas as entidades (para a busca)
 static volatile bool aberta = false;
-static volatile bool pedeReconexao = false;  // botao Reconectar  // a tarefa do HA le isto (nao mexe no LVGL)
-static volatile bool sujo = false, listaPronta = false, pedeLista = false, refrescaJa = false;
+static volatile bool pedeReconexao = false;  // botao Reconectar: a tarefa da Casa le isto
+static volatile bool sujo = false, listaPronta = false, listaFalhou = false, pedeLista = false, refrescaJa = false;
 static volatile uint32_t ignorarAte[MAX_BOTOES];  // depois de um toque, nao desfaz o estado otimista
-static String erroHa;
+static volatile bool semContato = false, avisoNovo = false;  // a caixinha nao responde; ha um recado curto para mostrar
+static String aviso;        // "Cozinha não respondeu": some sozinho
+static uint32_t avisoAte = 0;
 static Preferences prefs;
 
 // ------------------------------------------------------------------ utilidades (portadas do app Casa)
@@ -140,90 +139,16 @@ static const char *icone(const char *nome) {
 
 static String dominio(const String &eid) { return eid.substring(0, eid.indexOf('.')); }
 
-static const char *iconeDominio(const String &dom) {
-  static const char *m[][2] = {{"light", "lightbulb"}, {"switch", "toggle-switch-variant"}, {"fan", "fan"},
-                               {"climate", "thermostat"}, {"media_player", "cast"}, {"cover", "window-shutter"},
-                               {"lock", "lock"}, {"scene", "palette"}, {"script", "script-text"},
-                               {"automation", "robot"}, {"input_boolean", "toggle-switch-outline"},
-                               {"button", "gesture-tap-button"}, {"input_button", "gesture-tap-button"},
-                               {"camera", "cctv"}, {"vacuum", "robot-vacuum"}, {"sensor", "eye"},
-                               {"binary_sensor", "checkbox-blank-circle-outline"}, {"person", "account"},
-                               {"sun", "white-balance-sunny"}, {"weather", "weather-partly-cloudy"},
-                               {"select", "format-list-bulleted"}, {"input_select", "format-list-bulleted"},
-                               {"number", "ray-vertex"}, {"input_number", "ray-vertex"},
-                               {"alarm_control_panel", "shield-home"}, {"siren", "bullhorn"},
-                               {"update", "package-up"}, {"device_tracker", "map-marker"},
-                               {"water_heater", "thermometer"}, {"humidifier", "air-humidifier"},
-                               {"remote", "remote"}, {"valve", "valve"}, {"timer", "timer-outline"},
-                               {"counter", "counter"}, {"group", "google-circles-communities"}};
-  for (auto &p : m)
-    if (dom == p[0]) return p[1];
-  return "help-circle-outline";
-}
-
-static const char *iconeClasse(const String &cls, bool aberto) {
-  static const char *m[][2] = {{"temperature", "thermometer"}, {"humidity", "water-percent"}, {"power", "flash"},
-                               {"energy", "lightning-bolt"}, {"battery", "battery"},
-                               {"illuminance", "brightness-5"}, {"motion", "motion-sensor"}, {"door", "door"},
-                               {"window", "window-closed"}, {"occupancy", "home-account"},
-                               {"presence", "home-account"}, {"moisture", "water"}, {"smoke", "smoke-detector"},
-                               {"connectivity", "wifi"}, {"plug", "power-plug"}, {"outlet", "power-socket-de"},
-                               {"tv", "television"}, {"speaker", "speaker"}, {"garage", "garage"},
-                               {"garage_door", "garage"}, {"gate", "gate"}, {"shutter", "window-shutter"},
-                               {"blind", "blinds"}, {"curtain", "curtains"}, {"pressure", "gauge"}};
-  if (aberto) {
-    if (cls == "door") return "door-open";
-    if (cls == "window") return "window-open";
-    if (cls == "garage" || cls == "garage_door") return "garage-open";
-  }
-  for (auto &p : m)
-    if (cls == p[0]) return p[1];
-  return nullptr;
-}
-
 static const char *iconeDe(const Botao &b) {
-  if (b.icone.startsWith("mdi:")) {
-    const char *i = icone(b.icone.c_str() + 4);
-    if (i) return i;
-  }
-  String dom = dominio(b.eid);
-  if (b.classe.length()) {
-    const char *n = iconeClasse(b.classe, b.estado == "on");
-    if (n) return icone(n);
-  }
-  if (dom == "light" && b.estado == "off") return icone("lightbulb-outline");
-  if (dom == "lock" && b.estado == "unlocked") return icone("lock-open-variant");
-  if (dom == "switch" && b.estado == "off") return icone("toggle-switch-variant-off");
-  const char *i = icone(iconeDominio(dom));
-  return i ? i : icone("help-circle-outline");
-}
-
-static bool aceso(const String &st) {
-  return st == "on" || st == "playing" || st == "open" || st == "unlocked" || st == "home" || st == "heat" ||
-         st == "cool" || st == "auto";
+  return icone(dominio(b.eid) != "light" ? "power" : b.estado == "on" ? "lightbulb" : "lightbulb-outline");
 }
 
 static String textoEstado(const Botao &b) {
-  const String &s = b.estado;
   if (!b.ok) return "…";
-  if (s == "on") return "Ligado";
-  if (s == "off") return "Desligado";
-  if (s == "unavailable") return "Indisponível";
-  if (s == "unknown") return "—";
-  if (s == "playing") return "Tocando";
-  if (s == "paused") return "Pausado";
-  if (s == "idle") return "Ocioso";
-  if (s == "standby") return "Em espera";
-  if (s == "locked") return "Trancado";
-  if (s == "unlocked") return "Destrancado";
-  if (s == "open") return "Aberto";
-  if (s == "closed") return "Fechado";
-  if (s == "home") return "Em casa";
-  if (s == "not_home") return "Fora";
-  if (b.unidade.length()) return s + " " + b.unidade;
-  String d = dominio(b.eid);
-  if (d == "scene" || d == "script" || d == "button" || d == "input_button") return "Tocar para ativar";
-  return s;
+  bool luz = dominio(b.eid) == "light";
+  if (b.estado == "on") return luz ? String("Acesa") + (b.temBrilho ? " · " + String(b.brilho) + "%" : "") : String("Ligada");
+  if (b.estado == "off") return luz ? "Apagada" : "Desligada";
+  return b.estado == "saiu" ? "Saiu da Casa" : "Fora do ar";
 }
 
 static lv_color_t hsvCor(float h, float s) {
@@ -238,25 +163,26 @@ static lv_color_t kelvinCor(int kelvin) {  // mesma aproximacao do app Casa
   return lv_color_make(constrain((int)r, 0, 255), constrain((int)g, 0, 255), constrain((int)b, 0, 255));
 }
 
-// ------------------------------------------------------------------ Home Assistant (tarefa)
-// Uma conexao so com o HA, reaproveitada (keep-alive). Abrir uma conexao nova por pedido esgotava as ~10
-// conexoes do ESP32 (as fechadas ficam um tempo "ocupando a vaga"): MQTT, HA e OTA paravam de conectar.
-static WiFiClient cliHa;
-static HTTPClient httpHa;
+// ------------------------------------------------------------------ a Casa da caixinha (tarefa)
+// Quem conhece as luzes e o Tuya Local, na caixinha. Ela atende na porta 8096 (casa_pc.py), so com a chave da telinha.
+// Uma conexao so, reaproveitada (keep-alive). Abrir uma conexao nova por pedido esgotava as ~10
+// conexoes do ESP32 (as fechadas ficam um tempo "ocupando a vaga"): MQTT, Casa e OTA paravam de conectar.
+static WiFiClient cliCasa;
+static HTTPClient httpCasa;
 
-static int haPost(const String &caminho, const String &corpo, String &resposta) {
-  String url = String(HA_URL);
+static int pede(const String &caminho, const String &corpo, String &resposta) {
+  String url = String(CASA_URL);
   while (url.endsWith("/")) url.remove(url.length() - 1);
-  httpHa.setReuse(true);
-  httpHa.setTimeout(8000);
+  httpCasa.setReuse(true);
+  httpCasa.setTimeout(8000);
   resposta = "";
-  if (!httpHa.begin(cliHa, url + caminho)) return -1;
-  httpHa.addHeader("Authorization", String("Bearer ") + HA_TOKEN);
-  httpHa.addHeader("Content-Type", "application/json");
-  int c = httpHa.POST(corpo);
-  if (c > 0) resposta = httpHa.getString();
-  httpHa.end();  // com setReuse(true) a conexao continua aberta para o proximo pedido
-  if (c <= 0) cliHa.stop();
+  if (!httpCasa.begin(cliCasa, url + caminho)) return -1;
+  httpCasa.addHeader("Authorization", String("Bearer ") + CASA_CHAVE);
+  httpCasa.addHeader("Content-Type", "application/json");
+  int c = httpCasa.POST(corpo);
+  if (c > 0) resposta = httpCasa.getString();
+  httpCasa.end();  // com setReuse(true) a conexao continua aberta para o proximo pedido
+  if (c <= 0) cliCasa.stop();
   return c;
 }
 
@@ -264,9 +190,6 @@ static void leEstado(JsonObject st, Botao &b) {
   JsonObject a = st["a"];
   b.estado = st["s"] | "unknown";
   b.nome = st["n"] | b.eid.c_str();
-  b.unidade = a["unit_of_measurement"] | "";
-  b.icone = a["icon"] | "";
-  b.classe = a["device_class"] | "";
   b.temCor = b.temTemp = b.temBrilho = false;
   for (JsonVariant m : a["supported_color_modes"].as<JsonArray>()) {
     String s = m.as<String>();
@@ -278,7 +201,6 @@ static void leEstado(JsonObject st, Botao &b) {
   b.kmin = a["min_color_temp_kelvin"] | 2700;
   b.kmax = a["max_color_temp_kelvin"] | 6500;
   if (!a["color_temp_kelvin"].isNull()) b.k = a["color_temp_kelvin"];
-  else b.k = (b.kmin + b.kmax) / 2;
   if (!a["hs_color"].isNull()) {
     b.h = a["hs_color"][0];
     b.s = a["hs_color"][1];
@@ -295,93 +217,77 @@ static void leEstado(JsonObject st, Botao &b) {
 static void salva();
 static String consulta;  // texto da busca (so letras/numeros/espaco/_-.), definido ao tocar OK
 
-// Nome curto (como o app Casa): tira o nome do aparelho da frente ("Interruptor Cozinha Lampada Cozinha" ->
-// "Lampada Cozinha"). Trecho de template que define `n` para o estado `s`.
-#define NOME_CURTO                                                                                           \
-  "{% set d = device_attr(s.entity_id, 'name_by_user') or device_attr(s.entity_id, 'name') %}{% set n = s.name %}" \
-  "{% if d and n.startswith(d ~ ' ') %}{% set n = n[(d | length) + 1:] %}{% endif %}"
+static void avisa(const String &t) {  // chamada pela tarefa: quem desenha e o casaLoop()
+  xSemaphoreTake(trava, portMAX_DELAY);
+  aviso = t;
+  xSemaphoreGive(trava);
+  avisoNovo = true;
+}
 
-// Estado de TODOS os botoes num pedido so (template do HA -> JSON so com o que a telinha usa).
+// Uma falha sozinha acontece (Wi-Fi): so conta como "sem contato" na segunda seguida.
+static void contato(int codigo) {
+  static int falhas = 0;
+  falhas = codigo == 200 ? 0 : falhas + 1;
+  bool sem = codigo == 401 || falhas >= 2;
+  if (sem != semContato) sujo = true;
+  semContato = sem;
+}
+
+// Estado de TODOS os botoes num pedido so. A caixinha entende so esta frase (casa_pc.telinha).
 static void baixaEstados(const std::vector<String> &eids) {
-  if (eids.empty()) return;
-  String lista;
-  for (auto &e : eids) lista += (lista.length() ? "," : "") + String("'") + e + "'";
-  String t = "{% set ns = namespace(l=[]) %}{% for e in [" + lista + "] %}{% set s = states[e] %}{% if s %}" NOME_CURTO
-             "{% set a = s.attributes %}"
-             "{% set ns.l = ns.l + [{'e': e, 'n': n, 's': s.state, 'a': {"
-             "'unit_of_measurement': a.get('unit_of_measurement'), 'icon': a.get('icon'),"
-             "'device_class': a.get('device_class'), 'supported_color_modes': a.get('supported_color_modes'),"
-             "'min_color_temp_kelvin': a.get('min_color_temp_kelvin'), 'max_color_temp_kelvin': a.get('max_color_temp_kelvin'),"
-             "'color_temp_kelvin': a.get('color_temp_kelvin'), 'hs_color': a.get('hs_color'),"
-             "'brightness': a.get('brightness'), 'color_mode': a.get('color_mode'), 'rgb_color': a.get('rgb_color')}}] %}"
-             "{% else %}{% set ns.l = ns.l + [{'e': e, 'n': e, 's': 'unavailable', 'a': {}}] %}{% endif %}"
-             "{% endfor %}{{ ns.l | tojson }}";
+  String l;
+  for (auto &e : eids) l += (l.length() ? "," : "") + String("'") + e + "'";
   String r;
-  int c = haPost("/api/template", "{\"template\":\"" + t + "\"}", r);
+  int c = pede("/api/template", eids.empty() ? "{\"template\":\"set q = '-'\"}" : "{\"template\":\"for e in [" + l + "]\"}", r);
+  contato(c);
   if (c != 200) {
-    erroHa = "Home Assistant: erro " + String(c);
-    Serial.printf("[ha] estados: erro %d\n", c);
+    Serial.printf("[casa] estados: erro %d\n", c);
     return;
   }
+  if (eids.empty()) return;
   JsonDocument d;
-  if (deserializeJson(d, r)) {
-    erroHa = "Home Assistant: resposta invalida";
-    return;
-  }
+  if (deserializeJson(d, r)) return;
+  bool trocouNome = false;
   xSemaphoreTake(trava, portMAX_DELAY);
   for (JsonObject o : d.as<JsonArray>()) {
     String eid = o["e"] | "";
     for (size_t i = 0; i < ids.size(); i++) {
       if (ids[i] != eid || millis() < ignorarAte[i]) continue;
-      Botao b;
-      b.eid = eid;
+      Botao b = botoes[i];  // apagada, a caixinha nao conta o brilho: fica o ultimo
       leEstado(o, b);
-      if (i < nomes.size() && nomes[i].length()) b.nome = nomes[i];  // nome salvo (curto ou renomeado)
+      if (nomes.size() < ids.size()) nomes.resize(ids.size());
+      if (b.nome == eid) {  // a caixinha nao conhece mais: fica o ultimo nome que tinha
+        if (nomes[i].length()) b.nome = nomes[i];
+        b.estado = "saiu";
+      } else if (nomes[i] != b.nome) {  // o nome e um so, o do Tuya Local
+        nomes[i] = b.nome;
+        trocouNome = true;
+      }
       botoes[i] = b;
     }
   }
+  if (trocouNome) salva();
   xSemaphoreGive(trava);
   sujo = true;
-  erroHa = "";
 }
 
-static void baixaBusca(String q) {
-  // O HA filtra (sem acento/maiusculas via slugify) e devolve no maximo 40 linhas "entity_id<TAB>nome<TAB>estado".
-  // A lista inteira nao cabe na memoria da placa.
+static void baixaBusca(const String &q) {  // vem uma linha por aparelho: "id<TAB>nome<TAB>estado"
   std::vector<Ent> nova;
-  String t = "{% set q = '" + q + "' | slugify %}{% set ns = namespace(n=0) %}"
-             "{% for s in states %}{% if ns.n < 40 and (q == '' or q in (s.name | slugify) or q in s.entity_id) %}"
-             "{% set ns.n = ns.n + 1 %}" NOME_CURTO "{{ s.entity_id }}\\t{{ n | replace('\\t',' ') }}\\t{{ s.state }}\\n"
-             "{% endif %}{% endfor %}";
-  // "\\t" e "\\n" (barra + letra) sao escapes do JSON: TAB/quebra crus dentro da string invalidam o JSON (HTTP 400)
   String corpo;
-  int c = haPost("/api/template", "{\"template\":\"" + t + "\"}", corpo);
-  if (c == 200) {
-    int ini = 0;
-    while (ini < (int)corpo.length()) {
-      int fim = corpo.indexOf('\n', ini);
-      if (fim < 0) fim = corpo.length();
-      int a = corpo.indexOf('\t', ini), b = a < 0 ? -1 : corpo.indexOf('\t', a + 1);
-      if (a > ini && b > a && b < fim) {
-        Ent x;
-        x.eid = corpo.substring(ini, a);
-        x.nome = corpo.substring(a + 1, b);
-        x.estado = corpo.substring(b + 1, fim);
-        x.estado.trim();
-        nova.push_back(std::move(x));
-      }
-      ini = fim + 1;
-    }
-    Serial.printf("[ha] busca '%s': %u resultados, heap livre %u\n", q.c_str(), (unsigned)nova.size(),
-                  (unsigned)ESP.getFreeHeap());
-    erroHa = "";
-  } else {
-    erroHa = "Busca: erro " + String(c);
-    Serial.printf("[ha] busca: erro %d\n", c);
+  int c = pede("/api/template", "{\"template\":\"set q = '" + q + "'\"}", corpo);
+  contato(c);
+  int ini = 0;
+  while (c == 200 && ini < (int)corpo.length()) {
+    int fim = corpo.indexOf('\n', ini);
+    if (fim < 0) fim = corpo.length();
+    int a = corpo.indexOf('\t', ini), b = a < 0 ? -1 : corpo.indexOf('\t', a + 1);
+    if (a > ini && b > a && b < fim) nova.push_back({corpo.substring(ini, a), corpo.substring(a + 1, b), corpo.substring(b + 1, fim)});
+    ini = fim + 1;
   }
   xSemaphoreTake(trava, portMAX_DELAY);
   lista.swap(nova);
   xSemaphoreGive(trava);
+  listaFalhou = c != 200;
   listaPronta = true;
 }
 
@@ -392,30 +298,36 @@ static void servico(const char *svc, const String &corpo) {
   xQueueSend(fila, &c, 0);
 }
 
-static void tarefaHa(void *) {
+static void tarefaCasa(void *) {
   uint32_t ultima = 0;
   for (;;) {
     Cmd c;
     if (xQueueReceive(fila, &c, pdMS_TO_TICKS(100)) == pdTRUE && WiFi.isConnected() && !atualizando) {
       String r;
-      int code = haPost(String("/api/services/") + c.svc, String(c.corpo), r);
-      Serial.printf("[ha] %s -> %d\n", c.svc, code);
-      if (code != 200) erroHa = "HA recusou: " + String(code);
-      ultima = millis() - 3000;  // estado real logo em seguida (~0,7 s, como o app)
+      int code = pede(String("/api/services/") + c.svc, String(c.corpo), r);
+      Serial.printf("[casa] %s -> %d\n", c.svc, code);
+      if (code != 200) {
+        JsonDocument d;
+        if (code > 0) deserializeJson(d, r);
+        String motivo = d["erro"] | "";  // "Cozinha: não respondeu"
+        avisa(motivo.length() ? motivo : code == 409 ? "Não respondeu" : code == 400 ? "Não dá para fazer isso" : "A caixinha não respondeu");
+        for (auto &x : ignorarAte) x = 0;  // volta ja ao que esta valendo
+      }
+      ultima = millis() - 2700;  // o estado real, logo em seguida
       continue;
     }
     if (atualizando) {  // OTA em andamento: o Wi-Fi fica so para ela
-      cliHa.stop();
+      cliCasa.stop();
       vTaskDelay(pdMS_TO_TICKS(500));
       continue;
     }
     if (pedeReconexao) {
       pedeReconexao = false;
-      cliHa.stop();
+      cliCasa.stop();
     }
-    if (!WiFi.isConnected() || !strlen(HA_URL)) continue;
+    if (!WiFi.isConnected() || !strlen(CASA_URL)) continue;
     if (ESP.getFreeHeap() < 30000) {  // pouca memoria: espera (o Wi-Fi/lwIP precisa de folga)
-      Serial.printf("[ha] pouca memoria (%u), esperando\n", (unsigned)ESP.getFreeHeap());
+      Serial.printf("[casa] pouca memoria (%u), esperando\n", (unsigned)ESP.getFreeHeap());
       vTaskDelay(pdMS_TO_TICKS(1000));
       continue;
     }
@@ -426,7 +338,7 @@ static void tarefaHa(void *) {
       xSemaphoreGive(trava);
       baixaBusca(q);
     }
-    uint32_t intervalo = aberta ? 3500 : 30000;
+    uint32_t intervalo = aberta ? 3500 : 60000;
     if (refrescaJa || millis() - ultima > intervalo) {
       refrescaJa = false;
       ultima = millis();
@@ -466,18 +378,16 @@ static void carrega() {
 }
 
 // ------------------------------------------------------------------ interface
-static lv_obj_t *telaGrade, *grade, *lblPagina, *lblErro;
+static lv_obj_t *telaGrade, *grade, *btPagina, *lblSub, *cartaoSem, *lblSemPor;
 static lv_obj_t *telaBusca, *taBusca, *listaRes, *teclado;
-static lv_obj_t *telaLuz, *lblLuzNome, *btLuzOnOff, *discoCaixa, *discoImg, *pino, *abaCor, *abaTemp, *sliderBri,
-    *lblBri, *gradePresets;
+static lv_obj_t *telaLuz, *lblLuzNome, *lblLuzEst, *btLuzOnOff, *barraBri, *icoBri, *lblBri, *faixaTom, *faixaCor, *pinoTom, *pinoCor, *amostras;
 static lv_obj_t *fundoConfirma, *lblConfirma, *btMenuCor;
 static int renomearIdx = -1;  // >= 0: a tela do teclado esta renomeando este botao
 static lv_obj_t *tiles[POR_PAGINA];
 static int pagina = 0, luzIdx = -1, removerIdx = -1;
-static uint16_t *discoPx;
-static lv_img_dsc_t discoDsc;
 static lv_timer_t *timerEnvio;
-static constexpr int DISCO = 120;  // = tamanho da capa (o buffer e emprestado dela)
+enum Ajuste { BRILHO, TOM, COR };  // o motor aceita um ajuste por pedido
+static Ajuste mexeu = BRILHO;
 
 static lv_obj_t *rotulo(lv_obj_t *pai, const lv_font_t *f, lv_color_t cor, const char *txt) {
   lv_obj_t *l = lv_label_create(pai);
@@ -515,6 +425,40 @@ static lv_obj_t *pilula(lv_obj_t *pai, const char *txt, lv_color_t fundo, lv_opa
   return b;
 }
 
+static lv_obj_t *umaLinha(lv_obj_t *l, int larg) {  // corta com "..." em vez de quebrar
+  lv_obj_set_size(l, larg, lv_obj_get_style_text_font(l, 0)->line_height);
+  lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+  return l;
+}
+
+static void poe(lv_obj_t *l, const char *txt) {  // so redesenha se mudou
+  if (strcmp(lv_label_get_text(l), txt)) lv_label_set_text(l, txt);
+}
+
+static void mostraSe(lv_obj_t *o, bool sim) {
+  if (sim == lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) (sim ? lv_obj_clear_flag : lv_obj_add_flag)(o, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void vidro(lv_obj_t *o) {  // cartao com o fio claro na borda, como os da caixinha
+  lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(o, 1, 0);
+  lv_obj_set_style_border_color(o, BRANCO, 0);
+  lv_obj_set_style_border_opa(o, 34, 0);
+}
+
+static lv_obj_t *titulos(lv_obj_t *h, const char *nome, lv_obj_t **sub) {  // nome da pagina e, embaixo, como ela esta
+  lv_obj_t *c = lv_obj_create(h);
+  lv_obj_remove_style_all(c);
+  lv_obj_set_height(c, 36);
+  lv_obj_set_flex_grow(c, 1);
+  lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t *n = umaLinha(rotulo(c, &fonte_18, BRANCO, nome), LV_PCT(100));
+  lv_obj_set_pos(n, 0, 0);
+  *sub = umaLinha(rotulo(c, &fonte_11, T.t, ""), LV_PCT(100));
+  lv_obj_set_pos(*sub, 0, 22);
+  return n;
+}
+
 static lv_obj_t *botaoVoltar(lv_obj_t *pai, lv_event_cb_t cb) {
   lv_obj_t *b = pilula(pai, IC_VOLTAR, T.c, LV_OPA_COVER, BRANCO, cb);
   lv_obj_set_size(b, 32, 32);
@@ -542,7 +486,6 @@ static void mostra(lv_obj_t *t) {
   for (lv_obj_t *x : {telaGrade, telaBusca, telaLuz})
     if (x != t) lv_obj_add_flag(x, LV_OBJ_FLAG_HIDDEN);
   if (t) {
-    if (lv_obj_has_flag(t, LV_OBJ_FLAG_HIDDEN)) uiEntra(t == telaGrade ? grade : t, 0, 46, 320);
     lv_obj_clear_flag(t, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(t);
     if (t == telaGrade) uiBarraNaFrente();  // na Casa a barra de baixo continua
@@ -555,23 +498,16 @@ static void desenhaGrade();
 static void tocaBotao(int i) {
   xSemaphoreTake(trava, portMAX_DELAY);
   Botao &b = botoes[i];
-  String eid = b.eid, antes = b.estado, dom = dominio(eid);
-  bool ligavel = dom == "light" || dom == "switch" || dom == "fan" || dom == "input_boolean" ||
-                 dom == "automation" || dom == "siren" || dom == "humidifier" || dom == "climate" ||
-                 dom == "media_player" || dom == "cover" || dom == "lock" || dom == "group" || dom == "valve";
-  if (b.ok && ligavel && dom != "cover" && dom != "lock" && dom != "media_player" && dom != "climate") {
-    b.estado = antes == "on" ? "off" : "on";  // resposta imediata; o estado real chega logo depois
-    if (b.estado == "off") b.rgb = -1;
+  bool pode = b.estado == "on" || b.estado == "off";
+  String corpo = "{\"entity_id\":\"" + b.eid + "\"}";
+  if (pode) {
+    b.estado = b.estado == "on" ? "off" : "on";  // resposta imediata; o estado real chega logo depois
+    b.rgb = -1;
     ignorarAte[i] = millis() + 1500;
   }
   xSemaphoreGive(trava);
-  String corpo = "{\"entity_id\":\"" + eid + "\"}";
-  if (dom == "scene" || dom == "script") servico((dom + "/turn_on").c_str(), corpo);
-  else if (dom == "button" || dom == "input_button") servico((dom + "/press").c_str(), corpo);
-  else if (dom == "lock") servico(antes == "locked" ? "lock/unlock" : "lock/lock", corpo);
-  else if (dom == "cover") servico("cover/toggle", corpo);
-  else if (dom == "media_player") servico("media_player/media_play_pause", corpo);
-  else if (ligavel) servico("homeassistant/toggle", corpo);
+  if (!pode) return;
+  servico("homeassistant/toggle", corpo);
   desenhaGrade();
 }
 
@@ -597,65 +533,56 @@ static void eventoTile(lv_event_t *e) {
     removerIdx = i;
     lv_label_set_text(lblConfirma, nome.c_str());
     (luz ? lv_obj_clear_flag : lv_obj_add_flag)(btMenuCor, LV_OBJ_FLAG_HIDDEN);
-    if (lv_obj_has_flag(fundoConfirma, LV_OBJ_FLAG_HIDDEN)) uiEntra(lv_obj_get_child(fundoConfirma, 0), 0, 60, 240);
     lv_obj_clear_flag(fundoConfirma, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(fundoConfirma);
   }
 }
 
+static int paginasCasa() { return max(1, min(MAX_BOTOES / POR_PAGINA, ((int)ids.size() + POR_PAGINA) / POR_PAGINA)); }
+
 static void desenhaGrade() {
-  int n = ids.size();
-  int paginas = max(1, min(MAX_BOTOES / POR_PAGINA, (n + POR_PAGINA) / POR_PAGINA));
+  int n = ids.size(), paginas = paginasCasa(), acesas = 0;
   pagina = min(pagina, paginas - 1);
-  if (paginas > 1) lv_label_set_text_fmt(lblPagina, "%d de %d", pagina + 1, paginas);
-  else lv_label_set_text(lblPagina, "");
+  mostraSe(btPagina, paginas > 1 && !semContato);
+  lv_label_set_text_fmt(lv_obj_get_child(btPagina, 0), "%d de %d", pagina + 1, paginas);
+  mostraSe(cartaoSem, semContato);
+  mostraSe(grade, !semContato);
   xSemaphoreTake(trava, portMAX_DELAY);
+  for (int i = 0; i < n; i++) acesas += botoes[i].ok && botoes[i].estado == "on";
   for (int s = 0; s < POR_PAGINA; s++) {
     lv_obj_t *t = tiles[s];
     lv_obj_t *ic = lv_obj_get_child(t, 0), *nm = lv_obj_get_child(t, 1), *st = lv_obj_get_child(t, 2);
     int i = pagina * POR_PAGINA + s;
-    if (i < n) {
-      Botao &b = botoes[i];
-      bool on = aceso(b.estado);
-      lv_color_t fundo = on ? (b.rgb >= 0 ? lv_color_hex(b.rgb) : ACESO) : T.c;
-      lv_color_t txt = BRANCO;
-      if (on) {
-        uint32_t c = b.rgb >= 0 ? (uint32_t)b.rgb : lv_color_to32(ACESO);
-        float lum = (0.2126f * ((c >> 16) & 255) + 0.7152f * ((c >> 8) & 255) + 0.0722f * (c & 255)) / 255;
-        txt = lum > 0.55f ? TEXTO_ACESO : BRANCO;
-      }
-      lv_obj_set_style_bg_color(t, fundo, 0);
-      lv_obj_clear_flag(t, LV_OBJ_FLAG_HIDDEN);
-      lv_label_set_text(ic, iconeDe(b));
-      lv_label_set_text(nm, b.nome.c_str());
-      lv_label_set_text(st, textoEstado(b).c_str());
-      for (lv_obj_t *x : {ic, nm, st}) lv_obj_set_style_text_color(x, txt, 0);
-      lv_obj_set_style_text_opa(st, 200, 0);
-      lv_obj_clear_flag(nm, LV_OBJ_FLAG_HIDDEN);
-      lv_obj_clear_flag(st, LV_OBJ_FLAG_HIDDEN);
-    } else if (i > n) {  // so um "Adicionar", logo depois do ultimo
-      lv_obj_add_flag(t, LV_OBJ_FLAG_HIDDEN);
-    } else {
-      lv_obj_clear_flag(t, LV_OBJ_FLAG_HIDDEN);
-      lv_obj_set_style_bg_color(t, T.c, 0);
-      lv_label_set_text(ic, icone("plus"));
-      lv_label_set_text(nm, "Adicionar");
-      for (lv_obj_t *x : {ic, nm}) lv_obj_set_style_text_color(x, BRANCO, 0);
-      lv_obj_add_flag(st, LV_OBJ_FLAG_HIDDEN);
-    }
+    mostraSe(t, i <= n && i < MAX_BOTOES);  // so um "Adicionar", logo depois do ultimo
+    if (i > n) continue;
+    bool mais = i == n, on = !mais && botoes[i].estado == "on", fora = !mais && botoes[i].ok && !on && botoes[i].estado != "off";
+    lv_color_t txt = on ? TEXTO_ACESO : fora ? lv_color_mix(T.t, T.c, 150) : BRANCO;
+    lv_obj_set_style_bg_color(t, on ? ACESO : T.c, 0);
+    poe(ic, mais ? icone("plus") : iconeDe(botoes[i]));
+    poe(nm, mais ? "Adicionar" : botoes[i].nome.c_str());
+    if (!mais) poe(st, textoEstado(botoes[i]).c_str());
+    mostraSe(st, !mais);
+    lv_obj_set_y(nm, mais ? 13 : 5);
+    for (lv_obj_t *x : {ic, nm, st}) lv_obj_set_style_text_color(x, txt, 0);
+    lv_obj_set_style_text_color(st, on ? TEXTO_ACESO : fora ? txt : T.t, 0);
   }
+  if (millis() < avisoAte) poe(lblSub, aviso.c_str());
+  else if (semContato) poe(lblSub, "Sem contato");
+  else poe(lblSub, !n ? "Nenhuma luz aqui ainda" : !acesas ? "Tudo apagado" : acesas == 1 ? "1 acesa" : (String(acesas) + " acesas").c_str());
   xSemaphoreGive(trava);
-  lv_label_set_text(lblErro, erroHa.c_str());
 }
 
 static void criaGrade(lv_obj_t *pai) {
   telaGrade = tela(pai);
   lv_obj_t *h = cabecalho(telaGrade, [](lv_event_t *) { mostra(nullptr); });
-  rotulo(h, &fonte_18, BRANCO, "Casa");
-  lblErro = rotulo(h, &fonte_11, lv_color_hex(0xFFB4A8), "");
-  lv_obj_set_flex_grow(lblErro, 1);
-  lv_label_set_long_mode(lblErro, LV_LABEL_LONG_DOT);
-  lblPagina = rotulo(h, &fonte_11, T.t, "");
+  titulos(h, "Casa", &lblSub);
+  btPagina = pilula(h, "", T.c, LV_OPA_COVER, BRANCO, [](lv_event_t *) {  // arrastar tambem troca
+    pagina = (pagina + 1) % paginasCasa();
+    desenhaGrade();
+  });
+  lv_obj_set_height(btPagina, 32);
+  lv_obj_set_style_radius(btPagina, 16, 0);
+  lv_obj_set_ext_click_area(btPagina, 4);
   lv_obj_t *cam = pilula(h, IC_CAMERA, T.c, LV_OPA_COVER, BRANCO, [](lv_event_t *) { uiCamera(); });
   lv_obj_set_size(cam, 32, 32);
   lv_obj_set_style_pad_hor(cam, 0, 0);
@@ -664,11 +591,11 @@ static void criaGrade(lv_obj_t *pai) {
 
   grade = lv_obj_create(telaGrade);
   lv_obj_remove_style_all(grade);
-  lv_obj_set_pos(grade, 8, 40);
-  lv_obj_set_size(grade, 304, 149);
+  lv_obj_set_pos(grade, 8, 42);
+  lv_obj_set_size(grade, 304, 148);
   lv_obj_clear_flag(grade, LV_OBJ_FLAG_SCROLLABLE);
-  static lv_coord_t col[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
-  static lv_coord_t lin[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static lv_coord_t col[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static lv_coord_t lin[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
   lv_obj_set_grid_dsc_array(grade, col, lin);
   lv_obj_set_style_pad_row(grade, 6, 0);
   lv_obj_set_style_pad_column(grade, 6, 0);
@@ -676,44 +603,47 @@ static void criaGrade(lv_obj_t *pai) {
       grade,
       [](lv_event_t *) {
         lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_get_act());
-        int paginas = max(1, min(MAX_BOTOES / POR_PAGINA, ((int)ids.size() + POR_PAGINA) / POR_PAGINA));
-        int era = pagina;
-        if (d == LV_DIR_LEFT && pagina < paginas - 1) pagina++;
+        if (d == LV_DIR_LEFT && pagina < paginasCasa() - 1) pagina++;
         else if (d == LV_DIR_RIGHT && pagina > 0) pagina--;
         else return;
         desenhaGrade();
-        uiEntra(grade, pagina > era ? 150 : -150, 0, 340);
       },
       LV_EVENT_GESTURE, nullptr);
   for (int s = 0; s < POR_PAGINA; s++) {
     lv_obj_t *t = lv_obj_create(grade);
     lv_obj_remove_style_all(t);
-    lv_obj_set_grid_cell(t, LV_GRID_ALIGN_STRETCH, s % 3, 1, LV_GRID_ALIGN_STRETCH, s / 3, 1);
-    lv_obj_set_style_radius(t, 18, 0);
-    uiAperta(t, 3);
-    lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
+    lv_obj_set_grid_cell(t, LV_GRID_ALIGN_STRETCH, s % 2, 1, LV_GRID_ALIGN_STRETCH, s / 2, 1);
+    lv_obj_set_style_radius(t, 15, 0);
+    vidro(t);
     lv_obj_set_style_bg_color(t, T.c, 0);
     lv_obj_set_style_bg_opa(t, 200, LV_STATE_PRESSED);
     lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
     lv_obj_clear_flag(t, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t *ic = rotulo(t, &icones_mdi, BRANCO, "");
-    lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 9);
-    lv_obj_t *nm = rotulo(t, &fonte_11, BRANCO, "");
-    lv_obj_set_width(nm, 92);
-    lv_obj_set_style_text_align(nm, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
-    lv_obj_set_height(nm, 13);
-    lv_obj_align(nm, LV_ALIGN_TOP_MID, 0, 37);
-    lv_obj_t *st = rotulo(t, &fonte_11, BRANCO, "");
-    lv_obj_set_width(st, 92);
-    lv_obj_set_style_text_align(st, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_long_mode(st, LV_LABEL_LONG_DOT);
-    lv_obj_set_height(st, 13);
-    lv_obj_align(st, LV_ALIGN_TOP_MID, 0, 51);
+    lv_obj_align(ic, LV_ALIGN_LEFT_MID, 8, 0);
+    lv_obj_set_pos(umaLinha(rotulo(t, &fonte_14, BRANCO, ""), 106), 39, 5);
+    lv_obj_set_pos(umaLinha(rotulo(t, &fonte_11, T.t, ""), 106), 39, 25);
     lv_obj_add_event_cb(t, eventoTile, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)s);
     lv_obj_add_event_cb(t, eventoTile, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)s);
     tiles[s] = t;
   }
+
+  cartaoSem = lv_obj_create(telaGrade);
+  lv_obj_remove_style_all(cartaoSem);
+  lv_obj_set_pos(cartaoSem, 8, 42);
+  lv_obj_set_size(cartaoSem, 304, 148);
+  lv_obj_clear_flag(cartaoSem, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t *bola = lv_obj_create(cartaoSem);
+  lv_obj_remove_style_all(bola);
+  lv_obj_set_size(bola, 48, 48);
+  lv_obj_set_style_radius(bola, 24, 0);
+  lv_obj_set_style_bg_color(bola, lv_color_hex(0xB5443C), 0);
+  lv_obj_set_style_bg_opa(bola, LV_OPA_COVER, 0);
+  lv_obj_align(bola, LV_ALIGN_TOP_MID, 0, 16);
+  lv_obj_center(rotulo(bola, &icones_tela, BRANCO, IC_SEM_CONTATO));
+  lv_obj_align(rotulo(cartaoSem, &fonte_18, BRANCO, "A caixinha não respondeu"), LV_ALIGN_TOP_MID, 0, 74);
+  lblSemPor = rotulo(cartaoSem, &fonte_14, T.t, "Tentando de novo sozinha…");
+  lv_obj_align(lblSemPor, LV_ALIGN_TOP_MID, 0, 102);
 
   // menu ao segurar um botao: Cor e brilho (lampadas) / Renomear / Remover; tocar fora fecha
   fundoConfirma = lv_obj_create(pai);  // fora da grade: cobre tambem a barra de baixo
@@ -729,32 +659,46 @@ static void criaGrade(lv_obj_t *pai) {
       },
       LV_EVENT_CLICKED, nullptr);
   lv_obj_t *c = lv_obj_create(fundoConfirma);
-  lv_obj_set_size(c, 284, 100);
+  lv_obj_remove_style_all(c);
+  lv_obj_set_size(c, 260, LV_SIZE_CONTENT);
   lv_obj_center(c);
-  lv_obj_set_style_bg_color(c, T.c, 0);
-  lv_obj_set_style_border_width(c, 0, 0);
-  lv_obj_set_style_radius(c, 24, 0);
+  lv_obj_set_style_bg_color(c, T.f, 0);
+  vidro(c);
+  lv_obj_set_style_radius(c, 22, 0);
+  lv_obj_set_style_pad_all(c, 10, 0);
+  lv_obj_set_style_pad_row(c, 6, 0);
+  lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
   lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE);
-  lblConfirma = rotulo(c, &fonte_14, BRANCO, "");
-  lv_obj_set_width(lblConfirma, 230);
-  lv_label_set_long_mode(lblConfirma, LV_LABEL_LONG_WRAP);
-  lv_obj_set_style_text_align(lblConfirma, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(lblConfirma, LV_ALIGN_TOP_MID, 0, 0);
-  lv_obj_t *l = lv_obj_create(c);
-  lv_obj_remove_style_all(l);
-  lv_obj_set_size(l, LV_PCT(100), 30);
-  lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, 0);
-  lv_obj_set_flex_flow(l, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(l, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  btMenuCor = pilula(l, "Cor e brilho", ACESO, LV_OPA_COVER, TEXTO_ACESO, [](lv_event_t *) {
+  lv_obj_t *topo = lv_obj_create(c);
+  lv_obj_remove_style_all(topo);
+  lv_obj_set_size(topo, LV_PCT(100), 32);
+  lv_obj_clear_flag(topo, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+  lblConfirma = umaLinha(rotulo(topo, &fonte_18, BRANCO, ""), 192);
+  lv_obj_align(lblConfirma, LV_ALIGN_LEFT_MID, 6, 0);
+  lv_obj_t *x = pilula(topo, IC_FECHAR, T.c, LV_OPA_COVER, BRANCO, [](lv_event_t *) { lv_obj_add_flag(fundoConfirma, LV_OBJ_FLAG_HIDDEN); });
+  lv_obj_set_size(x, 32, 32);
+  lv_obj_set_style_pad_hor(x, 0, 0);
+  lv_obj_set_style_radius(x, 16, 0);
+  lv_obj_set_style_text_font(lv_obj_get_child(x, 0), &icones_tela, 0);
+  lv_obj_align(x, LV_ALIGN_RIGHT_MID, 0, 0);
+  auto opcao = [c](const char *ic, const char *txt, bool forte, lv_event_cb_t cb) {
+    lv_obj_t *b = pilula(c, ic, forte ? ACESO : T.c, LV_OPA_COVER, forte ? TEXTO_ACESO : BRANCO, cb);
+    lv_obj_set_size(b, LV_PCT(100), 38);
+    lv_obj_set_style_radius(b, 19, 0);
+    lv_obj_set_style_text_font(lv_obj_get_child(b, 0), &icones_tela, 0);
+    lv_obj_align(lv_obj_get_child(b, 0), LV_ALIGN_LEFT_MID, 3, 0);
+    lv_obj_align(rotulo(b, &fonte_14, forte ? TEXTO_ACESO : BRANCO, txt), LV_ALIGN_LEFT_MID, 34, 0);
+    return b;
+  };
+  btMenuCor = opcao(IC_PALETA, "Cor e brilho", true, [](lv_event_t *) {
     lv_obj_add_flag(fundoConfirma, LV_OBJ_FLAG_HIDDEN);
     if (removerIdx >= 0) abreLuz(removerIdx);
   });
-  pilula(l, "Renomear", BRANCO, 40, BRANCO, [](lv_event_t *) {
+  opcao(IC_EDITAR, "Trocar o nome", false, [](lv_event_t *) {
     lv_obj_add_flag(fundoConfirma, LV_OBJ_FLAG_HIDDEN);
     if (removerIdx >= 0) abreRenomear(removerIdx);
   });
-  pilula(l, "Remover", lv_color_hex(0xD6453D), LV_OPA_COVER, BRANCO, [](lv_event_t *) {
+  opcao(IC_TIRAR, "Tirar daqui", false, [](lv_event_t *) {
     xSemaphoreTake(trava, portMAX_DELAY);
     if (removerIdx >= 0 && removerIdx < (int)ids.size()) {
       ids.erase(ids.begin() + removerIdx);
@@ -814,7 +758,11 @@ static void refazResultados() {
   }
   lv_obj_clean(listaRes);
   if (!listaPronta) {
-    rotulo(listaRes, &fonte_14, BRANCO, pedeLista || consulta.length() ? "Buscando…" : "Digite e toque em OK para buscar.");
+    rotulo(listaRes, &fonte_14, BRANCO, "Buscando…");
+    return;
+  }
+  if (listaFalhou) {
+    rotulo(listaRes, &fonte_14, lv_color_hex(0xFFB4A8), "A caixinha não respondeu.");
     return;
   }
   String q = lv_textarea_get_text(taBusca);
@@ -826,11 +774,12 @@ static void refazResultados() {
   xSemaphoreTake(trava, portMAX_DELAY);
   for (size_t i = 0; i < lista.size(); i++) {
     int p = buscaPontua(q, lista[i].nome, lista[i].eid);
+    if (std::find(ids.begin(), ids.end(), lista[i].eid) != ids.end()) continue;  // ja esta na Casa
     if (p > 0) res.push_back({p, (int)i});
   }
   std::stable_sort(res.begin(), res.end(), [](const Par &a, const Par &b) { return a.pts > b.pts; });
   int total = res.size();
-  for (int k = 0; k < (int)res.size() && k < 10; k++) {
+  for (int k = 0; k < (int)res.size() && k < 14; k++) {
     Ent &x = lista[res[k].idx];
     lv_obj_t *b = lv_btn_create(listaRes);
     lv_obj_set_size(b, LV_PCT(100), 34);
@@ -849,8 +798,8 @@ static void refazResultados() {
     lv_obj_set_width(n, 250);
     lv_label_set_long_mode(n, LV_LABEL_LONG_DOT);
     lv_obj_align(n, LV_ALIGN_TOP_LEFT, 30, 3);
-    String sub = x.eid + " · " + x.estado;
-    lv_obj_t *s = rotulo(b, &fonte_11, T.t, sub.c_str());
+    tmp.ok = true;
+    lv_obj_t *s = rotulo(b, &fonte_11, T.t, textoEstado(tmp).c_str());
     lv_obj_set_width(s, 250);
     lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
     lv_obj_align(s, LV_ALIGN_BOTTOM_LEFT, 30, -3);
@@ -883,8 +832,8 @@ static void refazResultados() {
         b, [](lv_event_t *e) { delete (String *)lv_event_get_user_data(e); }, LV_EVENT_DELETE, guardado);
   }
   xSemaphoreGive(trava);
-  if (!total) rotulo(listaRes, &fonte_14, BRANCO, "Nada encontrado.");
-  else if (total > 10) rotulo(listaRes, &fonte_11, T.t, (String(total) + " resultado(s) — digite mais para filtrar").c_str());
+  if (!total) rotulo(listaRes, &fonte_14, BRANCO, q.length() ? "Nada novo com esse nome." : "Todas as luzes já estão aqui.");
+  else if (total > 14) rotulo(listaRes, &fonte_11, T.t, "Há mais. Toque em cima e escreva o nome.");
 }
 
 
@@ -994,6 +943,13 @@ static void aplicaYtResultados() {
   if (!modoYt) return;
   JsonDocument d;
   if (deserializeJson(d, json)) return;
+  // a caixinha responde a todos no mesmo topico: resposta atrasada, ou da busca de outra tela, nao troca esta lista
+  if (consulta != (d["q"] | "")) return;
+  if (d["abrindo"] | false) {  // o app estava fechado: a resposta vem depois
+    lv_obj_clean(listaRes);
+    rotulo(listaRes, &fonte_14, BRANCO, "Abrindo o YT Music…");
+    return;
+  }
   lista.clear();
   for (JsonObject o : d["itens"].as<JsonArray>()) {
     Ent x;
@@ -1041,6 +997,7 @@ static void criaBusca(lv_obj_t *pai) {
   lv_obj_set_flex_flow(listaRes, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(listaRes, 4, 0);
   lv_obj_set_scroll_dir(listaRes, LV_DIR_VER);
+  lv_obj_clear_flag(listaRes, LV_OBJ_FLAG_SCROLL_ELASTIC);
 
   teclado = lv_btnmatrix_create(telaBusca);
   lv_obj_set_size(teclado, 320, 164);  // teclas ~37 px de altura (a lista so aparece depois do OK)
@@ -1079,17 +1036,22 @@ static void criaBusca(lv_obj_t *pai) {
           ajustaMapa();
           return;
         }
-        if (t == "OK" && renomearIdx >= 0) {  // renomear: guarda o nome na placa
-          String nome = lv_textarea_get_text(taBusca);
+        if (t == "OK" && renomearIdx >= 0) {  // o nome e um so: troca no Tuya Local e vale em todas as telas
+          String nome = lv_textarea_get_text(taBusca), seguro;
           nome.trim();
+          for (char ch : nome) {
+            if (ch == '"' || ch == '\\') seguro += '\\';
+            seguro += ch;
+          }
+          String corpo;
           xSemaphoreTake(trava, portMAX_DELAY);
-          if (nome.length() && renomearIdx < (int)ids.size()) {
-            if (nomes.size() < ids.size()) nomes.resize(ids.size());
-            nomes[renomearIdx] = nome;
+          if (nome.length() && renomearIdx < (int)ids.size() && nome != botoes[renomearIdx].nome) {
             botoes[renomearIdx].nome = nome;
-            salva();
+            ignorarAte[renomearIdx] = millis() + 4000;
+            corpo = "{\"entity_id\":\"" + ids[renomearIdx] + "\",\"nome\":\"" + seguro + "\"}";
           }
           xSemaphoreGive(trava);
+          if (corpo.length()) servico("casa/nome", corpo);
           renomearIdx = -1;
           desenhaGrade();
           mostra(telaGrade);
@@ -1107,7 +1069,7 @@ static void criaBusca(lv_obj_t *pai) {
           refazResultadosYt();
           return;
         }
-        if (t == "OK") {  // so agora pergunta ao HA (nada de recarregar a cada letra)
+        if (t == "OK") {  // so agora pergunta a caixinha (nada de recarregar a cada letra)
           String q = semAcento(lv_textarea_get_text(taBusca)), limpo;
           for (char ch : q)
             if (isalnum((unsigned char)ch) || ch == ' ' || ch == '_' || ch == '-' || ch == '.') limpo += ch;
@@ -1153,89 +1115,63 @@ static void abreRenomear(int i) {
   mostra(telaBusca);
 }
 
-static void abreBusca() {
+static void abreBusca() {  // sao poucas luzes: ja mostra todas; tocar em cima abre o teclado
   modoYt = false;
   renomearIdx = -1;
-  lv_textarea_set_placeholder_text(taBusca, "Nome ou iniciais");
+  lv_textarea_set_placeholder_text(taBusca, "Nome da luz");
   lv_textarea_set_text(taBusca, "");
   numeros = false;
   ajustaMapa();
-  mostraTeclado(true);
+  mostraTeclado(false);
   xSemaphoreTake(trava, portMAX_DELAY);
   consulta = "";
   lista.clear();
   xSemaphoreGive(trava);
   listaPronta = false;
+  pedeLista = true;
   refazResultados();
   mostra(telaBusca);
 }
 
 // ---- lampada
-static lv_color_t corPrevia(const Botao &b) { return b.modoCor ? hsvCor(b.h, b.s) : kelvinCor(b.k); }
+static constexpr int PINO = 28, MARGEM = 4;
 
-// Cores em ponto flutuante (0..255) para o pontilhado: arredondar direto para as 65 mil cores da tela fazia
-// degraus ("faixas") bem visiveis nos degrades suaves.
-static void hsvF(float h, float s, float &r, float &g, float &b) {  // v = 1
-  float c = s, hh = fmodf(h, 360) / 60, x = c * (1 - fabsf(fmodf(hh, 2) - 1)), m = 1 - c;
-  float rr = 0, gg = 0, bb = 0;
-  if (hh < 1) rr = c, gg = x;
-  else if (hh < 2) rr = x, gg = c;
-  else if (hh < 3) gg = c, bb = x;
-  else if (hh < 4) gg = x, bb = c;
-  else if (hh < 5) rr = x, bb = c;
-  else rr = c, bb = x;
-  r = (rr + m) * 255, g = (gg + m) * 255, b = (bb + m) * 255;
+static void corDaFaixa(bool tom, float v, int *c) {  // de 0 a 255, em vermelho, verde e azul
+  if (tom) {
+    static const uint8_t P[3][3] = {{0xFF, 0xB0, 0x55}, {0xFF, 0xF3, 0xDF}, {0xBC, 0xD6, 0xFF}};  // as mesmas das outras telas
+    int i = v < .5f ? 0 : 1;
+    float t = v * 2 - i;
+    for (int k = 0; k < 3; k++) c[k] = P[i][k] + (P[i + 1][k] - P[i][k]) * t;
+  } else {
+    float h = v * 6;
+    c[0] = constrain((fabsf(h - 3) - 1) * 255, 0.0f, 255.0f);
+    c[1] = constrain((2 - fabsf(h - 2)) * 255, 0.0f, 255.0f);
+    c[2] = constrain((2 - fabsf(h - 4)) * 255, 0.0f, 255.0f);
+  }
 }
 
-static void kelvinF(float kelvin, float &r, float &g, float &b) {  // mesma aproximacao do app Casa
-  float t = kelvin / 100;
-  r = t <= 66 ? 255 : 329.698727446f * powf(t - 60, -0.1332047592f);
-  g = t <= 66 ? 99.4708025861f * logf(t) - 161.1195681661f : 288.1221695283f * powf(t - 60, -0.0755148492f);
-  b = t >= 66 ? 255 : (t <= 19 ? 0 : 138.5177312231f * logf(t - 10) - 305.0447927307f);
-  r = constrain(r, 0.0f, 255.0f), g = constrain(g, 0.0f, 255.0f), b = constrain(b, 0.0f, 255.0f);
-}
-
-static uint16_t rgb565Pontilhado(float r, float g, float b, int x, int y) {  // Bayer 4x4
-  static const uint8_t M[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
-  float lim = (M[y & 3][x & 3] + 0.5f) / 16;
-  int r5 = min(31, (int)(r * 31 / 255 + lim)), g6 = min(63, (int)(g * 63 / 255 + lim)), b5 = min(31, (int)(b * 31 / 255 + lim));
-  return (r5 << 11) | (g6 << 5) | b5;
-}
-
-static void desenhaDisco(const Botao &b) {
-  const float R = DISCO / 2.0f;
-  for (int y = 0; y < DISCO; y++) {
-    for (int x = 0; x < DISCO; x++) {
-      float dx = x + 0.5f - R, dy = y + 0.5f - R, cr, cg, cb;
-      if (b.modoCor) {
-        float r = sqrtf(dx * dx + dy * dy) / R;
-        float h = atan2f(-dy, dx) * 180 / PI;  // vermelho a direita, como no HA
-        if (h < 0) h += 360;
-        hsvF(h, min(1.0f, r), cr, cg, cb);
-      } else {  // temperatura: quente embaixo, fria em cima (vai um pouco alem dos limites: mais contraste)
-        float t = 1 - (float)y / (DISCO - 1);
-        kelvinF(b.kmin - 500 + (b.kmax - b.kmin + 1500) * t, cr, cg, cb);
-      }
-      discoPx[y * DISCO + x] = rgb565Pontilhado(cr, cg, cb, x, y);
+static void desenhaFaixa(lv_event_t *e) {  // pontas redondas e lisas, sem guardar imagem
+  lv_draw_ctx_t *dc = lv_event_get_draw_ctx(e);
+  bool tom = lv_event_get_target(e) == faixaTom;
+  lv_area_t a;
+  lv_obj_get_coords(lv_event_get_target(e), &a);
+  const lv_area_t *c = dc->clip_area, *b = dc->buf_area;
+  int x1 = max(c->x1, a.x1), x2 = min(c->x2, a.x2), y1 = max(c->y1, a.y1), y2 = min(c->y2, a.y2), w = lv_area_get_width(b);
+  float larg = lv_area_get_width(&a), r = lv_area_get_height(&a) / 2.0f, meio = a.y1 + r;
+  for (int x = x1; x <= x2; x++) {
+    float px = x - a.x1 + .5f, d = px < r ? r - px : px > larg - r ? px - (larg - r) : 0;
+    int n[3];
+    corDaFaixa(tom, constrain((px - MARGEM - PINO / 2) / (larg - 2 * MARGEM - PINO), 0.0f, 1.0f), n);
+    for (int y = y1; y <= y2; y++) {
+      static const uint8_t M[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+      int m = M[y & 3][x & 3];  // pontilhado: sem ele, as 65 mil cores da tela fazem degraus
+      lv_color_t k = lv_color_make(min(255, n[0] + m / 2), min(255, n[1] + m / 4), min(255, n[2] + m / 2));
+      lv_color_t *q = (lv_color_t *)dc->buf + (y - b->y1) * w + (x - b->x1);
+      float dy = y + .5f - meio, dentro = d > 0 ? r + .5f - sqrtf(d * d + dy * dy) : 1;
+      if (dentro >= 1) *q = k;
+      else if (dentro > 0) *q = lv_color_mix(k, *q, dentro * 255);
     }
   }
-  lv_img_set_src(discoImg, &discoDsc);
-  lv_obj_invalidate(discoImg);
-}
-
-static void posicionaPino(const Botao &b) {
-  float R = DISCO / 2.0f - 8, cx, cy;
-  if (b.modoCor) {
-    float a = b.h * PI / 180, r = b.s / 100 * R;
-    cx = DISCO / 2.0f + cosf(a) * r;
-    cy = DISCO / 2.0f - sinf(a) * r;
-  } else {
-    float t = (float)(b.k - b.kmin) / max(1, b.kmax - b.kmin);
-    cx = DISCO / 2.0f;
-    cy = 8 + (1 - t) * (DISCO - 16);
-  }
-  lv_obj_set_pos(pino, (int)cx - 9, (int)cy - 9);
-  lv_obj_set_style_bg_color(pino, corPrevia(b), 0);
 }
 
 static void atualizaLuz() {
@@ -1243,43 +1179,38 @@ static void atualizaLuz() {
   xSemaphoreTake(trava, portMAX_DELAY);
   Botao b = botoes[luzIdx];
   xSemaphoreGive(trava);
-  lv_label_set_text(lblLuzNome, b.nome.c_str());
-  lv_label_set_text(lv_obj_get_child(btLuzOnOff, 0), b.estado == "on" ? "Desligar" : "Ligar");
-  lv_obj_set_style_bg_color(abaCor, b.modoCor ? ACESO : BRANCO, 0);
-  lv_obj_set_style_bg_opa(abaCor, b.modoCor ? LV_OPA_COVER : 30, 0);
-  lv_obj_set_style_text_color(lv_obj_get_child(abaCor, 0), b.modoCor ? TEXTO_ACESO : BRANCO, 0);
-  lv_obj_set_style_bg_color(abaTemp, !b.modoCor ? ACESO : BRANCO, 0);
-  lv_obj_set_style_bg_opa(abaTemp, !b.modoCor ? LV_OPA_COVER : 30, 0);
-  lv_obj_set_style_text_color(lv_obj_get_child(abaTemp, 0), !b.modoCor ? TEXTO_ACESO : BRANCO, 0);
-  (b.temCor ? lv_obj_clear_flag : lv_obj_add_flag)(abaCor, LV_OBJ_FLAG_HIDDEN);
-  (b.temTemp ? lv_obj_clear_flag : lv_obj_add_flag)(abaTemp, LV_OBJ_FLAG_HIDDEN);
-  (b.temCor || b.temTemp ? lv_obj_clear_flag : lv_obj_add_flag)(discoCaixa, LV_OBJ_FLAG_HIDDEN);
-  lv_slider_set_value(sliderBri, b.brilho, LV_ANIM_OFF);
-  lv_obj_set_style_bg_color(sliderBri, corPrevia(b), LV_PART_INDICATOR);
-  lv_label_set_text_fmt(lblBri, "Brilho %d%%", b.brilho);
-  posicionaPino(b);
+  bool on = b.estado == "on";
+  poe(lblLuzNome, b.nome.c_str());
+  poe(lblLuzEst, millis() < avisoAte ? aviso.c_str() : semContato ? "A caixinha não respondeu" : textoEstado(b).c_str());
+  poe(lv_obj_get_child(btLuzOnOff, 0), on ? "Apagar" : "Acender");
+  lv_slider_set_value(barraBri, on ? b.brilho : 0, LV_ANIM_OFF);
+  lv_obj_set_style_text_color(icoBri, on && b.brilho > 15 ? TEXTO_ACESO : BRANCO, 0);
+  lv_obj_set_style_text_color(lblBri, on && b.brilho > 90 ? TEXTO_ACESO : BRANCO, 0);
+  poe(lblBri, on ? (String(b.brilho) + "%").c_str() : "Apagada");
+  int curso = 300 - 2 * MARGEM - PINO;
+  mostraSe(faixaTom, b.temTemp);
+  mostraSe(faixaCor, b.temCor);
+  mostraSe(amostras, b.temCor);
+  mostraSe(pinoTom, on && !b.modoCor);
+  mostraSe(pinoCor, on && b.modoCor);
+  lv_obj_set_x(pinoTom, MARGEM + curso * constrain((b.k - b.kmin) / (float)max(1, b.kmax - b.kmin), 0.0f, 1.0f));
+  lv_obj_set_x(pinoCor, MARGEM + curso * constrain(b.h / 360, 0.0f, 1.0f));
+  lv_obj_set_style_bg_color(pinoCor, hsvCor(b.h, 100), 0);
 }
 
-static void enviaLuz(bool ligar) {  // mesma chamada do app Casa (light/turn_on com brilho + hs ou kelvin)
+static void enviaLuz(bool so_ligar = false, bool liga = true) {  // um ajuste por pedido: o que a pessoa mexeu
   if (luzIdx < 0) return;  // sem lampada aberta: nunca tocar em botoes[-1]
   xSemaphoreTake(trava, portMAX_DELAY);
   Botao &b = botoes[luzIdx];
-  String corpo;
-  if (ligar) {
-    corpo = "{\"entity_id\":\"" + b.eid + "\",\"brightness_pct\":" + String(b.brilho);
-    if (b.temCor && b.modoCor) corpo += ",\"hs_color\":[" + String(b.h, 1) + "," + String(b.s, 1) + "]";
-    else if (b.temTemp) corpo += ",\"color_temp_kelvin\":" + String(b.k);
-    corpo += "}";
-    b.estado = "on";
-    b.rgb = b.modoCor ? (int32_t)(lv_color_to32(hsvCor(b.h, b.s)) & 0xFFFFFF) : -1;
-  } else {
-    corpo = "{\"entity_id\":\"" + b.eid + "\"}";
-    b.estado = "off";
-    b.rgb = -1;
-  }
-  ignorarAte[luzIdx] = millis() + 2000;
+  String corpo = "{\"entity_id\":\"" + b.eid + "\"";
+  if (!so_ligar) corpo += mexeu == BRILHO ? ",\"brightness_pct\":" + String(b.brilho)
+                          : mexeu == TOM  ? ",\"color_temp_kelvin\":" + String(b.k)
+                                          : ",\"hs_color\":[" + String((int)b.h) + ",100]";
+  corpo += "}";
+  b.estado = liga ? "on" : "off";
+  ignorarAte[luzIdx] = millis() + 2500;
   xSemaphoreGive(trava);
-  servico(ligar ? "light/turn_on" : "light/turn_off", corpo);
+  servico(liga ? "light/turn_on" : "light/turn_off", corpo);
   atualizaLuz();
 }
 
@@ -1287,217 +1218,141 @@ static void agendaEnvio() {  // enquanto arrasta: no maximo 4x por segundo
   if (!timerEnvio) {
     timerEnvio = lv_timer_create(
         [](lv_timer_t *t) {
-          enviaLuz(true);
           lv_timer_del(t);
           timerEnvio = nullptr;
+          enviaLuz();
         },
         250, nullptr);
   }
 }
 
-static void toqueDisco(lv_event_t *e) {
-  if (luzIdx < 0) return;  // sem lampada aberta: nunca tocar em botoes[-1]
+static bool podeMexer() {
+  if (luzIdx < 0) return false;
+  xSemaphoreTake(trava, portMAX_DELAY);
+  bool ok = botoes[luzIdx].estado == "on" || botoes[luzIdx].estado == "off";
+  xSemaphoreGive(trava);
+  return ok;
+}
+
+static void aplicaAjuste(Ajuste o, float v, bool soltou) {
+  if (!podeMexer()) return atualizaLuz();
+  xSemaphoreTake(trava, portMAX_DELAY);
+  Botao &b = botoes[luzIdx];
+  b.estado = "on";
+  if (o == BRILHO) b.brilho = max(1, (int)v);
+  else b.modoCor = o == COR;
+  if (o == TOM) b.k = b.kmin + (b.kmax - b.kmin) * v;
+  if (o == COR) b.h = v * 359;
+  ignorarAte[luzIdx] = millis() + 2500;
+  xSemaphoreGive(trava);
+  if (timerEnvio && (soltou || mexeu != o)) lv_timer_del(timerEnvio), timerEnvio = nullptr;
+  mexeu = o;
+  atualizaLuz();
+  if (soltou) enviaLuz();
+  else agendaEnvio();
+}
+
+static void toqueFaixa(lv_event_t *e) {
+  lv_obj_t *f = lv_event_get_target(e);
+  lv_event_code_t c = lv_event_get_code(e);
   lv_point_t p;
   lv_indev_get_point(lv_indev_get_act(), &p);
   lv_area_t a;
-  lv_obj_get_coords(discoCaixa, &a);
-  float dx = p.x - a.x1 - DISCO / 2.0f, dy = p.y - a.y1 - DISCO / 2.0f, R = DISCO / 2.0f;
-  xSemaphoreTake(trava, portMAX_DELAY);
-  Botao &b = botoes[luzIdx];
-  if (b.modoCor) {
-    float h = atan2f(-dy, dx) * 180 / PI;
-    b.h = h < 0 ? h + 360 : h;
-    b.s = min(100.0f, sqrtf(dx * dx + dy * dy) / (R - 8) * 100);
-  } else {
-    float t = 1 - constrain((p.y - a.y1 - 8) / (float)(DISCO - 16), 0.0f, 1.0f);
-    b.k = b.kmin + (b.kmax - b.kmin) * t;
-  }
-  xSemaphoreGive(trava);
-  atualizaLuz();
-  if (lv_event_get_code(e) == LV_EVENT_RELEASED) {
-    if (timerEnvio) lv_timer_del(timerEnvio), timerEnvio = nullptr;
-    enviaLuz(true);
-  } else {
-    agendaEnvio();
-  }
+  lv_obj_get_coords(f, &a);
+  aplicaAjuste(f == faixaTom ? TOM : COR, constrain((p.x - a.x1 - MARGEM - PINO / 2) / (float)(300 - 2 * MARGEM - PINO), 0.0f, 1.0f),
+               c != LV_EVENT_PRESSING);
 }
 
-static void mudaModo(bool cor) {
-  if (luzIdx < 0) return;  // sem lampada aberta: nunca tocar em botoes[-1]
-  xSemaphoreTake(trava, portMAX_DELAY);
-  Botao b = botoes[luzIdx];
-  botoes[luzIdx].modoCor = cor;
-  b.modoCor = cor;
-  xSemaphoreGive(trava);
-  desenhaDisco(b);
-  atualizaLuz();
-}
-
-static void refazPresets(const Botao &b) {
-  lv_obj_clean(gradePresets);
-  struct P {
-    bool temp;
-    int a, s;
-  };
-  std::vector<P> ps;  // os mesmos "favoritos" do app Casa
-  if (b.temTemp)
-    for (float f : {0.0f, 0.3f, 0.6f, 1.0f}) ps.push_back({true, (int)(b.kmin + (b.kmax - b.kmin) * f), 0});
-  if (b.temCor)
-    for (auto hs : {std::make_pair(220, 50), std::make_pair(275, 45), std::make_pair(300, 40), std::make_pair(8, 70)})
-      ps.push_back({false, hs.first, hs.second});
-  for (auto &p : ps) {
-    lv_obj_t *o = lv_btn_create(gradePresets);
-    lv_obj_set_size(o, 24, 24);
-    lv_obj_set_style_radius(o, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_shadow_width(o, 0, 0);
-    lv_obj_set_style_border_width(o, 1, 0);
-    lv_obj_set_style_border_color(o, BRANCO, 0);
-    lv_obj_set_style_border_opa(o, 60, 0);
-    lv_obj_set_style_bg_color(o, p.temp ? kelvinCor(p.a) : hsvCor(p.a, p.s), 0);
-    lv_obj_add_event_cb(
-        o,
-        [](lv_event_t *e) {
-          if (luzIdx < 0) return;
-          uint32_t v = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
-          bool temp = v >> 31;
-          xSemaphoreTake(trava, portMAX_DELAY);
-          Botao &b = botoes[luzIdx];
-          bool mudou = b.modoCor == temp;
-          if (temp) {
-            b.modoCor = false;
-            b.k = v & 0xFFFF;
-          } else {
-            b.modoCor = true;
-            b.h = (v >> 8) & 0x1FF;
-            b.s = v & 0xFF;
-          }
-          Botao copia = b;
-          xSemaphoreGive(trava);
-          if (mudou) desenhaDisco(copia);
-          enviaLuz(true);
-        },
-        LV_EVENT_CLICKED, (void *)(uintptr_t)(p.temp ? (0x80000000u | (uint32_t)p.a) : (((uint32_t)p.a << 8) | p.s)));
-  }
+static lv_obj_t *criaFaixa(int y, lv_obj_t **pino, lv_color_t borda) {
+  lv_obj_t *f = lv_obj_create(telaLuz);
+  lv_obj_remove_style_all(f);
+  lv_obj_set_pos(f, 10, y);
+  lv_obj_set_size(f, 300, 36);
+  lv_obj_clear_flag(f, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(f, LV_OBJ_FLAG_PRESS_LOCK);
+  lv_obj_add_event_cb(f, desenhaFaixa, LV_EVENT_DRAW_MAIN, nullptr);
+  for (lv_event_code_t c : {LV_EVENT_PRESSING, LV_EVENT_RELEASED}) lv_obj_add_event_cb(f, toqueFaixa, c, nullptr);
+  *pino = lv_obj_create(f);
+  lv_obj_remove_style_all(*pino);
+  lv_obj_set_size(*pino, PINO, PINO);
+  lv_obj_set_y(*pino, MARGEM);
+  lv_obj_set_style_radius(*pino, PINO / 2, 0);
+  lv_obj_set_style_border_width(*pino, 4, 0);
+  lv_obj_set_style_border_color(*pino, borda, 0);
+  lv_obj_clear_flag(*pino, LV_OBJ_FLAG_CLICKABLE);
+  return f;
 }
 
 static void criaLuz(lv_obj_t *pai) {
   telaLuz = tela(pai);
   lv_obj_t *h = cabecalho(telaLuz, [](lv_event_t *) {
+    if (timerEnvio) lv_timer_del(timerEnvio), timerEnvio = nullptr, enviaLuz();  // o ultimo ajuste nao se perde
     luzIdx = -1;
-    discoPx = nullptr;
-    capaDevolvida();
     mostra(telaGrade);
     desenhaGrade();
   });
-  lblLuzNome = rotulo(h, &fonte_14, BRANCO, "");
-  lv_obj_set_flex_grow(lblLuzNome, 1);
-  lv_label_set_long_mode(lblLuzNome, LV_LABEL_LONG_DOT);
-  // Ligar <-> Desligar (o texto acompanha o estado)
-  btLuzOnOff = pilula(h, "Ligar", BRANCO, LV_OPA_COVER, lv_color_hex(0x0D2F86), [](lv_event_t *) {
-    if (luzIdx < 0) return;
+  lblLuzNome = titulos(h, "", &lblLuzEst);
+  btLuzOnOff = pilula(h, "Acender", T.c, LV_OPA_COVER, BRANCO, [](lv_event_t *) {
+    if (!podeMexer()) return;
     xSemaphoreTake(trava, portMAX_DELAY);
     bool on = botoes[luzIdx].estado == "on";
     xSemaphoreGive(trava);
-    enviaLuz(!on);
+    if (timerEnvio) lv_timer_del(timerEnvio), timerEnvio = nullptr;
+    enviaLuz(true, !on);
   });
-  lv_obj_set_width(btLuzOnOff, 74);
+  lv_obj_set_size(btLuzOnOff, 84, 32);
+  lv_obj_set_style_radius(btLuzOnOff, 16, 0);
+  lv_obj_set_style_text_font(lv_obj_get_child(btLuzOnOff, 0), &fonte_14, 0);
 
-  discoCaixa = lv_obj_create(telaLuz);
-  lv_obj_remove_style_all(discoCaixa);
-  lv_obj_set_size(discoCaixa, DISCO, DISCO);
-  lv_obj_set_pos(discoCaixa, 10, 46 + (240 - 46 - DISCO) / 2 - 10);
-  lv_obj_set_style_radius(discoCaixa, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_clip_corner(discoCaixa, true, 0);
-  lv_obj_clear_flag(discoCaixa, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_add_flag(discoCaixa, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(discoCaixa, toqueDisco, LV_EVENT_PRESSING, nullptr);
-  lv_obj_add_event_cb(discoCaixa, toqueDisco, LV_EVENT_RELEASED, nullptr);
-  discoImg = lv_img_create(discoCaixa);
-  lv_obj_set_pos(discoImg, 0, 0);
-  pino = lv_obj_create(discoCaixa);
-  lv_obj_remove_style_all(pino);
-  lv_obj_set_size(pino, 18, 18);
-  lv_obj_set_style_radius(pino, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_bg_opa(pino, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_width(pino, 3, 0);
-  lv_obj_set_style_border_color(pino, BRANCO, 0);
-  lv_obj_clear_flag(pino, LV_OBJ_FLAG_CLICKABLE);
-  discoDsc.header.always_zero = 0;
-  discoDsc.header.cf = LV_IMG_CF_TRUE_COLOR;
-  discoDsc.header.w = DISCO;
-  discoDsc.header.h = DISCO;
-  discoDsc.data_size = DISCO * DISCO * 2;
+  barraBri = lv_slider_create(telaLuz);
+  lv_obj_remove_style_all(barraBri);
+  lv_obj_set_pos(barraBri, 10, 48);
+  lv_obj_set_size(barraBri, 300, 42);
+  lv_slider_set_range(barraBri, 0, 100);
+  for (lv_part_t pt : {LV_PART_MAIN, LV_PART_INDICATOR}) {
+    lv_obj_set_style_radius(barraBri, 21, pt);
+    lv_obj_set_style_bg_opa(barraBri, LV_OPA_COVER, pt);
+    lv_obj_set_style_bg_color(barraBri, pt == LV_PART_MAIN ? T.c : ACESO, pt);
+  }
+  icoBri = rotulo(barraBri, &icones_tela, BRANCO, IC_BRILHO);
+  lv_obj_align(icoBri, LV_ALIGN_LEFT_MID, 13, 0);
+  lblBri = rotulo(barraBri, &fonte_14, BRANCO, "");
+  lv_obj_align(lblBri, LV_ALIGN_RIGHT_MID, -14, 0);
+  // So "valor mudou" e "soltou": com LV_EVENT_ALL os eventos internos chegavam com a tela fechada
+  for (lv_event_code_t c : {LV_EVENT_VALUE_CHANGED, LV_EVENT_RELEASED})
+    lv_obj_add_event_cb(barraBri, [](lv_event_t *e) { aplicaAjuste(BRILHO, lv_slider_get_value(barraBri), lv_event_get_code(e) == LV_EVENT_RELEASED); }, c, nullptr);
 
-  lv_obj_t *dir = lv_obj_create(telaLuz);
-  lv_obj_remove_style_all(dir);
-  lv_obj_set_pos(dir, 150, 52);
-  lv_obj_set_size(dir, 160, 180);
-  lv_obj_set_flex_flow(dir, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_style_pad_row(dir, 12, 0);
-  lv_obj_clear_flag(dir, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_t *abas = lv_obj_create(dir);
-  lv_obj_remove_style_all(abas);
-  lv_obj_set_size(abas, LV_PCT(100), 24);
-  lv_obj_set_flex_flow(abas, LV_FLEX_FLOW_ROW);
-  lv_obj_set_style_pad_column(abas, 4, 0);
-  abaCor = pilula(abas, "Cor", ACESO, LV_OPA_COVER, TEXTO_ACESO, [](lv_event_t *) { mudaModo(true); });
-  abaTemp = pilula(abas, "Temperatura", BRANCO, 30, BRANCO, [](lv_event_t *) { mudaModo(false); });
-  lv_obj_set_flex_grow(abaCor, 1);
-  lv_obj_set_flex_grow(abaTemp, 2);
+  faixaTom = criaFaixa(100, &pinoTom, TEXTO_ACESO);
+  faixaCor = criaFaixa(146, &pinoCor, BRANCO);
+  lv_obj_set_style_bg_opa(pinoCor, LV_OPA_COVER, 0);
 
-  sliderBri = lv_slider_create(dir);
-  lv_obj_set_size(sliderBri, LV_PCT(100), 26);
-  lv_slider_set_range(sliderBri, 1, 100);
-  lv_obj_set_style_radius(sliderBri, 13, LV_PART_MAIN);
-  lv_obj_set_style_radius(sliderBri, 13, LV_PART_INDICATOR);
-  lv_obj_set_style_bg_color(sliderBri, BRANCO, LV_PART_MAIN);
-  lv_obj_set_style_bg_opa(sliderBri, 36, LV_PART_MAIN);
-  lv_obj_set_style_bg_opa(sliderBri, LV_OPA_TRANSP, LV_PART_KNOB);
-  lv_obj_set_style_pad_all(sliderBri, 0, LV_PART_KNOB);
-  lv_obj_set_style_shadow_width(sliderBri, 0, LV_PART_KNOB);
-  lblBri = rotulo(sliderBri, &fonte_11, lv_color_hex(0x2B2410), "");
-  lv_obj_align(lblBri, LV_ALIGN_LEFT_MID, 10, 0);
-  lv_obj_add_event_cb(
-      sliderBri,
-      [](lv_event_t *e) {
-        // So "valor mudou" e "soltou". Com LV_EVENT_ALL os eventos internos do LVGL (tamanho, estilo, desenho)
-        // chegavam com a tela fechada (luzIdx = -1) e escreviam em botoes[-1], corrompendo a memoria vizinha.
-        lv_event_code_t c = lv_event_get_code(e);
-        if (luzIdx < 0 || (c != LV_EVENT_VALUE_CHANGED && c != LV_EVENT_RELEASED)) return;
-        xSemaphoreTake(trava, portMAX_DELAY);
-        botoes[luzIdx].brilho = lv_slider_get_value(sliderBri);
-        xSemaphoreGive(trava);
-        if (c == LV_EVENT_RELEASED) {
-          if (timerEnvio) lv_timer_del(timerEnvio), timerEnvio = nullptr;
-          enviaLuz(true);
-        } else {
-          atualizaLuz();
-          agendaEnvio();
-        }
-      },
-      LV_EVENT_ALL, nullptr);
-
-  gradePresets = lv_obj_create(dir);
-  lv_obj_remove_style_all(gradePresets);
-  lv_obj_set_size(gradePresets, LV_PCT(100), 60);
-  lv_obj_set_flex_flow(gradePresets, LV_FLEX_FLOW_ROW_WRAP);
-  lv_obj_set_flex_align(gradePresets, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_row(gradePresets, 10, 0);
-  lv_obj_clear_flag(gradePresets, LV_OBJ_FLAG_SCROLLABLE);
+  amostras = lv_obj_create(telaLuz);
+  lv_obj_remove_style_all(amostras);
+  lv_obj_set_pos(amostras, 10, 194);
+  lv_obj_set_size(amostras, 300, 36);
+  lv_obj_set_flex_flow(amostras, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(amostras, 5, 0);
+  lv_obj_clear_flag(amostras, LV_OBJ_FLAG_SCROLLABLE);
+  static const struct { uint32_t cor; int8_t h; } CORES[] = {{0xFF5252, 0}, {0xFF9800, 10}, {0xFFEB3B, 15}, {0x4CAF50, 34}, {0x26C6DA, 52},
+                                                            {0x448AFF, 61}, {0x9C5CFF, 72}, {0xFFFFFF, -1}};  // as mesmas das outras telas
+  for (auto &k : CORES) {
+    lv_obj_t *o = lv_btn_create(amostras);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_height(o, 34);
+    lv_obj_set_flex_grow(o, 1);
+    lv_obj_set_style_radius(o, 17, 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_opa(o, 170, LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(o, lv_color_hex(k.cor), 0);
+    lv_obj_add_event_cb(o, [](lv_event_t *e) {
+      int h = (int)(intptr_t)lv_event_get_user_data(e);
+      aplicaAjuste(h < 0 ? TOM : COR, h < 0 ? .6f : h / 100.0f, true);  // branca: luz neutra
+    }, LV_EVENT_CLICKED, (void *)(intptr_t)k.h);
+  }
 }
 
 static void abreLuz(int i) {
-  // A roda de cores usa emprestado o espaco da capa da musica (120x120, 28,8 KB): reservar memoria propria
-  // deixava o Wi-Fi sem folga. Ao sair, a capa e pedida de novo ao MQTT.
-  discoPx = capaEmprestada();
-  if (!discoPx) return;
-  discoDsc.data = (const uint8_t *)discoPx;
   luzIdx = i;
-  xSemaphoreTake(trava, portMAX_DELAY);
-  Botao b = botoes[i];
-  xSemaphoreGive(trava);
-  desenhaDisco(b);
-  refazPresets(b);
   atualizaLuz();
   mostra(telaLuz);
 }
@@ -1519,12 +1374,10 @@ void casaCria(lv_obj_t *t) {
   desenhaGrade();
 }
 
-// prioridade 0 (a mesma da tarefa ociosa): ler/ordenar a lista grande do HA nao pode deixar o nucleo 0
-// sem a tarefa ociosa por segundos (o watchdog reiniciava a placa ao abrir a busca)
-void casaInicia() { xTaskCreatePinnedToCore(tarefaHa, "ha", 12288, nullptr, tskIDLE_PRIORITY, nullptr, 0); }
+// prioridade 0 (a mesma da tarefa ociosa): nao pode deixar o nucleo 0 sem ela por segundos (o watchdog reinicia a placa)
+void casaInicia() { xTaskCreatePinnedToCore(tarefaCasa, "casa", 12288, nullptr, tskIDLE_PRIORITY, nullptr, 0); }
 
 void casaAbre() {
-  if (!strlen(HA_URL)) erroHa = "Configure HA_URL e HA_TOKEN";
   refrescaJa = true;
   desenhaGrade();
   mostra(telaGrade);
@@ -1538,7 +1391,18 @@ bool casaAberta() {
 void casaLoop() {
   static bool listaVista = false;
   aberta = casaAberta();
-  if (ytChegou) aplicaYtResultados();
+  // com o dedo na lista os resultados novos esperam: trocar as linhas debaixo dele tocava outra musica
+  if (ytChegou) {
+    lv_indev_t *d = lv_indev_get_next(nullptr);
+    if (!d || d->proc.state != LV_INDEV_STATE_PRESSED) aplicaYtResultados();
+  }
+  if (avisoNovo) {
+    avisoNovo = false;
+    avisoAte = millis() + 4000;
+    sujo = true;
+  }
+  static bool tinhaAviso = false;
+  if ((millis() < avisoAte) != tinhaAviso) tinhaAviso = !tinhaAviso, sujo = true;
   if (sujo) {
     sujo = false;
     if (!lv_obj_has_flag(telaGrade, LV_OBJ_FLAG_HIDDEN)) desenhaGrade();
@@ -1550,9 +1414,7 @@ void casaLoop() {
   }
 }
 
-bool casaLuzAberta() { return luzIdx >= 0; }
-
-void casaReconecta() {  // botao Reconectar: a tarefa do HA abre uma conexao nova e busca os estados ja
+void casaReconecta() {  // botao Reconectar: a tarefa da Casa abre uma conexao nova e busca os estados ja
   pedeReconexao = true;
   refrescaJa = true;
 }

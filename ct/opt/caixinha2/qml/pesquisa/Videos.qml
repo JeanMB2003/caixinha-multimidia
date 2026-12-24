@@ -17,5 +17,5 @@ Item { id: v; property string tipo: "musica"; signal abriu()
                 Txt { width: parent.width; text: q.d.t; tam: 16; font.weight: Font.DemiBold; wrapMode: Text.Wrap; maximumLineCount: v.mus1 ? 1 : 2 } Txt { width: parent.width; text: q.d.a || q.d.sub || ""; tam: 13.5; opacity: .75 } }
             Redondo { visible: v.mus1; icone: "queue_music"; tam: 44; anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; onTocou: mus.toca(q.d.id, false) } } }
     Column { visible: !!v.estado; anchors.centerIn: parent; spacing: 14
-        Txt { anchors.horizontalCenter: parent.horizontalCenter; tam: 17; text: ({ buscando: "Buscando…", nada: "Não achei nada", fechado: "Abra o YT Music para buscar músicas", erro: "A busca falhou, tente de novo" })[v.estado] || "" }
+        Txt { anchors.horizontalCenter: parent.horizontalCenter; tam: 17; text: ({ buscando: "Buscando…", nada: "Não achei nada", abrindo: "Abrindo o YT Music…", fechado: "O YT Music não abriu", erro: "A busca falhou, tente de novo" })[v.estado] || "" }
         BotaoTexto { visible: v.estado === "fechado"; anchors.horizontalCenter: parent.horizontalCenter; destaque: true; texto: "Abrir o YT Music"; onTocou: { v.abriu(); raiz.mostra("ytmusic", "cheia") } } } }

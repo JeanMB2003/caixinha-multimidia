@@ -1,4 +1,4 @@
-"""Por onde o som sai (servico caixinha-bt), nivel do microfone e o "Quíron ouvindo" (Home Assistant)."""
+"""Por onde o som sai (servico caixinha-bt), nivel do microfone e o "Quíron ouvindo" (programa de voz)."""
 import json
 import re
 import subprocess
@@ -17,6 +17,8 @@ def _limpa(n):
     return re.sub(r"[^a-z0-9]", "", n.lower())
 
 
+MIC = "caixinha_mic"      # pelo nome: a entrada padrao do sistema e o proprio som da caixa (monitor), e o controle mexia nela
+
 class Som(QObject):
     mudou = Signal()
     _na_tela = Signal(object)
@@ -25,7 +27,7 @@ class Som(QObject):
         super().__init__(cx)
         self.cx, self.wd, self._s, self._mic, self._lendo = cx, wd, [], -1, False
         self._na_tela.connect(lambda f: f() and self.mudou.emit(), Qt.QueuedConnection)
-        wd.casaMudou.connect(self.mudou)
+        wd.vozMudou.connect(self.mudou)
 
     @Slot()
     def le(self):
@@ -45,7 +47,7 @@ class Som(QObject):
                       for p in d.get("pareados", []) if p["mac"] != con.get("mac")]
             except (OSError, ValueError, KeyError) as e:
                 print("som:", type(e).__name__, flush=True)
-            r = subprocess.run(["pactl", "get-source-volume", "@DEFAULT_SOURCE@"], capture_output=True, text=True)
+            r = subprocess.run(["pactl", "get-source-volume", MIC], capture_output=True, text=True)
             if x := re.search(r"(\d+)%", r.stdout):
                 m = int(x.group(1))
             self._na_tela.emit(lambda: self._chegou(s, m))
@@ -81,18 +83,18 @@ class Som(QObject):
     @Slot(int)
     def poeMic(self, v):
         self._mic = max(0, min(100, v))
-        subprocess.Popen(["pactl", "set-source-volume", "@DEFAULT_SOURCE@", f"{self._mic}%"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen(["pactl", "set-source-volume", MIC, f"{self._mic}%"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.mudou.emit()
 
     def _mudo(self):
-        return (self.wd.casa.ha.estados.get(MUDO) or {}).get("state")
+        return (self.wd.casa.voz.estados.get(MUDO) or {}).get("state")
 
     @Slot(bool)
     def poeKronos(self, v):
         if self._mudo() is None:
             return self.cx.aviso.emit("O Quíron não respondeu")
-        self.wd.casa.ha.otimista(MUDO, state="off" if v else "on")
-        self.wd.casa.ha.servico("switch/turn_" + ("off" if v else "on"), {"entity_id": MUDO})
+        self.wd.casa.voz.otimista(MUDO, state="off" if v else "on")
+        self.wd.casa.voz.servico("switch/turn_" + ("off" if v else "on"), {"entity_id": MUDO})
         self.mudou.emit()
 
     saidas = Property("QVariantList", lambda s: s._s, notify=mudou)

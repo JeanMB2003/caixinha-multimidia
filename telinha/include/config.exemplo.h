@@ -4,7 +4,7 @@
 #define WIFI_SSID "minha-rede"
 #define WIFI_SENHA "senha-do-wifi"
 
-// Broker MQTT do Home Assistant (o mesmo de /etc/caixinha/mqtt.env na caixinha)
+// Servidor de mensagens da caixinha: o endereco dela na rede (usuario e senha os de /etc/caixinha/mqtt.env)
 #define MQTT_HOST "192.168.0.10"
 #define MQTT_PORTA 1883
 #define MQTT_USUARIO "usuario"
@@ -28,6 +28,6 @@
 #define TOQUE_Y_MIN 240
 #define TOQUE_Y_MAX 3800
 
-// Home Assistant (painel Casa): endereco e token de longa duracao (Perfil > Seguranca > Tokens)
-#define HA_URL "http://homeassistant.local:8123"
-#define HA_TOKEN "cole-o-token-aqui"
+// Casa: a caixinha atende na porta 8096. A chave fica nela, em /var/lib/multimidia/telinha/casa.chave (16 letras ou mais)
+#define CASA_URL "http://192.168.0.10:8096"
+#define CASA_CHAVE "a mesma de casa.chave"

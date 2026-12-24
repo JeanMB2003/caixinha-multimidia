@@ -1,4 +1,4 @@
-// Alertas do Home Assistant: o aparelho, quando avisa e se abre a câmera ou só um aviso
+// Alertas da casa: o aparelho, quando avisa e se abre a câmera ou só um aviso
 const regraAberta = new Set(), MINUTOS = [[0, 'Na hora'], [1, '1 min'], [5, '5 min'], [10, '10 min'], [30, '30 min']];
 function alertasHA() {
   const r = est.config.haRegras, res = el('div', { class: 'pilha' }), poe = (l) => mudaEDesenha({ haRegras: l }), ok = est.ha.estado === 'conectado';
@@ -11,6 +11,6 @@ function alertasHA() {
       on && ab ? el('div', { class: 'pilha recuo' }, el('div', { class: 'linha quebra junta' }, pilula('Quando ligar ou abrir', !sumiu, () => troca({ quando: '', min: 0 })), pilula('Quando parar de responder', sumiu, () => troca({ quando: 'sumiu', min: 5 }))),
         el('div', { class: 'linha quebra junta' }, nota(sumiu ? 'Depois de' : 'Avisar'), MINUTOS.filter(([v]) => v || !sumiu).map(([v, t]) => pilula(t, min === v, () => troca({ min: v })))), el('div', { class: 'linha quebra' }, pip && est.cameras.length ? [nota('Câmera'), sel] : null, el('span', { class: 'cresce' }), bt('Tirar este alerta', () => { regraAberta.delete(x.id); poe(r.filter((_, j) => j !== i)); }, 'lixo'))) : null];
   };
-  return cartao(el('h2', {}, 'Home Assistant'), r.length ? null : nota(ok ? 'Escolha um aparelho para ser avisado quando ele ligar, abrir ou parar de responder.' : 'Conecte o Home Assistant na tela Casa'), r.map(linha),
+  return cartao(el('h2', {}, casaDe()), r.length ? null : nota(ok ? 'Escolha um aparelho para ser avisado quando ele ligar, abrir ou parar de responder.' : `Conecte ${oDaCasa()} na tela Casa`), r.map(linha),
     ok ? busca('Adicionar aparelho', '', async (q) => { const l = q.trim() ? (await app.casaBusca(q)).filter((i) => !r.some((x) => x.id === i.id) && !/^(scene|script|button|sensor|input_button)\./.test(i.id)).slice(0, 6) : []; res.replaceChildren(...l.map((i) => item(iconeDe(i), i.nome, i.area || i.texto, botao('plus', 'Adicionar ' + i.nome, () => { regraAberta.add(i.id); poe([...r, { id: i.id, camera: '', som: false }]); })))); }) : null, res);
 }

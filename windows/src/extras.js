@@ -1,8 +1,7 @@
 // Funções das páginas Arquivos, IA local, Extensão e Ajustes. main.js liga cada uma no lugar.
-const ext = require('./extensao');
+const ext = require('./extensao'), { Fala } = require('./fala');
 const { app, dialog, shell, globalShortcut, BrowserWindow } = require('electron'), fs = require('node:fs'), path = require('node:path'), { execFile } = require('node:child_process');
 const REPO = 'JeanMB2003/caixinha-multimidia', RAMOS = ['main', 'caixinha-2.0-beta'], CRU = (r) => `https://raw.githubusercontent.com/${REPO}/${r}/`; // vale a versão mais nova entre a estável e a beta
-const VOZ = { volume: 'number.caixinha_voz_mic_volume', agc: 'number.caixinha_voz_mic_auto_gain', ruido: 'select.caixinha_voz_mic_noise_suppression', mudo: 'switch.caixinha_voz_mute', palavra: 'select.caixinha_voz_wake_word', sens: 'number.caixinha_voz_wake_word_1_sensitivity', fim: 'select.caixinha_voz_deteccao_de_fim_de_fala', pensa: 'switch.caixinha_voz_thinking_sound' };
 
 module.exports = ({ trata, cx, ha, cfg, conta, guarda, ligaHA, avisa, estado, abreFlut, simples, screen, mudou }) => {
   // ---- ícones dos apps da caixinha (o caminho fica lá; aqui chega só a imagem)
@@ -12,52 +11,37 @@ module.exports = ({ trata, cx, ha, cfg, conta, guarda, ligaHA, avisa, estado, ab
     const b = await cx.pede('GET', '/pc/app-icone?p=' + encodeURIComponent(id), { bruto: true }), url = `data:image/${b[0] === 0x89 ? 'png' : 'svg+xml'};base64,` + b.toString('base64'); icones.set(id, url); return url;
   });
   trata('cxPessoas', (_e, d) => cx.pede(d ? 'POST' : 'GET', '/pc/pessoas', { dados: d, ms: 20000 }));
-  trata('cxBaixa', (_e, m) => cx.pede(m ? 'POST' : 'GET', '/pc/modelo/baixar', { dados: m ? { modelo: m } : undefined }));
 
-  // ---- voz da caixinha: as entidades dela no Home Assistant
-  trata('voz', () => Object.fromEntries(Object.entries(VOZ).map(([k, id]) => { const v = ha.st.get(id); return [k, v && !['unavailable', 'unknown'].includes(v.s) ? { v: v.s, ops: v.a.options } : null]; })));
-  trata('vozPoe', async (_e, k, v) => {
-    const id = VOZ[k]; if (!id || !ha.st.has(id)) throw new Error('A voz da caixinha não está no Home Assistant'); const d = id.split('.')[0];
-    if (d === 'number') await ha.servico('number', 'set_value', id, { value: Number(v) }); else if (d === 'select') await ha.servico('select', 'select_option', id, { option: String(v) }); else await ha.servico('switch', v ? 'turn_on' : 'turn_off', id);
-  });
-  let conv = null, convEm = 0;
+  // ---- voz da caixinha e conversa por texto: quem responde é o Quíron, na caixinha
+  trata('voz', () => cx.pede('GET', '/pc/voz', { ms: 20000 }));
+  trata('vozPoe', (_e, k, v) => cx.pede('POST', '/pc/voz', { dados: { k, v } }));
   trata('conversa', async (_e, texto) => {
     texto = String(texto || '').trim().slice(0, 500); if (!texto) throw new Error('Escreva um pedido');
-    const p = await ha.manda({ type: 'assist_pipeline/pipeline/list' }), a = p.pipelines.find((x) => x.id === p.preferred_pipeline) || p.pipelines[0]; if (!a) throw new Error('O Home Assistant não tem assistente de voz');
-    if (Date.now() - convEm > 300000) conv = null;
-    const r = await ha.manda({ type: 'conversation/process', text: texto, language: a.conversation_language || a.language, agent_id: a.conversation_engine, ...(conv ? { conversation_id: conv } : {}) }, 90000); conv = r.conversation_id; convEm = Date.now();
-    return { texto: (((r.response || {}).speech || {}).plain || {}).speech || 'Feito', erro: (r.response || {}).response_type === 'error' };
+    return cx.pede('POST', '/pc/conversa', { dados: { texto }, ms: 95000 });
   });
 
   // ---- assistente com o microfone deste PC. O áudio só sai daqui entre "chamar" e o fim da frase
   let vozW = null, sessao = null;
   const diz = (x) => { if (vozW && !vozW.isDestroyed()) vozW.webContents.send('novidade', { tipo: 'voz', ...x }); };
-  const paraVoz = () => { const s = sessao; sessao = null; if (s) { s.fim(); ha.ouvintes.delete(s.id); } };
+  const paraVoz = () => { const s = sessao; sessao = null; if (s) { clearTimeout(s.t); s.fim(); } };
   async function chama(antes) { // antes: o que a pessoa já falou logo depois do nome
     if (sessao) { paraVoz(); if (vozW && !vozW.isDestroyed()) vozW.hide(); return false; }
-    if (ha.estado !== 'conectado') throw new Error('Conecte o Home Assistant primeiro');
+    if (cx.estado !== 'conectada') throw new Error(cfg().d.semCaixinha || !cfg().d.caixinha ? 'O assistente precisa de uma caixinha' : 'A caixinha não está conectada');
     const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, l = Math.min(760, a.width - 40);
     const w = vozW && !vozW.isDestroyed() ? vozW : (vozW = simples({ width: l, height: 236, resizable: false, focusable: true, fullscreenable: false, transparent: true, backgroundColor: '#00000000', roundedCorners: false }, 'voz.html'));
     await w.pronta; if (w.isDestroyed()) return false; w.setBounds({ x: Math.round(a.x + (a.width - l) / 2), y: a.y + a.height - 236 - 12, width: l, height: 236 });
-    const s = (sessao = { id: 0, tubo: null, espera: antes ? [...antes] : [], doNome: !!antes, acabou: false, fim() { if (this.acabou) return; this.acabou = true; if (this.tubo !== null) ha.bytes(Buffer.from([this.tubo])); } }); w.showInactive();
+    const s = (sessao = { doNome: !!antes, acabou: false, fim() { this.acabou = true; } }); w.showInactive();
     diz({ fase: 'ouvindo', mic: cfg().d.kronos.mic, saida: cfg().d.kronos.saida });
     const erro = (t) => { if (sessao !== s) return; diz({ fase: 'erro', texto: t }); paraVoz(); };
-    try {
-      if (Date.now() - convEm > 300000) conv = null;
-      s.id = await ha.assina({ type: 'assist_pipeline/run', start_stage: 'stt', end_stage: 'tts', input: { sample_rate: 16000 }, timeout: 90, ...(conv ? { conversation_id: conv } : {}) }, (ev) => {
-        if (sessao !== s) return; const d = ev.data || {};
-        if (ev.type === 'run-start') { s.tubo = (d.runner_data || {}).stt_binary_handler_id ?? null; for (const b of s.espera) ha.bytes(Buffer.concat([Buffer.from([s.tubo]), b])); s.espera = []; }
-        if (ev.type === 'stt-vad-end' || ev.type === 'stt-end') { s.fim(); diz({ fase: 'pensando', texto: ((d.stt_output || {}).text || '').trim() }); }
-        if (ev.type === 'intent-end') { const o = d.intent_output || {}; conv = o.conversation_id || conv; convEm = Date.now(); s.resposta = (((o.response || {}).speech || {}).plain || {}).speech || 'Feito'; }
-        if (ev.type === 'tts-end') { const u = (d.tts_output || {}).url || ''; diz({ fase: 'falando', texto: s.resposta || '', url: /^https?:/.test(u) ? u : cfg().d.ha + u }); }
-        if (ev.type === 'error') erro({ 'stt-no-text-recognized': 'Chame de novo e fale mais perto.', 'stt-stream-failed': 'A voz não chegou ao assistente.' }[d.code] || d.message || 'O assistente não respondeu.');
-        if (ev.type === 'run-end') { ha.ouvintes.delete(s.id); s.acabou = true; }
-      });
-    } catch (e) { erro(e.message); }
-    return true;
+    // aqui se percebe o fim da frase; a caixinha entende, pede ao Quíron e devolve a voz
+    s.fala = new Fala(async (pcm) => {
+      clearTimeout(s.t); s.acabou = true; if (!pcm) return erro('Chame de novo e fale mais perto.'); diz({ fase: 'pensando', texto: '' });
+      try { const r = await cx.pede('PUT', '/pc/fala', { foto: pcm, ms: 120000 }); if (sessao !== s) return; diz({ fase: 'falando', texto: r.texto, url: r.som ? 'data:audio/wav;base64,' + r.som : '' }); sessao = null; } catch (e) { erro(e.message); }
+    });
+    s.t = setTimeout(() => s.fala.acaba(), 16000); for (const b of antes || []) s.fala.poe(b); return true; // o microfone pode nem chegar a abrir
   }
   trata('vozChama', () => chama());
-  const audio = (x) => { const s = sessao; if (!s || s.acabou || x.length > 65536) return false; if (s.tubo === null) { if (s.espera.length < 200) s.espera.push(x); } else ha.bytes(Buffer.concat([Buffer.from([s.tubo]), x])); return true; };
+  const audio = (x) => { const s = sessao; if (!s || s.acabou || x.length > 65536) return false; s.fala.poe(x); return true; };
   trata('vozAudio', (_e, b) => { if (sessao) sessao.doNome = false; return audio(Buffer.from(b)); });
   // ---- chamar pelo nome (nome.js). Só vale com a caixinha em uso: é dela que vem o endereço do servidor de IA
   let nomeW = null;
@@ -66,7 +50,7 @@ module.exports = ({ trata, cx, ha, cfg, conta, guarda, ligaHA, avisa, estado, ab
     abre() { nomeW = simples({ width: 200, height: 100, focusable: false }, 'nome.html'); nomeW.webContents.setBackgroundThrottling(false); }, fecha() { if (nomeW && !nomeW.isDestroyed()) nomeW.destroy(); nomeW = null; },
     acordou: (d) => chama(d).catch(() => {}), ocupado: () => !!sessao || !!(vozW && !vozW.isDestroyed() && vozW.isVisible()), mudou: () => conta({ tipo: 'nome', sit: nome.sit }), ...(process.env.CAIXINHA_IA_PORTA && !app.isPackaged ? { porta: Number(process.env.CAIXINHA_IA_PORTA) } : {}),
   });
-  let nomeK = ''; const ajustaNome = () => { const c = cfg().d, quer = !!c.kronos.nome && !c.semCaixinha && !!c.caixinha && ha.estado === 'conectado' && cx.estado === 'conectada', k = JSON.stringify([quer, c.kronos.palavra, c.kronos.mic]); if (k === nomeK) return; const mic = nomeK && JSON.parse(nomeK)[2] !== c.kronos.mic; nomeK = k; if (mic) nome.ajusta(false); nome.ajusta(quer, c.kronos.palavra); };
+  let nomeK = ''; const ajustaNome = () => { const c = cfg().d, quer = !!c.kronos.nome && !c.semCaixinha && !!c.caixinha && cx.estado === 'conectada', k = JSON.stringify([quer, c.kronos.palavra, c.kronos.mic]); if (k === nomeK) return; const mic = nomeK && JSON.parse(nomeK)[2] !== c.kronos.mic; nomeK = k; if (mic) nome.ajusta(false); nome.ajusta(quer, c.kronos.palavra); };
   setInterval(ajustaNome, 2000); app.on('before-quit', () => nome.ajusta(false));
   trata('nomeAudio', (e, b) => { if (!nomeW || nomeW.isDestroyed() || e.sender !== nomeW.webContents) return; if (b === null) { nome.ajusta(false); nome.poe('sem microfone'); setTimeout(() => { if (nome.sit === 'sem microfone') nomeK = ''; }, 30000).unref(); return; } const x = Buffer.from(b); if (x.length > 65536) return; nome.audio(x); if (sessao && sessao.doNome) audio(x); });
   trata('nomeSit', () => nome.sit);
@@ -147,7 +131,7 @@ module.exports = ({ trata, cx, ha, cfg, conta, guarda, ligaHA, avisa, estado, ab
     const d = await abreJson(e, 'Escolha o casa-config.json do app Casa', onde ? path.join(path.dirname(onde), 'casa-config.json') : app.getPath('home')); if (!d) return null; const c = d.config, s = d.segredos || {}, veio = []; if (!c || !('ha_url' in c || 'frigate_url' in c)) throw new Error('Esse arquivo não é do app Casa');
     const x = {}, atual = cfg().d; if (c.frigate_url && !atual.frigate) { x.frigate = c.frigate_url; veio.push('Frigate'); }
     const fav = String(c.ha_favoritos || '').split(',').map((y) => y.trim()).filter((y) => /^\w+\.\w+$/.test(y) && !atual.fixados.includes(y)); if (fav.length) { x.fixados = [...atual.fixados, ...fav]; veio.push(fav.length + (fav.length === 1 ? ' aparelho fixado' : ' aparelhos fixados')); }
-    await mudou(x); if (c.ha_url && !atual.ha && /^eyJ/.test(s.ha_token || '')) { guarda('ha', { token: s.ha_token }); cfg().muda({ ha: new URL(c.ha_url).origin, daCaixinha: { ...cfg().d.daCaixinha, ha: 'nao' } }); ligaHA(); veio.push('Home Assistant'); }
+    await mudou(x); if (c.ha_url && !atual.ha && (atual.semCaixinha || !atual.caixinha) && /^eyJ/.test(s.ha_token || '')) { guarda('ha', { token: s.ha_token }); cfg().muda({ ha: new URL(c.ha_url).origin, daCaixinha: { ...cfg().d.daCaixinha, ha: 'nao' } }); ligaHA(); veio.push('Home Assistant'); }
     avisa(); return veio;
   });
   trata('appProcura', async () => { const r = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=20`, { headers: { 'User-Agent': 'caixinha' }, signal: AbortSignal.timeout(10000) }).catch(() => null); if (!r || !r.ok) throw new Error('O GitHub não respondeu'); const v = (await r.json()).filter((x) => /^windows-v[\d.]+$/.test(x.tag_name)).map((x) => ({ v: x.tag_name.slice(9), url: x.html_url })).sort((a, b) => (maior(a.v, b.v) ? -1 : 1))[0]; return { atual: app.getVersion(), nova: v && maior(v.v, app.getVersion()) ? v : null, publicado: !!v }; });

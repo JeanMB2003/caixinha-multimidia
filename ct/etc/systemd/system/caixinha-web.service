@@ -1,0 +1,37 @@
+[Unit]
+Description=Caixinha Web: a tela inicial da caixinha numa pagina da rede da casa (porta 8090)
+After=network-online.target caixinha-bt.service dispositivos.service
+Wants=network-online.target
+
+[Service]
+# usuario temporario, sem nenhum privilegio: so recebe copias de leitura dos arquivos abaixo
+DynamicUser=yes
+# o soquete do motor de dispositivos (/run/dispositivos/motor.sock) e do grupo som
+SupplementaryGroups=som
+StateDirectory=caixinha-web
+StateDirectoryMode=0700
+LoadCredential=pin:/etc/caixinha-web/pin
+LoadCredential=frigate.env:/etc/multimidia/frigate.env
+LoadCredential=proxmox.env:/etc/multimidia/proxmox.env
+LoadCredential=mqtt.env:/etc/caixinha/mqtt.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 /opt/caixinha-web/servidor.py
+Restart=always
+RestartSec=5
+MemoryHigh=110M
+MemoryMax=150M
+MemorySwapMax=0
+TasksMax=80
+CPUWeight=30
+Nice=5
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+LockPersonality=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

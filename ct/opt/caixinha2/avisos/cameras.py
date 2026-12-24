@@ -1,4 +1,4 @@
-"""Avisos do Frigate (MQTT frigate/events) e do Home Assistant (topico caixinha/notificar).
+"""Avisos do Frigate (MQTT frigate/events) e de outros programas da casa (topico caixinha/notificar).
 Pessoa passa pelo Nao perturbe; bicho so fica guardado; a mesma camera atualiza o aviso dela em vez de empilhar."""
 import json
 import os
@@ -70,7 +70,7 @@ class Cameras:
         except (ValueError, AttributeError):
             t, x = txt, ""
         t, x = (t or x)[:90], x[:240] if t else ""
-        self.cx._na_tela.emit(lambda: self.av.poe({"id": f"casa:{t}", "grupo": "casa", "titulo": t, "texto": x or "Home Assistant"}))
+        self.cx._na_tela.emit(lambda: self.av.poe({"id": f"casa:{t}", "grupo": "casa", "titulo": t, "texto": x or "Casa"}))
 
     def testa(self, cam):
         """Aviso de mentira so nesta tela (a telinha e o Home Assistant nao ficam sabendo). cam: id, ou vazio para a primeira."""
