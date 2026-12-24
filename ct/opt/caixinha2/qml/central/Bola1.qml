@@ -8,7 +8,7 @@ Item { id: t; property string tipo; property bool vivo: true; height: 86
         case "noite": acoes.faz("noturno"); break
         case "descanso": raiz.central = false; acoes.faz("descanso"); break
         case "kronos": som.poeKronos(!som.kronos); break
-        case "papel": centralItem.vai("papel"); break
+        case "papel": acoes.faz("ajustes", "papel"); break
         case "teclado": raiz.central = false; raiz.teclado = !raiz.teclado; break
         case "relogio": acoes.faz("abrir", "relogio"); break
         case "servidor": centralItem.vai("monitor"); break

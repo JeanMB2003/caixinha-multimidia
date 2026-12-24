@@ -1,4 +1,4 @@
-"""O botao "Papel de parede" da central abre a pagina dele na propria central, e nao os Ajustes. Roda com testes/devtuya/tela.sh (tela virtual, dados de mentira)."""
+"""A central e os Ajustes: "Papel de parede" abre a pagina inteira dele, e voltar cai na central. Vale tambem para "Ver todos" e "Mais ajustes". Tela virtual, dados de mentira."""
 import json, os, socket, threading
 
 
@@ -14,26 +14,28 @@ def passos(r):
     c, s = acha("pag", "deFora", "energia"), acha("troca", "aberto", "vista", "subindo")
     r.v("achei a central e os Ajustes", c is not None and s is not None)
     papel = lambda: json.load(open(os.environ["CX_VAR"] + "/tema.json")).get("papel")
-    estado = lambda: (c.property("pag"), s.property("aberto"))
+    pag = lambda: s.property("conteudo").property("pag") if s.property("aberto") else None
+    central = lambda: (c.property("posta"), c.property("pag"), s.property("aberto")) == (True, "", False)
+    volta = lambda: r.clica(next(x for x in r.todos(s) if x.property("text") == "arrow_back" and x.isVisible()))
     manda("faz inicio"); yield 1.5
     manda("faz central"); yield 2.5
-    r.foto("1-central"); r.toca("Papel de parede"); yield 2.5
-    r.v("o botao abre a pagina na central", estado() == ("papel", False), estado()); r.foto("2-papel")
-    antes = papel(); n = next(x for x in ("Misty", "Peachy") if x != antes); x = r.item(n)
-    if x: r.clica(x, .5, -2)      # a miniatura fica em cima do nome
-    yield 3
-    r.v("um toque troca o papel", papel() == n, (antes, papel())); r.v("e a pagina continua aberta", estado() == ("papel", False), estado()); r.foto("3-trocou")
-    r.toca("arrow_back"); yield 1.5
-    r.v("voltar cai na central", estado() == ("", False), estado())
-    r.toca("Papel de parede"); yield 2; r.toca("Mais ajustes"); yield 3
-    r.v("Mais ajustes abre os Ajustes no papel", s.property("aberto") and any("Cores tiradas do papel" in t for t in r.textos()), (estado(), r.textos()[-12:])); r.foto("4-mais-ajustes")
-    manda("faz inicio"); yield 1.5
-    manda("faz central tela"); yield 2.5
-    r.toca("Ver todos"); yield 2
-    r.v("Ver todos, na Tela, abre a mesma pagina", estado() == ("papel", False), estado())
-    # todo "Mais ajustes" da central cai na parte certa, e nao na lista
-    for pag, espera in (("som", "som"), ("wifi", "rede"), ("bt", "bluetooth"), ("tela", "tela"), ("dnd", "dnd")):
+    r.toca("Papel de parede"); yield 2.5
+    r.v("o botao abre o papel de parede", pag() == "papel", pag()); r.foto("1-papel")
+    tx = r.textos()
+    for q in ("Cores tiradas do papel", "Letra da tela inicial", "Sua foto", "Papel animado"): r.v("tem " + q, any(q in t for t in tx))
+    volta(); yield 1.8
+    r.v("voltar cai na central", central(), (c.property("pag"), pag())); r.foto("2-voltou")
+    r.toca("settings"); yield 2
+    r.v("a engrenagem abre a lista", pag() == "", pag()); s.property("conteudo").vai("descanso"); yield 1.2
+    volta(); yield 1; r.v("pela lista, voltar sobe uma pagina", pag() == "tela", pag())
+    volta(); yield 1; r.v("e depois a lista", pag() == "", pag())
+    volta(); yield 1.8; r.v("e da lista para a central", central(), (c.property("pag"), pag()))
+    manda("faz inicio"); yield 1.2
+    manda("faz ajustes papel"); yield 1.8
+    volta(); yield 1; r.v("aberto de fora da central, voltar vai para a lista", pag() == "", pag())
+    for p, espera, bot in (("tela", "papel", "Ver todos"), ("som", "som", 0), ("wifi", "rede", 0), ("bt", "bluetooth", 0), ("tela", "tela", 0), ("dnd", "dnd", 0)):
         manda("faz inicio"); yield 1.2
-        manda("faz central " + pag); yield 1.8
-        r.toca("Mais ajustes"); yield 2
-        q = s.property("conteudo").property("pag"); r.v("Mais ajustes em " + pag, s.property("aberto") and q == espera, q)
+        manda("faz central " + p); yield 1.8
+        r.toca(bot or "Mais ajustes"); yield 2
+        r.v((bot or "Mais ajustes") + " em " + p, pag() == espera, pag())
+        volta(); yield 1.6; r.v("  e volta para a central", central(), (c.property("pag"), pag()))

@@ -17,7 +17,7 @@ A 2.0 passa a morar na `main`. A 1.4 continua na ramificação `telinha-1.4.0`.
 - **Telinha:** servidor de mensagens e clima da própria caixinha, busca do YouTube, Casa pelo Tuya Local; se a rede travar, ela se solta
   em 5 segundos em vez de reiniciar.
 - **App do Windows 1.1.2:** funciona só com a caixinha, abre as páginas certas da central e tem brilho e cor nas luzes.
-- **Central:** Papel de parede abre na própria central; segurar uma bola e "Mais ajustes" abrem a parte certa dos Ajustes.
+- **Central:** Papel de parede, segurar um botão e "Mais ajustes" abrem a parte certa dos Ajustes, e voltar cai na central.
 - **Monitor:** um monitor a mais na placa não toma o lugar do HDMI, e a tela volta quando a NVIDIA sobe sem ler o monitor.
 
 ## 2.0.0 beta (22/12/2026)

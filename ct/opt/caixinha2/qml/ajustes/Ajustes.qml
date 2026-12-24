@@ -6,6 +6,7 @@ import "Indice.js" as I
 Item { id: a
     property bool solto: false
     property string pag: ""
+    property string entrada: ""       // aberto direto nesta pagina, vindo da central: voltar daqui e voltar para ela
     property bool ja: false           // alguem espera por ela: monta a pagina de uma vez, em vez de um pedaco por quadro
     property bool aberto: false       // o PIN ja foi digitado nesta vez
     signal fechou(); signal paraCentral(); signal muda()     // muda: solto <-> tela cheia
@@ -25,7 +26,7 @@ Item { id: a
     readonly property var info: tranca ? I.de(pag) : pag && !naLista ? I.de(naVista) : null      // o cabecalho troca junto com o conteudo, nunca antes
     function vai(p) { if (!I.de(p)) p = ""; pag = p }
     onNaListaChanged: { rolo.contentY = 0; if (!naLista) busca.texto = "" }
-    function volta() { if (!pag) { if (solto) paraCentral(); else fechou() } else vai(I.de(pag)[4]) }
+    function volta() { if (!pag || (solto && pag === entrada)) { if (solto) paraCentral(); else fechou() } else vai(I.de(pag)[4]) }
     readonly property bool tranca: aj.temPin && !aberto && (pag === "seguranca" || (pag === "conexoes" && aj.v.pin_conexoes))
     function sub(id) { var d = aj.v.d; switch (id) {
         case "rede": return red.cabo.on ? "Cabo" + (wd.wifi.rede ? " e Wi-Fi" : "") : wd.wifi.rede || "Sem rede"
