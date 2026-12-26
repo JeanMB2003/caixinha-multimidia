@@ -54,7 +54,7 @@ Item { id: og; anchors.fill: parent; z: 18
     property string pega: ""
     component Bola: Rectangle { id: bl; property string icone; property bool on: false; property real tam: 46; signal tocou(); width: tam; height: tam; radius: tam / 2; color: on ? raiz.realce : raiz.barraCor; border.width: 1; border.color: Qt.rgba(1, 1, 1, .18); scale: mb.pressed ? .9 : 1; Behavior on scale { NumberAnimation { duration: 110 } }
         Icone { anchors.centerIn: parent; text: bl.icone; tam: bl.tam * .5; color: bl.on ? raiz.sobreRealce : "white" } MouseArea { id: mb; anchors.fill: parent; anchors.margins: -5; onClicked: bl.tocou() } }
-    function tira(i) { if (!ini.temNa(i)) return ini.tiraPagina(i); var p = ini.pags.get(i).pid; raiz.pergunta("Tirar esta página?", "Os widgets e ícones dela saem junto, com a tela em pé e deitada.", "Tirar", () => ini.tiraPagina(ini.indiceDe(p))) }
+    function tira(i) { if (!ini.temNa(i)) return ini.tiraPagina(i); var p = ini.pags.get(i).pid; raiz.pergunta("Tirar esta página?", "Os widgets e ícones dela saem junto, com a tela na vertical e na horizontal.", "Tirar", () => ini.tiraPagina(ini.indiceDe(p))) }
 
     Rectangle { width: parent.width; height: og.topo - 24; color: "transparent"; opacity: ro.opacity
         Column { x: 30; y: ini.deitada ? 16 : 26; spacing: 2; Txt { text: "Páginas"; tam: 28; font.weight: Font.DemiBold } Txt { tam: 15; opacity: .8; text: "Arraste para mudar a ordem. A casinha marca a tela inicial" } }

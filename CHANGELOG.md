@@ -2,6 +2,21 @@
 
 A caixinha mostra o resumo de cada versão em **Ajustes > Sistema > Atualizações** (arquivo `ct/opt/multimidia/VERSAO`).
 
+## 2.0.0 beta 4 (26/12/2026)
+
+- **Vários monitores:** cada um com barra, tela inicial e apps próprios, com as mesmas funções. Liga e desliga o cabo com tudo aberto. Provado
+  com 10 monitores virtuais; de verdade, só com dois e placa NVIDIA.
+- **Janelas:** encaixe nas bordas e em 21:9, 16:9, 4:3, 1:1 e 9:16; arrastar entre monitores; a divisão inteira vai para outro monitor. Vídeo em
+  tela cheia fica dentro da janela solta. Menus dos apps não saem do lugar deles.
+- **Redimensionar** redesenha o app no caminho. Animações refeitas, iguais em todos os monitores.
+- **Pílulas** de risco fino: o mouse em cima abre; o dedo toca ou arrasta.
+- **Ajustes > Tela:** posição, orientação, resolução, escala e taxa de atualização de cada monitor. A taxa troca sem reiniciar.
+- **Som pelo monitor** (HDMI ou DisplayPort) como mais uma saída: [docs/som-monitor.md](docs/som-monitor.md).
+- **App Trackpad**, chave para bloquear o SSH e chave da Caixinha Web em Recursos especiais.
+- **App do Windows:** sem caixinha, a Casa entra pelo link dela, sem Home Assistant; dá para ocultar aparelhos; avisa quando o SSH está
+  bloqueado; com "Passar pela borda" desligado, o mouse volta só pelo atalho ou botão.
+- **Falta conferir em uso:** troca de taxa ao vivo, fluidez em monitor ultralargo, três ou mais monitores, placas AMD e Intel.
+
 ## 2.0.0 beta 3 (24/12/2026)
 
 - **Casa com o Tuya Local dentro**, na caixinha, na Caixinha Web e no app do Windows: adicionar, ajustar, substituir e tirar aparelhos sem

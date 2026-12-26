@@ -89,7 +89,7 @@ class Aparelhos:
         de_som = [x for x in pareados if x["som"]]
         if re.fullmatch(BARRA, p) and len(de_som) == 1:
             return de_som[0]
-        return next((s for s in locais if "hdmi" in s["id"].lower()), None) if re.fullmatch(r"tv|hdmi|televisao", p) else None
+        return next((s for s in locais if "hdmi" in s["id"].lower()), None) if re.fullmatch(r"tv|hdmi|televisao|lg|(?:outr[oa] |segund[oa] )?(?:monitor|tela)", p) else None
 
     def _na(self, mac):
         return mac.replace(":", "_") in str(self.servico().get("saida_atual"))

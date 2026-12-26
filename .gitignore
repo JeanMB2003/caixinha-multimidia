@@ -17,3 +17,4 @@ ct/opt/caixinha2/libtela.so
 ct/etc/dispositivos/tuya.env
 ct/opt/dispositivos/libs/
 ct/opt/caixinha2/musica/libespectro.so
+ct/opt/caixinha2/libmonitor.so

@@ -7,13 +7,13 @@ import "guardados" as Gd
 // barra: em pe 6 lugares e ate 5 fixados; deitada 13 e 12. Com mais apps abertos, o ultimo lugar vira o "+N" (BarraMais.qml)
 Rectangle {
     id: b
-    readonly property int cabem: raiz.paisagem ? 13 : 6
-    readonly property int vao: !raiz.paisagem && lugares > 5 ? 62 : 64
+    readonly property int cabem: Math.max(3, Math.min(13, Math.floor((width - (raiz.segundo ? 82 : raiz.paisagem ? 330 : 312)) / 64)))      // no segundo monitor (monitores/Area.qml) os fixados sao os dele, e a hora, a bandeja e o teclado ficam so na caixinha
+    readonly property int vao: !raiz.paisagem && !raiz.segundo && lugares > 5 ? 62 : 64
     readonly property int lugares: itens.length + (sobra.length ? 1 : 0)
     readonly property int maxFixos: cabem - 1
-    readonly property var todosFixos: cx.fixados.filter(i => raiz.app(i))
+    readonly property var todosFixos: (raiz.segundo ? cx.fixadosPor[raiz.chave] || [] : cx.fixados).filter(i => raiz.app(i))
     readonly property var fixos: todosFixos.slice(0, maxFixos)
-    function guardaFixos(l) { cx.poeFixados(l.concat(todosFixos.slice(maxFixos).filter(i => l.indexOf(i) < 0))) }      // os que so cabem com a tela deitada continuam guardados
+    function guardaFixos(l) { l = l.concat(todosFixos.slice(maxFixos).filter(i => l.indexOf(i) < 0)); if (raiz.segundo) cx.poeFixadosDe(raiz.chave, l); else cx.poeFixados(l) }      // os que so cabem com a tela deitada continuam guardados
     property var itens: []           // o que esta desenhado
     property var ordem: []           // lugar de cada um (muda enquanto arrasta)
     property var sobra: []           // os que foram para o "+N"
@@ -27,12 +27,12 @@ Rectangle {
     function atualiza() {
         if (arrasto.ativo) return
         espaco = -1; fora = false
-        var f = fixos, ab = [], s = [], q = raiz.par.map(u => raiz.identDe(u))
+        var f = fixos, ab = [], s = [], q = raiz.par.map(u => raiz.identDe(u)).filter(i => i)
         if (q.length && f.indexOf(q[1]) >= 0 && f.indexOf(q[0]) < 0) q.reverse()      // o que ja mora na barra leva o outro
         par = q
         if (q.length) f = f.filter(x => x !== q[1])
-        for (var i = 0; i < raiz.janelas.count; i++) { var n = raiz.janelas.get(i).ident; if (!raiz.aberto(n)) continue; if (n !== q[1] && f.indexOf(n) < 0 && ab.indexOf(n) < 0) ab.push(n) }
-        for (var c of raiz.chegando) if (f.indexOf(c) < 0 && ab.indexOf(c) < 0) ab.push(c)      // abrindo minimizado: o lugar ja aparece
+        for (var i = 0; i < raiz.janelas.count; i++) { var n = raiz.janelas.get(i).ident; if (!raiz.aberto(n) || raiz.noOutro(n)) continue; if (n !== q[1] && f.indexOf(n) < 0 && ab.indexOf(n) < 0) ab.push(n) }
+        for (var c of raiz.chegandoAqui) if (f.indexOf(c) < 0 && ab.indexOf(c) < 0) ab.push(c)      // abrindo minimizado: o lugar ja aparece
         if (f.length + ab.length > cabem) {   // o app que esta na tela tem preferencia no lugar que sobrar
             ab = ab.filter(x => raiz.visivel(x)).concat(ab.filter(x => !raiz.visivel(x)))
             f = f.slice(0, maxFixos); s = ab.slice(maxFixos - f.length); ab = ab.slice(0, maxFixos - f.length)
@@ -52,7 +52,14 @@ Rectangle {
     onFixosChanged: atualiza()
     Connections { target: raiz; function onVersaoChanged() { b.atualiza() } }
 
-    function xDe(i) { return faixa.mapToItem(raiz, 0, 0).x + i * vao + 29 }
+    // quem esta no dedo sai da barra e o lugar dele se fecha; desistindo, abre de novo antes de ele chegar. Do par, sai so o que foi puxado e o outro fica
+    readonly property string levado: arrasto.ativo && (arrasto.de === "barra" || arrasto.de === "mini") ? arrasto.ident : ""
+    readonly property bool umDoPar: !!levado && arrasto.de === "mini" && par.indexOf(levado) >= 0
+    readonly property int buraco: levado && !umDoPar && !arrasto.voltando && (arrasto.de === "mini" || fora) ? ordem.indexOf(levado) : -1
+    readonly property real cheia: Math.max(0, lugares * vao - 6)      // largura da fileira com todos nela
+    function meioDe(w) { return Math.round(62 + Math.max(0, dir.x - 66 - w) / 2) }
+    function poucoDe(id) { var c = centro(id), k = par.indexOf(id), y = raiz.height - 43; return k < 0 ? { x: c.x, y: y, tam: 46 } : { x: c.x - 10.5 + k * 21, y: y - 6.5 + k * 13, tam: 33 } }      // o ponto exato do icone, mesmo dentro do par
+    function xDe(i) { return b.x + meioDe(cheia) + i * vao + 29 }
     function centro(ident) {   // para onde as janelas minimizam
         var i = itens.indexOf(par[1] === ident ? par[0] : ident)
         if (i < 0 && sobra.indexOf(ident) >= 0) i = itens.length
@@ -82,7 +89,8 @@ Rectangle {
     }
     // -- arrastar um app da propria barra: de lado muda a ordem, para cima vai para a tela
     function leva(x, y) {
-        if (!fora && y < raiz.height - 116) { fora = true; ordem = itens } else if (fora && y > raiz.height - 84) fora = false
+        if (!fora && y < raiz.height - (raiz.paisagem && raiz.height < 900 ? 98 : 116)) {      // na horizontal os destinos sao baixos: aparecem assim que o icone sai da barra
+            fora = true; ordem = itens } else if (fora && y > raiz.height - 84) fora = false
         if (fora) return false
         var id = arrasto.ident, k = Math.max(0, Math.min(itens.length - 1, Math.round((arrasto.fx - xDe(0)) / vao))), o = itens.filter(i => i !== id)
         o.splice(k, 0, id)
@@ -110,11 +118,14 @@ Rectangle {
     Redondo { HoverHandler { id: hv; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; onHoveredChanged: if (!hovered) pa.feito = false }
         direito: true; icone: "radio_button_unchecked"; tam: 48; x: 10; anchors.verticalCenter: parent.verticalCenter; onTocou: { pa.feito = true; raiz.vaiInicio() } onSegurou: raiz.gaveta = !raiz.gaveta }
 
+    // um dos dois do icone duplo. Puxado o outro, este toma o lugar inteiro; desistindo, os dois se ajeitam de novo
+    component DoPar: Bolinha { id: dp; property int k: 0; ident: b.par[k] || ""; readonly property bool foi: b.umDoPar && b.levado === ident; readonly property bool so: b.umDoPar && !foi && !arrasto.voltando; property real s: so ? 1 : 0; Behavior on s { NumberAnimation { duration: 190; easing.type: Easing.OutCubic } }
+        tam: 33 + 13 * s; x: k * 21 * (1 - s) + 4 * s; y: k * 13 * (1 - s); property real vis: 1; opacity: vis; scale: .4 + .6 * vis; onFoiChanged: { some1.stop(); if (foi) some1.restart(); else vis = 1 } NumberAnimation { id: some1; target: dp; property: "vis"; from: 1; to: 0; duration: 150; easing.type: Easing.OutCubic } }
     Item {
         id: faixa
-        width: Math.max(0, (b.itens.length + (b.sobra.length ? 1 : 0)) * b.vao - 6); height: 60
+        width: Math.max(0, b.cheia - (b.buraco >= 0 ? b.vao : 0)); height: 60
         // no meio do que sobra entre o inicio e os botoes da direita: nunca encosta neles
-        x: Math.round(62 + Math.max(0, dir.x - 66 - width) / 2); Behavior on x { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } } anchors.verticalCenter: parent.verticalCenter
+        x: b.meioDe(width); Behavior on x { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } } anchors.verticalCenter: parent.verticalCenter
         Repeater {
             model: postos
             Item {
@@ -124,12 +135,15 @@ Rectangle {
                 readonly property int lugar: b.ordem.indexOf(modelData)
                 readonly property bool sai: b.espaco >= 0 && b.sobra.length > 0 && lugar === b.itens.length - 1   // desliza para dentro do "+N"
                 width: 58; height: 60
-                x: (lugar + (b.espaco >= 0 && lugar >= b.espaco ? 1 : 0)) * b.vao; Behavior on x { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
-                opacity: sai || (arrasto.ativo && arrasto.de === "barra" && arrasto.ident === modelData) ? 0 : 1
+                x: (lugar - (b.buraco >= 0 && lugar > b.buraco ? 1 : 0) + (b.espaco >= 0 && lugar >= b.espaco ? 1 : 0)) * b.vao; Behavior on x { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
+                opacity: sai ? 0 : vis
+                readonly property bool foi: b.levado === modelData && !b.umDoPar; property real vis: 1
+                onFoiChanged: { sumindo.stop(); if (!foi) vis = 1; else if (arrasto.de === "barra") vis = 0; else sumindo.restart() }      // puxado da propria barra ja esta no dedo; da miniatura, encolhe e some daqui
+                NumberAnimation { id: sumindo; target: it; property: "vis"; from: 1; to: 0; duration: 150; easing.type: Easing.OutCubic } scale: .4 + .6 * vis
                 readonly property bool dupla: b.par[0] === modelData
-                Item { visible: it.dupla; x: 2; y: 5; width: 54; height: 46; Bolinha { ident: it.modelData; tam: 33 } Bolinha { ident: b.par[1] || ""; tam: 33; x: 21; y: 13 } }
+                Item { visible: it.dupla; x: 2; y: 5; width: 54; height: 46; DoPar { k: 0 } DoPar { k: 1 } }
                 Bolinha { id: bo; opacity: it.dupla || abertura.esconde(it.modelData, "bar") || (voo.naBarra && voo.ident === it.modelData) ? 0 : 1; ident: it.modelData; tam: 46; x: 6; y: 5; scale: tq.pressed ? .9 : tq.sob ? 1.1 : 1; Behavior on scale { NumberAnimation { duration: 130 } } }
-                Loader { active: raiz.chegando.indexOf(it.modelData) >= 0; x: 2; y: 1; width: 54; height: 54; sourceComponent: Gira { traco: 3; vale: !voo.naBarra } }
+                Loader { active: raiz.chegandoAqui.indexOf(it.modelData) >= 0; x: 2; y: 1; width: 54; height: 54; sourceComponent: Gira { traco: 3; vale: !voo.naBarra } }
                 PontoApp { ident: it.modelData }
                 ToqueApp { id: tq; anchors.fill: parent; ident: it.modelData; de: "barra"; circulo: bo; direto: true; onTocou: raiz.abre(it.modelData, "cheia", 0, 0) }
                 // sem som (tirado na miniatura): clicar no selo devolve. Fica por cima do toque do icone, entao o icone nao reage junto
@@ -140,7 +154,7 @@ Rectangle {
             }
         }
         Item {
-            visible: b.sobra.length > 0; x: b.itens.length * b.vao; width: 58; height: 60
+            visible: b.sobra.length > 0; x: (b.itens.length - (b.buraco >= 0 ? 1 : 0)) * b.vao; Behavior on x { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } } width: 58; height: 60
             Rectangle {
                 x: 6; y: 5; width: 46; height: 46; radius: 23
                 color: raiz.mais ? raiz.realce : Qt.rgba(1, 1, 1, mm.pressed ? .28 : .12); border.width: raiz.mais ? 0 : 2; border.color: Qt.rgba(1, 1, 1, .45)
@@ -161,11 +175,11 @@ Rectangle {
     Row {
         id: dir
         anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-        Gd.Botao { }
-        Bj.Setinha { }
-        Redondo { visible: !bj.dentro || raiz.teclado; icone: raiz.teclado ? "keyboard_hide" : "keyboard"; tam: 46; onTocou: { raiz.teclado = !raiz.teclado; gavetaItem.campo = "busca"; gavetaItem.digitando = raiz.gaveta && raiz.teclado } }
+        Gd.Botao { visible: !raiz.segundo }
+        Bj.Setinha { visible: !raiz.segundo }
+        Redondo { visible: !raiz.segundo && (!bj.dentro || raiz.teclado); icone: raiz.teclado ? "keyboard_hide" : "keyboard"; tam: 46; onTocou: { raiz.teclado = !raiz.teclado; gavetaItem.campo = "busca"; gavetaItem.digitando = raiz.gaveta && raiz.teclado } }
         Rectangle {
-            id: ph; readonly property bool aceso: raiz.central || ajustesSolto.aberto; readonly property var t: tp.tempos.find(x => x.fim) || null; readonly property bool cabe: !!t && b.lugares < b.cabem
+            id: ph; visible: !raiz.segundo; readonly property bool aceso: raiz.central || ajustesSolto.aberto; readonly property var t: tp.tempos.find(x => x.fim) || null; readonly property bool cabe: !!t && b.lugares < b.cabem
             width: cabe ? pt.width + 28 : 92; height: 46; radius: 23; color: ph.aceso ? raiz.realce : Qt.rgba(1, 1, 1, .12)
             Txt { id: pt; anchors.centerIn: parent; text: raiz.hora + (ph.cabe ? " · " + T.conta(T.resta(ph.t, raiz.agora)) : ""); tam: 17; font.weight: Font.DemiBold; color: ph.aceso ? raiz.sobreRealce : "white" }
             MouseArea { anchors.fill: parent; onClicked: if (ajustesSolto.aberto) ajustesSolto.aberto = false; else raiz.central = !raiz.central }

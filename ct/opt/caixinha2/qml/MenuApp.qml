@@ -19,23 +19,28 @@ Item {
     // linhas prontas (widgets da tela inicial)
     function abreCom(l, x, topo, base, app) { ident = ""; quem = app || ""; de = "inicio"; xc = x; y0 = topo; y1 = base; linhas = l; aberto = true }
     function monta(i, d) {
-        var l = [], viva = raiz.acha(i) >= 0
+        var l = [], viva = raiz.acha(i) >= 0 && raiz.casa.aberto(i)
         if (i === "cameras" && cx.cameras.length) {
             cx.cameras.slice(0, 5).forEach((c, k) => l.push(["videocam", c.nome, () => { raiz.camera = k; raiz.mostra(i, "cheia") }]))
             l.push(null)
         }
         if (i === "lixeira" && arq.lixo) l.push(["delete_forever", "Esvaziar", () => raiz.esvaziaLixo()], null)
-        l.push(["fullscreen", "Tela cheia", () => { if (viva) raiz.poe(raiz.uidDe(i), "cheia"); else raiz.mostra(i, "cheia") }],
-               ["picture_in_picture", "Soltar em janela", () => { raiz.abreSolto(i) }],
-               [raiz.paisagem ? "align_horizontal_left" : "vertical_align_top", raiz.nomeMetade("cima"), () => raiz.mostra(i, "cima")],
-               [raiz.paisagem ? "align_horizontal_right" : "vertical_align_bottom", raiz.nomeMetade("baixo"), () => raiz.mostra(i, "baixo")], null)
+        if (!raiz.podeAqui(i)) l.push(["picture_in_picture", "Abrir no " + raiz.casa.mons[0].nome, () => raiz.mostra(i, "cheia")])
+        else l.push(["fullscreen", "Tela cheia", () => raiz.traz1(i, "cheia")],
+               ["picture_in_picture", "Soltar em janela", () => raiz.traz1(i, "janela")],
+               [raiz.paisagem ? "align_horizontal_left" : "vertical_align_top", raiz.nomeMetade("cima"), () => raiz.traz1(i, "cima")],
+               [raiz.paisagem ? "align_horizontal_right" : "vertical_align_bottom", raiz.nomeMetade("baixo"), () => raiz.traz1(i, "baixo")])
+        l.push(null)
+        // um item por monitor da lista, menos aquele onde o app ja esta
+        if (raiz.podeLa(i)) for (let m1 of raiz.mons) { if (viva ? raiz.casa.donoDe(raiz.uidDe(i)) === raiz.casa.telas[m1.n] : m1.n === raiz.num) continue
+            l.push([m1.w > m1.h ? "desktop_windows" : "phone_iphone", (viva ? m1.n === raiz.num ? "Trazer para o " : "Mandar para o " : "Abrir no ") + m1.nome, () => raiz.casa.mandaPara(i, m1.n)]) }
         if (!viva && d !== "barra" && cx.temJanela(i)) l.push(["minimize", "Abrir minimizado", () => raiz.abreMinimizado(i)])
         if (d === "pasta") { var k = gavetaItem.pasta; l.push(["drive_file_move_rtl", "Tirar da pasta", () => gavetaItem.tiraDaPasta(k, i)]) }
         if (l[l.length - 1]) l.push(null)
         l.push(barra.fixos.indexOf(i) >= 0 ? ["push_pin", "Desafixar da barra", () => barra.fixa(i, false)] : ["push_pin", "Fixar na barra", () => barra.fixa(i, true)])
         if (d !== "inicio") l.push(["add_to_home_screen", "Adicionar ao início", () => inicioItem.adiciona("app", { app: i })])
         if (inicioItem.appsPagina.indexOf(i) >= 0) l.push(inicioItem.paginaDoApp(i) < 0 ? ["view_carousel", "Usar como página", () => { raiz.vaiInicio(); inicioItem.usaComoPagina(i) }] : ["view_carousel", "Ir para a página", () => { raiz.vaiInicio(); inicioItem.vaiPagina(inicioItem.paginaDoApp(i)) }])
-        l.push(["info", "Informações do app", () => acoes.faz("app_info", i)])
+        l.push(["info", "Informações do app", () => raiz.segundo ? raiz.infoDe(i) : acoes.faz("app_info", i)])
         if (raiz.doSistema(i) && raiz.aberto(i)) l.push(["close", barra.fixos.indexOf(i) >= 0 ? "Recolher" : "Tirar da barra", () => raiz.fecha(raiz.uidDe(i))])
         if (viva && !raiz.doSistema(i)) l.push(["close", "Fechar", () => raiz.fecha(raiz.uidDe(i)), "segure: forçar", () => raiz.forcaFechar(i)])
         return l

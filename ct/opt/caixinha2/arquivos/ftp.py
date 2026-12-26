@@ -38,7 +38,7 @@ class Ftp(QObject):
 
     def __init__(self, cx, arq):
         super().__init__(cx)
-        self.arq, self._e, self._senha, self._vendo = arq, {}, "", False
+        self.arq, self._e, self._senha, self._vendo = arq, {}, "", {}
         self._na_tela.connect(lambda f: f(), Qt.QueuedConnection)
         t = QTimer(self); t.timeout.connect(lambda: self._vendo and self._pede({})); t.start(3000)
         cx.acoes.junta({"ftp": lambda v: self.muda(json.dumps({"ligado": liga(v, bool(self._e.get("ligado")))}))})
@@ -69,12 +69,16 @@ class Ftp(QObject):
     def muda(self, j):
         self._pede(json.loads(j))
 
-    @Slot(bool)
-    def vendo(self, sim):
-        self._vendo = sim
+    @Slot(str, bool, bool)
+    def vendo(self, quem, sim, inteira):
+        """Quem esta olhando (o app Arquivos e os Ajustes podem estar abertos juntos). inteira: a pagina que mostra a senha nova."""
+        antes = quem in self._vendo
+        self._vendo.pop(quem, None)
         if sim:
-            self._pede({})
-        elif self._senha:
+            self._vendo[quem] = inteira
+            if not antes:
+                self._pede({})
+        if self._senha and not any(self._vendo.values()):
             self._senha = ""
             self.mudou.emit()
 

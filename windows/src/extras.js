@@ -115,7 +115,7 @@ module.exports = ({ trata, cx, ha, cfg, conta, guarda, ligaHA, avisa, estado, ab
   const cuidaExt = () => { const f = async () => { if (cfg().d.semCaixinha || !cfg().d.ext.auto || !versao(PARA())) return; await preparaExt().catch(() => {}); if (Date.now() - cfg().d.ext.vista > 86400000 || !ext.inteira(PARA())) await marcaExt().catch(() => {}); }; setTimeout(f, 20000); setInterval(f, 3600000); };
 
   // ---- ajustes: cópia das configurações, app Casa, atualização e atalhos
-  const dono = (e) => BrowserWindow.fromWebContents(e.sender), GUARDA = ['regras', 'pip', 'quieto', 'atraso', 'bandeja', 'camera', 'haRegras', 'fixados', 'controle', 'tema', 'nomes', 'links', 'deck', 'flut', 'kronos', 'semCaixinha', 'inicio', 'inicioCasa', 'flutInicio', 'cxBlocos', 'avisaQueda', 'ext', 'frigate', 'ha'];
+  const dono = (e) => BrowserWindow.fromWebContents(e.sender), GUARDA = ['regras', 'pip', 'quieto', 'atraso', 'bandeja', 'camera', 'haRegras', 'fixados', 'controle', 'tema', 'nomes', 'ocultos', 'links', 'deck', 'flut', 'kronos', 'semCaixinha', 'inicio', 'inicioCasa', 'flutInicio', 'cxBlocos', 'avisaQueda', 'ext', 'frigate', 'ha'];
   trata('cfgSalva', async (e) => {
     const d = new Date(), n = (x) => String(x).padStart(2, '0'), r = await dialog.showSaveDialog(dono(e), { title: 'Salvar cópia das configurações', defaultPath: path.join(app.getPath('documents'), `Caixinha ${d.getFullYear()}-${n(d.getMonth() + 1)}-${n(d.getDate())}.json`), filters: [{ name: 'Configurações da Caixinha', extensions: ['json'] }] });
     if (r.canceled) return ''; fs.writeFileSync(r.filePath, JSON.stringify({ app: 'caixinha-windows', versao: app.getVersion(), config: Object.fromEntries(GUARDA.map((k) => [k, cfg().d[k]])) }, null, 2)); return path.basename(r.filePath);
@@ -128,10 +128,10 @@ module.exports = ({ trata, cx, ha, cfg, conta, guarda, ligaHA, avisa, estado, ab
   });
   trata('casaImporta', async (e) => {
     const onde = await new Promise((ok) => { execFile('powershell.exe', ['-NoProfile', '-Command', '(Get-Process Casa -ErrorAction SilentlyContinue | Select-Object -First 1).Path'], { windowsHide: true, timeout: 6000 }, (_x, t) => ok(String(t || '').trim())); });
-    const d = await abreJson(e, 'Escolha o casa-config.json do app Casa', onde ? path.join(path.dirname(onde), 'casa-config.json') : app.getPath('home')); if (!d) return null; const c = d.config, s = d.segredos || {}, veio = []; if (!c || !('ha_url' in c || 'frigate_url' in c)) throw new Error('Esse arquivo não é do app Casa');
+    const d = await abreJson(e, 'Escolha o casa-config.json do app Casa', onde ? path.join(path.dirname(onde), 'casa-config.json') : app.getPath('home')); if (!d) return null; const c = d.config, veio = []; if (!c || !('ha_url' in c || 'frigate_url' in c)) throw new Error('Esse arquivo não é do app Casa');
     const x = {}, atual = cfg().d; if (c.frigate_url && !atual.frigate) { x.frigate = c.frigate_url; veio.push('Frigate'); }
     const fav = String(c.ha_favoritos || '').split(',').map((y) => y.trim()).filter((y) => /^\w+\.\w+$/.test(y) && !atual.fixados.includes(y)); if (fav.length) { x.fixados = [...atual.fixados, ...fav]; veio.push(fav.length + (fav.length === 1 ? ' aparelho fixado' : ' aparelhos fixados')); }
-    await mudou(x); if (c.ha_url && !atual.ha && (atual.semCaixinha || !atual.caixinha) && /^eyJ/.test(s.ha_token || '')) { guarda('ha', { token: s.ha_token }); cfg().muda({ ha: new URL(c.ha_url).origin, daCaixinha: { ...cfg().d.daCaixinha, ha: 'nao' } }); ligaHA(); veio.push('Home Assistant'); }
+    await mudou(x);
     avisa(); return veio;
   });
   trata('appProcura', async () => { const r = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=20`, { headers: { 'User-Agent': 'caixinha' }, signal: AbortSignal.timeout(10000) }).catch(() => null); if (!r || !r.ok) throw new Error('O GitHub não respondeu'); const v = (await r.json()).filter((x) => /^windows-v[\d.]+$/.test(x.tag_name)).map((x) => ({ v: x.tag_name.slice(9), url: x.html_url })).sort((a, b) => (maior(a.v, b.v) ? -1 : 1))[0]; return { atual: app.getVersion(), nova: v && maior(v.v, app.getVersion()) ? v : null, publicado: !!v }; });

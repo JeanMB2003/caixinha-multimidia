@@ -3,6 +3,9 @@ import ".."
 // metade vazia: escolher o segundo app. Tres jeitos (cartoes | gaveta | fileira); o ultimo escolhido vira o padrao
 Item { id: d
     readonly property bool vazia: raiz.dividida && (!raiz.a || !raiz.b) && !(voo.reserva && voo.indo)
+    // o app pedido para uma metade da tela vazia ainda esta nascendo: a lista ja entra com a folha dele, sem esperar a janela existir
+    readonly property bool adianta: voo.indo && !!voo.ate && !!voo.ate.lado && raiz.livre && !faixa && !(raiz.uidDe(voo.ident) && raiz.casa.visivel(voo.ident))
+    readonly property bool mostra: vazia || adianta
     property bool segura: false      // ja tem dono, mas a folha dele ainda esta crescendo por cima
     Connections { target: voo; function onFaseChanged() { if (voo.fase !== "voa") d.segura = false } }
     readonly property int fica: raiz.a || raiz.b                  // o app que ja esta na tela
@@ -12,33 +15,40 @@ Item { id: d
     property bool todos: false
     property string busca: ""
     readonly property var modos: [["cartoes", "view_carousel"], ["gaveta", "apps"], ["fileira", "view_stream"]]
-    visible: vazia || entra > 0 || aquece; clip: true
+    visible: mostra || entra > 0 || aquece; clip: true
     // desenhar tudo isto pela primeira vez e o que travava ao dividir: depois que a lista muda, ela e desenhada uma vez fora da tela, com a caixinha parada
     property bool aquece: false
     Timer { id: esquenta; interval: 1800; onTriggered: { if (d.visible || voo.ativo || raiz.gaveta || raiz.central) { restart(); return } d.aquece = true; esfria.restart() } }
     Timer { id: esfria; interval: 250; onTriggered: d.aquece = false }
-    property real entra: vazia || segura ? 1 : 0; Behavior on entra { enabled: d.vazia; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }      // o mesmo tempo e a mesma curva do app que encolhe (Janela.qml)
+    property real entra: mostra || segura ? 1 : 0; Behavior on entra { enabled: d.mostra; NumberAnimation { duration: 340; easing.type: Easing.BezierSpline; easing.bezierCurve: [.2, 0, 0, 1, 1, 1] } }      // o mesmo tempo e a mesma curva do app que encolhe (Janela.qml)
+    // quanto falta para chegar. Vem encostada na borda do app: nunca atrasa, nunca passa por cima dele. Com o app vindo na folha, anda no relogio dela
+    readonly property real passo: raiz.paisagem ? width : height
+    readonly property bool comVoo: mostra && voo.fase === "voa" && !!voo.ate && !!voo.ate.lado
+    readonly property real colada: { if (!vazia || voo.ativo) return 0; var pe = !raiz.paisagem, w = segunda ? raiz.pux.ja : raiz.pux.jb; if (!w) return 0
+        return Math.max(0, Math.min(passo, segunda ? (pe ? w.y + w.height - raiz.dy : w.x + w.width - raiz.dx) + 14 - (pe ? y : x) : (pe ? y + height : x + width) + 14 - (pe ? w.y - raiz.dy : w.x - raiz.dx))) }
+    readonly property real falta: comVoo ? (1 - voo.k) * passo : Math.max((1 - entra) * passo, colada)
     // de que lado esta: so muda enquanto a metade esta vazia; saindo, some por onde entrou
     property bool segunda: true
-    Binding { target: d; property: "segunda"; value: !!raiz.a; when: d.vazia && d.fica > 0; restoreMode: Binding.RestoreNone }
-    readonly property var parte: raiz.metade(segunda ? "baixo" : "cima", raiz.corte)
-    transform: Translate { x: raiz.paisagem ? (1 - d.entra) * (d.segunda ? d.width : -d.width) : 0; y: raiz.paisagem ? 0 : (1 - d.entra) * (d.segunda ? d.height : -d.height) }
+    Binding { target: d; property: "segunda"; value: d.vazia || !voo.ate ? !!raiz.a : voo.ate.lado === "cima"; when: (d.vazia && d.fica > 0) || d.adianta; restoreMode: Binding.RestoreNone }
+    readonly property var parte: raiz.metade(segunda ? "baixo" : "cima", adianta && !vazia ? raiz.vao / 2 : raiz.corte)
+    transform: Translate { x: raiz.paisagem ? (d.segunda ? d.falta : -d.falta) : 0; y: raiz.paisagem ? 0 : d.segunda ? d.falta : -d.falta }
     x: parte.x; y: parte.y; width: parte.w; height: parte.h; readonly property real util: width - 48
-    onVaziaChanged: { if (!vazia && raiz.dividida && voo.fase === "voa") segura = true; if (vazia) monta(); todos = false; busca = ""; Qt.callLater(acerta) }
+    onVaziaChanged: { if (!vazia && raiz.dividida && voo.fase === "voa") segura = true; if (vazia && !mostrou1) monta(); todos = false; busca = ""; Qt.callLater(acerta) }
+    property bool mostrou1: false; onMostraChanged: { if (mostra) monta(); mostrou1 = mostra }
     onFaixaChanged: acerta()
     onModoChanged: { todos = false; busca = "" }
     function acerta() { if (vazia && !raiz.mexeCorte) raiz.corte = !faixa ? raiz.vao / 2 : raiz.a ? raiz.areaH - altFaixa - 7 : altFaixa + 7 }
-    function inverte() { var q = raiz.a; raiz.a = raiz.b; raiz.b = q; raiz.versao++; acerta() }
-    function pega(id) { if (faixa) raiz.corte = raiz.vao / 2; raiz.abre(id, raiz.a ? "baixo" : "cima", 0, 0) }
+    function inverte() { raiz.inverte(); acerta() }
+    function pega(id) { if (faixa) raiz.corte = raiz.vao / 2; raiz.abre(id, segunda ? "baixo" : "cima", 0, 0) }
     // o que da para por aqui: os abertos (o usado por ultimo primeiro) e o resto (os da barra primeiro).
     // Fica montado mesmo fora da tela: assim entra junto com o app que encolhe, sem esperar os icones nascerem
     property var abertos: []
     property var resto: []
     function monta() {
         var l = [], r = trocaItem.recentes, o = u => { var k = r.indexOf(u); return k < 0 ? 999 : k }
-        for (var i = 0; i < raiz.janelas.count; i++) { var j = raiz.janelas.get(i); if (raiz.app(j.ident) && !raiz.visivel(j.ident)) l.push({ id: j.ident, uid: j.uid }) }
+        for (var i = 0; i < raiz.janelas.count; i++) { var j = raiz.janelas.get(i); if (raiz.app(j.ident) && !raiz.vejo(j.ident) && !(d.adianta && j.ident === voo.ident)) l.push({ id: j.ident, uid: j.uid }) }
         l.sort((x, y) => o(x.uid) - o(y.uid)); if (JSON.stringify(l) !== JSON.stringify(abertos)) abertos = l
-        var f = cx.fixados.filter(i => raiz.app(i)), t = f.concat(cx.apps.map(x => x.id).filter(i => f.indexOf(i) < 0).sort((x, y) => raiz.app(x).nome.localeCompare(raiz.app(y).nome))).filter(i => !raiz.visivel(i))
+        var f = cx.fixados.filter(i => raiz.app(i)), t = f.concat(cx.apps.map(x => x.id).filter(i => f.indexOf(i) < 0).sort((x, y) => raiz.app(x).nome.localeCompare(raiz.app(y).nome))).filter(i => !raiz.vejo(i) && !(d.adianta && i === voo.ident))
         if (String(t) !== String(resto)) resto = t }
     Timer { id: depois; interval: 700; onTriggered: d.monta() }
     Connections { target: raiz; function onVersaoChanged() { if (d.vazia) d.monta(); else depois.restart() } }
@@ -60,7 +70,7 @@ Item { id: d
     Row { id: cab; x: 24; y: 18; width: d.util; spacing: 10
         Column { width: parent.width - md.width - 46 * 2 - 30; anchors.verticalCenter: parent.verticalCenter
             Txt { width: parent.width; text: "Dividir com…"; tam: 22; font.weight: Font.DemiBold }
-            Txt { width: parent.width; text: d.fica ? raiz.nomeDe(d.fica) + (raiz.paisagem ? (raiz.a ? " fica na esquerda" : " fica na direita") : raiz.a ? " fica em cima" : " fica embaixo") : ""; tam: 14; opacity: .75 } }
+            Txt { width: parent.width; text: d.fica || d.adianta ? (d.fica ? raiz.nomeDe(d.fica) : raiz.nomeApp(voo.ident)) + (raiz.paisagem ? (d.segunda ? " fica na esquerda" : " fica na direita") : d.segunda ? " fica em cima" : " fica embaixo") : ""; tam: 14; opacity: .75 } }
         // o jeito de escolher
         Rectangle { id: md; width: 3 * 46 + 8; height: 48; radius: 24; color: Qt.rgba(1, 1, 1, .1)
             Repeater { model: d.modos; Rectangle { id: bm; required property int index; required property var modelData; readonly property bool on: d.modo === modelData[0]
@@ -68,7 +78,7 @@ Item { id: d
                 Icone { anchors.centerIn: parent; text: bm.modelData[1]; tam: 22; color: bm.on ? raiz.sobreRealce : "white" }
                 MouseArea { id: bt; anchors.fill: parent; onClicked: { d.todos = false; d.busca = ""; aj.muda("seg_app", bm.modelData[0]) } } } } }
         Redondo { icone: raiz.paisagem ? "swap_horiz" : "swap_vert"; tam: 46; anchors.verticalCenter: parent.verticalCenter; onTocou: d.inverte() }
-        Redondo { icone: "close"; tam: 46; anchors.verticalCenter: parent.verticalCenter; onTocou: raiz.poe(d.fica, "cheia") } }
+        Redondo { icone: "close"; tam: 46; anchors.verticalCenter: parent.verticalCenter; onTocou: if (d.fica) raiz.poe(d.fica, "cheia") } }
 
     Item { x: 24; y: 82; width: d.util; height: d.height - 82; clip: true
         // faixa com os mais usados
@@ -83,4 +93,5 @@ Item { id: d
             model: mGrade; cacheBuffer: 1200; reuseItems: true
             delegate: Item { id: ei; required property var model; readonly property string ident: model.id; width: GridView.view.cellWidth; height: 122; IconeApp { ident: ei.ident; anchors.horizontalCenter: parent.horizontalCenter; y: 4; width: 124; aoTocar: () => d.pega(ei.ident) } } }
         Txt { visible: !d.faixa && !d.lista.length && !!d.busca; y: 104; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: "Nenhum app com esse nome"; opacity: .7 } }
+    CantosPretos { }
 }

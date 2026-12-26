@@ -12,6 +12,6 @@ Item { id: l; property var a; property bool grupo: true; height: Math.max(62, co
             Txt { width: parent.width; text: (l.grupo ? l.a.gnome + " · " : "") + l.a.quando; tam: 12; opacity: .6 } }
         Row { id: di; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 6
             Capao { visible: !!l.a.cam; width: 92; height: 54; cantos: 12; url: l.a.cam ? l.a.img : ""; reserva: { var k = l.a.cam ? cx.cameras.find(x => x.id === l.a.cam) : null; return k && k.url ? k.url + "?h=180" : "" } }
-            BotaoTexto { visible: !!l.a.resp; height: 40; texto: "Responder"; onTocou: { raiz.central = false; pilhaAvisos.responde(l.a.id) } }
+            BotaoTexto { visible: !!l.a.resp; height: 40; texto: "Responder"; onTocou: { raiz.central = false; raiz.avisosItem.responde(l.a.id) } }
             Repeater { model: l.a.resp ? [] : (l.a.acoes || []).slice(0, 1); BotaoTexto { required property var modelData; height: 40; texto: modelData[1]; destaque: true; onTocou: av.usa(l.a.id, modelData[0]) } } } }
 }

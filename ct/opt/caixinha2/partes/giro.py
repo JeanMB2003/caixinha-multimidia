@@ -11,9 +11,9 @@ def de(lado):
     return (int(os.environ.get("CX_GIRO", "270")) + LADOS.get(lado, 0)) % 360
 
 
-def tamanho(giro, escalas=None):
-    """(largura, altura) em pontos, do jeito que a interface desenha."""
-    t = QGuiApplication.primaryScreen().size()
+def tamanho(giro, escalas=None, tela=None):
+    """(largura, altura) em pontos, do jeito que a interface desenha. tela: a da Caixinha, se ja se sabe."""
+    t = (tela or QGuiApplication.primaryScreen()).size()
     larga = t.width() > t.height()
     deitada = larga != (giro % 180 != 0)
     w, h = pontos((escalas or {}).get("deitada" if deitada else "pe", 100))

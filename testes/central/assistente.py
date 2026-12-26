@@ -82,11 +82,11 @@ def caminhos(r):
         manda("faz inicio"); yield 1
         manda("faz ajustes"); yield 1.8
         r.dv = s
-        r.v("a lista dos Ajustes nao tem mais o assistente", not {"Quíron e voz", "Assistente de voz", "Palavra e voz"} & set(r.textos()) and "Microfone" in r.textos(), r.textos())
+        r.v("na lista, so a linha do assistente", not {"Quíron e voz", "Palavra e voz"} & set(r.textos()) and {"Microfone", "Assistente de voz"} <= set(r.textos()), r.textos())
         campo = next(x for x in r.vistos() if x.property("dica") == "Buscar nos ajustes"); campo.setProperty("texto", q); yield 1
         if sub == "palavra": r.foto("busca")
         r.toca(t); yield 2; r.dv = app
-        certo("busca: " + q, sub)
+        r.v("busca: " + q, s.property("aberto") and s.property("conteudo").property("pag") == (sub or "voz"), s.property("conteudo").property("pag"))
     # 3. segurar a bola, e a volta para a central
     manda("faz inicio"); yield 1
     manda("faz central editar"); yield 1.8

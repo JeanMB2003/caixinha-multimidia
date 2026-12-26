@@ -7,5 +7,5 @@ T=$(mktemp -d); (cd "$R" && tar cf - ct/opt/caixinha2 ct/opt/multimidia ct/opt/d
 for p in "$T"/testes/central/*.py; do grep -qE '^APP|^exec' "$p" || printf '\nAPP = "casa"      # so para saber que a tela abriu\nMARCA = lambda x: x.property("solta") is True and x.property("mg") is not None\n' >> "$p"; done
 cp "$T"/testes/central/*.py "$T/testes/devtuya/"; sed -i "s,cx2tuya,cx2central,g;s,tktuya,tkcentral,g;s,cxtuya,cxcentral,g" "$T"/testes/devtuya/*.sh
 tar cf - -C "$T" . | um "sh -c 'rm -rf $C; mkdir -p $C; tar xf - --no-same-owner -C $C; [ -d $C/ct/opt/multimidia/papeis ] || cp -r /opt/multimidia/papeis $C/ct/opt/multimidia/; bash $C/testes/devtuya/prepara.sh'"; rm -rf "$T"
-um "runuser -u som -- bash $C/testes/devtuya/tela.sh $2 ${3:-720x1280}"
+um "systemd-run --scope -q -p MemoryMax=1500M -p MemorySwapMax=0 -p CPUQuota=200% runuser -u som -- bash $C/testes/devtuya/tela.sh $2 ${3:-720x1280}"
 um "tar cf - -C /tmp/cxcentral/fotos ." | tar xf - -C "$F"; um "rm -rf $C /tmp/cxcentral"

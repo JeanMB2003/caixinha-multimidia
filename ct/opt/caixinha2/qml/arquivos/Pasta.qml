@@ -12,7 +12,7 @@ Item { id: p; property var sel: []; signal nova(); signal renomeia(var f); signa
     // so redesenha se mudou de verdade, e fica no mesmo ponto
     function poe() { var y = vi.contentY, mesma = de === aqui; de = aqui; l = JSON.parse(js); sel = sel.filter(s => l.some(f => f.p === s)); if (mesma) vi.contentY = Math.max(0, Math.min(y, vi.contentHeight - vi.height)) }
     function marca(f) { sel = sel.indexOf(f.p) >= 0 ? sel.filter(x => x !== f.p) : sel.concat([f.p]) }
-    function toca(f) { if (sel.length) marca(f); else if (!lix) arq.abre(f.p); else marca(f) }
+    function toca(f) { if (sel.length) marca(f); else if (!lix) raiz.abreArq(f.p); else marca(f) }
     Cabeca { id: cab; titulo: p.sel.length ? p.sel.length + (p.sel.length > 1 ? " selecionados" : " selecionado") : p.noFloat ? (p.l.length ? p.l.length + (p.l.length === 1 ? " item" : " itens") : "Vazia") : p.soLixo ? "Lixeira" : arq.nome; volta: !p.noFloat || p.sel.length > 0; sub: p.sel.length ? "" : p.lix ? "Some sozinho depois de 30 dias" : p.pasta ? arq.caminho : p.l.length ? p.l.length + (p.l.length === 1 ? " item" : " itens") : ""
         onVoltou: if (p.sel.length) p.sel = []; else if (p.soLixo) p.saiu(); else arq.volta()
         Redondo { visible: p.sel.length > 0; icone: "select_all"; tam: 46; onTocou: p.sel = p.l.map(f => f.p) }

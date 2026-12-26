@@ -17,33 +17,38 @@ var S = curva(.2, 0, 0, 1), M = curva(.5, 0, .2, 1), C = curva(.6, 0, .2, 1), O 
 function lim(v) { return Math.max(0, Math.min(1, v)) }
 function mix(a, b, p) { return a + (b - a) * p }
 function entre(a, b, p) { return { x: mix(a.x, b.x, p), y: mix(a.y, b.y, p), w: mix(a.w, b.w, p), h: mix(a.h, b.h, p) } }
-function canto(q, p) { var k = [[0, q], [.12, Math.max(q, 128)], [.3, Math.max(q, 128)], [.6, Math.max(q, 104)], [1, 18]]; for (var i = 1; i < 5; i++) if (p <= k[i][0]) return mix(k[i - 1][1], k[i][1], (p - k[i - 1][0]) / (k[i][0] - k[i - 1][0])); return 18 }
+function canto(q, p, fim) { if (fim === undefined) fim = 18; var k = [[0, q], [.12, Math.max(q, 128)], [.3, Math.max(q, 128)], [.6, Math.max(q, 104)], [1, fim]]; for (var i = 1; i < 5; i++) if (p <= k[i][0]) return mix(k[i - 1][1], k[i][1], (p - k[i - 1][0]) / (k[i][0] - k[i - 1][0])); return fim }
+// medidas que valem em qualquer monitor: nada aqui pergunta qual e ele, so o tamanho
+function tamIco(w, h, max) { return Math.max(40, Math.min(max || 176, .4 * Math.min(w, h))) }      // o icone no meio da folha
+function pedacoBarra(W, H, cx) { var w = Math.min(W, H) - 16; return { x: Math.max(8, Math.min(W - 8 - w, cx - w / 2)), y: H - 74, w: w, h: 66 } }      // a barra vira o app: em tela larga so o pedaco em volta do icone
+function recuo(W, H, d) { return 1 - d / Math.max(W, H) }      // a tela inicial recua em pontos, nao em porcentagem: em 9:16 da os .92 aprovados
+function viaja(a, b, p) { var r = entre(a, b, p), k = 1 - .3 * Math.sin(Math.PI * p); return { x: r.x + r.w * (1 - k) / 2, y: r.y + r.h * (1 - k) / 2, w: r.w * k, h: r.h * k } }      // de um monitor para o outro
 var PARADO = { f: { x: 0, y: 0, w: 0, h: 0 }, q: 0, i: { x: 0, y: 0, w: 1, h: 1 }, op: 0, cm: 1, hs: 1, ho: 1, hy: 0, hx: 0, hyo: 0, gy: 0, go: 0 }
 
 // f, q: folha do app e o canto dela; i: icone; op: folha visivel; cm: 0 cor do painel, 1 cor do app; h*: tela inicial; g*: gaveta
 function quadro(ef, t, c, W, H) {
-    var cheia = { x: 0, y: 0, w: W, h: H }, meio = { x: W / 2 - 88, y: H / 2 - 88, w: 176, h: 176 }, r = c.r, cx = r.x + r.w / 2, cy = r.y + r.h / 2
+    var cheia = { x: 0, y: 0, w: W, h: H }, ti = tamIco(W, H), meio = { x: (W - ti) / 2, y: (H - ti) / 2, w: ti, h: ti }, r = c.r, cx = r.x + r.w / 2, cy = r.y + r.h / 2
     var o = Object.assign({}, PARADO, { hx: W / 2, hyo: H / 2, op: 1 }), p
     var home = (p, s, op, y) => { o.hs = mix(1, s, p); o.ho = mix(1, op, p); o.hy = (y || 0) * p }
     var incha = (de, q, p) => { o.f = entre(de, cheia, p); o.q = canto(q, p) }
     var onda = (x, y, raio) => { o.f = { x: x - raio, y: y - raio, w: raio * 2, h: raio * 2 }; o.q = raio }
     var k = c.de + "." + ef
-    if (k === "ini.cresce") { p = S(t / 460); incha(r, r.w / 2, p); o.i = entre(r, meio, p); home(p, .92, .35) }
+    if (k === "ini.cresce") { p = S(t / 460); incha(r, r.w / 2, p); o.i = entre(r, meio, p); home(p, recuo(W, H, 102), .35) }
     else if (k === "ini.mergulho") { p = M(t / 520); incha(r, r.w / 2, p); home(p, 4.2, 0); o.hx = cx; o.hyo = cy
-        var lado = mix(r.w, 176, S(t / 520)); o.i = { x: o.f.x + (o.f.w - lado) / 2, y: o.f.y + (o.f.h - lado) / 2, w: lado, h: lado } }   // o icone vai no meio da folha
-    else if (k === "ini.cartao") { var kt = { x: W / 2 - 236, y: H / 2 - 280, w: 472, h: 560 }; p = t / 680
+        var lado = mix(r.w, ti, S(t / 520)); o.i = { x: o.f.x + (o.f.w - lado) / 2, y: o.f.y + (o.f.h - lado) / 2, w: lado, h: lado } }   // o icone vai no meio da folha
+    else if (k === "ini.cartao") { var ka = Math.min(560, H * .76), kl = Math.min(472, W * .8), kt = { x: (W - kl) / 2, y: (H - ka) / 2, w: kl, h: ka }; p = t / 680
         if (p < .48) { p = S(p / .48); o.f = entre(r, kt, p); o.q = mix(r.w / 2, 60, p) } else { p = C((p - .48) / .52); o.f = entre(kt, cheia, p); o.q = mix(60, 18, p) }
-        o.i = entre(r, meio, S(t / 330)); home(S(t / 340), .95, .45) }
+        o.i = entre(r, meio, S(t / 330)); home(S(t / 340), recuo(W, H, 64), .45) }
     else if (k === "ini.onda") { onda(cx, cy, mix(r.w / 2, Math.hypot(W, H) * 1.02, O(t / 560))); o.i = entre(r, meio, S((t - 90) / 460)) }
-    else if (k === "bar.vira") { p = S(t / 480); incha(c.br, 24, p); o.i = entre(r, meio, p); o.cm = lim(t / 230); home(p, .94, .4, -52) }
+    else if (k === "bar.vira") { p = S(t / 480); incha(c.br, 24, p); o.i = entre(r, meio, p); o.cm = lim(t / 230); home(p, recuo(W, H, 77), .4, -52) }
     else if (k === "bar.cresce") { p = S(t / 500); var kb = { x: W / 9, y: H * .328, w: W * 7 / 9, h: H * .672 }
         if (p < .42) { o.f = entre(r, kb, p / .42); o.q = mix(r.w / 2, 80, p / .42) } else { o.f = entre(kb, cheia, (p - .42) / .58); o.q = mix(80, 18, (p - .42) / .58) }
-        o.i = entre(r, meio, S(t / 460)); home(S(t / 460), .92, .4) }
-    else if (k === "bar.pulo") { var a = { x: W / 2 - 104, y: H / 2 - 172, w: 208, h: 208 }; p = lim(t / 560); o.i = p < .6 ? entre(r, a, PULA(p / .6)) : entre(a, meio, SUAVE((p - .6) / .4))
-        incha(meio, 88, S((t - 400) / 380)); o.op = lim((t - 400) / 60); home(S(t / 500), 1, .4) }
-    else if (k === "bar.folha") { p = S(t / 480); o.f = { x: 0, y: H * (1 - p), w: W, h: H }; o.q = mix(68, 18, p); o.i = entre(r, meio, p); home(p, .88, .4) }
-    else if (k === "gav.vira") { p = S(t / 480); incha(c.gr, 26, p); o.i = entre(r, meio, p); o.cm = lim(t / 230); o.go = 1 - lim(t / 200); home(p, .94, .4) }
-    else if (k === "gav.cresce") { p = S((t - 70) / 480); incha(r, r.w / 2, p); o.i = entre(r, meio, p); o.gy = 240 * SAI(t / 280); o.go = 1 - SAI(t / 280); home(S(t / 480), .94, .4) }
+        o.i = entre(r, meio, S(t / 460)); home(S(t / 460), recuo(W, H, 102), .4) }
+    else if (k === "bar.pulo") { var ta = ti * 208 / 176, a = { x: (W - ta) / 2, y: (H - ta) / 2 - ti * 68 / 176, w: ta, h: ta }; p = lim(t / 560); o.i = p < .6 ? entre(r, a, PULA(p / .6)) : entre(a, meio, SUAVE((p - .6) / .4))
+        incha(meio, ti / 2, S((t - 400) / 380)); o.op = lim((t - 400) / 60); home(S(t / 500), 1, .4) }
+    else if (k === "bar.folha") { p = S(t / 480); o.f = { x: 0, y: H * (1 - p), w: W, h: H }; o.q = mix(68, 18, p); o.i = entre(r, meio, p); home(p, recuo(W, H, 154), .4) }
+    else if (k === "gav.vira") { p = S(t / 480); incha(c.gr, 26, p); o.i = entre(r, meio, p); o.cm = lim(t / 230); o.go = 1 - lim(t / 200); home(p, recuo(W, H, 77), .4) }
+    else if (k === "gav.cresce") { p = S((t - 70) / 480); incha(r, r.w / 2, p); o.i = entre(r, meio, p); o.gy = (c.gr.h + 110) * SAI(t / 280); o.go = t < 280 ? 1 : 0; home(S(t / 480), recuo(W, H, 77), .4) }
     else if (k === "gav.cortina") { p = S(t / 520); incha({ x: c.gr.x, y: cy - 2, w: c.gr.w, h: 4 }, 2, p); o.i = entre(r, meio, p); o.go = 1 - lim((t - 120) / 260) }
     else if (k === "gav.abre") { p = O2((t - 170) / 520); o.i = entre(r, meio, MOLA((t - 120) / 440)); onda(o.i.x + o.i.w / 2, o.i.y + o.i.w / 2, mix(r.w / 2, Math.hypot(W, H) * 1.02, p)); o.op = t > 170 ? 1 : 0; o.go = 1 - lim((t - 260) / 220) }
     return o }

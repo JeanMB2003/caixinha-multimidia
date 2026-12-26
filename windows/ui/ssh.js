@@ -4,12 +4,24 @@ const faltaSsh = (ate) => { if (!ate) return 'Até você desligar'; const m = Ma
 function terminalCx() {
   const c = el('section', { class: 'cartao', id: 'ssh' }); pintaSsh(c); if (cxOk()) app.ssh().then((d) => { sshD = d; pintaSsh(); }).catch(() => {}); return c;
 }
-async function mudaSsh(d, dizer) { try { sshD = await app.ssh(d); recado(dizer); } catch (e) { recado(erroLimpo(e)); } pintaSsh(); }
+const SSH_BLOQ = 'SSH bloqueado na Caixinha';
+async function abreSsh() { try { sshD = await app.sshAbre(); if (sshD.bloqueado) recado(SSH_BLOQ); } catch (e) { falha(e); } pintaSsh(); }
+async function mudaSsh(d, dizer) { try { sshD = await app.ssh(d); recado(sshD.bloqueado && !d.tira ? SSH_BLOQ : dizer); } catch (e) { recado(erroLimpo(e)); } pintaSsh(); }
 function pintaSsh(c = $('ssh')) {
-  if (!c) return; clearTimeout(sshRelogio); const eu = sshD && sshD.quem.find((q) => q.eu), horas = Number(localStorage.getItem('sshHoras') ?? 1), velha = !(est.cx.tem || {}).ssh, liga = () => mudaSsh({ horas }, 'Terminal ligado para este PC');
+  if (!c) return; clearTimeout(sshRelogio); const eu = sshD && sshD.quem.find((q) => q.eu), horas = Number(localStorage.getItem('sshHoras') ?? 1), velha = !(est.cx.tem || {}).ssh, bloq = !velha && !!sshD && sshD.bloqueado, trava = (b) => { b.disabled = bloq; return b; }, liga = () => mudaSsh({ horas }, 'Terminal ligado para este PC');
   const s = el('select', { 'aria-label': 'Desligar sozinho', onchange: () => { localStorage.setItem('sshHoras', s.value); if (eu) mudaSsh({ horas: Number(s.value) }, 'Prazo trocado'); else pintaSsh(); } }, SSH_HORAS.map(([v, t]) => el('option', { value: v }, t))); s.value = String(horas);
-  c.replaceChildren(item('terminal', 'Terminal (SSH)', velha ? 'Atualize a caixinha para usar' : eu ? 'Ligado para este PC' : 'Desligado', velha ? null : seletor(!!eu, 'Terminal (SSH)', () => (eu ? mudaSsh({ tira: eu.id }, 'Terminal desligado') : liga()))),
-    ...(velha ? [] : !eu ? [nota('Abre a linha de comando da caixinha neste PC. Entra só com a chave dele, sem senha.')] : [el('div', { class: 'linha quebra junta surge' }, bt('Abrir terminal', () => app.sshAbre().catch(falha), 'terminal', true), bt('Copiar comando', () => { app.copia(sshD.comando); recado('Comando copiado'); }, 'copia'))]),
-    ...(velha ? [] : [item('relog', 'Desligar sozinho', eu ? faltaSsh(eu.ate) : 'Vale a partir de quando você ligar', s)]), ...((sshD && sshD.quem.filter((q) => !q.eu)) || []).map((q) => item('chaves', q.nome, faltaSsh(q.ate), bt('Tirar', () => mudaSsh({ tira: q.id }, q.nome + ' não entra mais')))));
-  if (eu) sshRelogio = setTimeout(() => { if (!$('ssh')) return; app.ssh().then((d) => { sshD = d; pintaSsh(); }).catch(() => {}); }, 30000);
+  c.replaceChildren(item('terminal', 'Terminal (SSH)', velha ? 'Atualize a caixinha para usar' : bloq ? SSH_BLOQ : eu ? 'Ligado para este PC' : 'Desligado', velha ? null : trava(seletor(!!eu && !bloq, 'Terminal (SSH)', () => (eu ? mudaSsh({ tira: eu.id }, 'Terminal desligado') : liga())))),
+    ...(bloq ? [nota('Para liberar, na Caixinha: Ajustes, Recursos especiais.')] : []),
+    ...(velha ? [] : !eu ? bloq ? [trava(bt('Abrir terminal', abreSsh, 'terminal', true))] : [nota('Abre a linha de comando da caixinha neste PC. Entra só com a chave dele, sem senha.')] : [el('div', { class: 'linha quebra junta surge' }, trava(bt('Abrir terminal', abreSsh, 'terminal', true)), trava(bt('Copiar comando', () => { app.copia(sshD.comando); recado('Comando copiado'); }, 'copia')))]),
+    ...(velha || bloq ? [] : [item('relog', 'Desligar sozinho', eu ? faltaSsh(eu.ate) : 'Vale a partir de quando você ligar', s)]), ...((sshD && sshD.quem.filter((q) => !q.eu)) || []).map((q) => item('chaves', q.nome, faltaSsh(q.ate), bt('Tirar', () => mudaSsh({ tira: q.id }, q.nome + ' não entra mais')))));
+  if (!velha) confereSsh();
 }
+// a caixinha pode bloquear ou liberar a qualquer hora: com o cartão à vista, confere sozinho. Não repinta debaixo da mão se nada mudou
+function confereSsh(ms = 8000) {
+  clearTimeout(sshRelogio); sshRelogio = setTimeout(async () => {
+    const c = $('ssh'); if (!c) return; const antes = sshD && JSON.stringify([sshD.bloqueado, sshD.quem]);
+    if (cxOk() && !document.hidden) try { sshD = await app.ssh(); } catch { /* tenta de novo sozinho */ }
+    if (sshD && (JSON.stringify([sshD.bloqueado, sshD.quem]) !== antes || !c.contains(document.activeElement))) pintaSsh(); else confereSsh();
+  }, ms);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && $('ssh') && (est.cx.tem || {}).ssh) confereSsh(0); });

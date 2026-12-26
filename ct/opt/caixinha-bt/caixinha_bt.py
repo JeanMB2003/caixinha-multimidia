@@ -38,6 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import paho.mqtt.client as mqtt
 
+import monitor_som
 import telinha
 
 # ---------------------------------------------------------------- configuracao
@@ -728,7 +729,7 @@ def texto_bt():
 def texto_pin():
     with lock:
         p = state["pin"]
-    if not p:
+    if not p or p.get("link"):
         return NADA
     return f"{p['codigo']} – {p['aparelho']}" if p["codigo"] else f"Autorizar {p['aparelho']}?"
 
@@ -773,6 +774,8 @@ def publish_pin():
     """PIN de pareamento Bluetooth para telas externas: {"aparelho", "codigo", "tipo"} ou {} (nenhum)."""
     with lock:
         p = dict(state["pin"] or {})
+    if p.get("link"):      # o link da Casa e so para a tela da caixinha
+        p = {}
     if client.is_connected():
         client.publish(f"{BASE}/pin", json.dumps(p, ensure_ascii=False), retain=True)
 
@@ -805,10 +808,12 @@ def midia_espera(segundos, vivo=lambda: True):
 
 
 _last_disc = {"v": None}
+_last_saida = {"v": None}
 
 
 def refresh_all():
     refresh_bt()
+    monitor_som.confere()
     sinks = list_sinks()
     # O Sunshine (Moonlight/web) troca a saida padrao para a virtual dele ao transmitir; a caixinha e o
     # alto-falante da casa, entao o som volta para a saida escolhida (caixa USB ou Bluetooth).
@@ -817,6 +822,12 @@ def refresh_all():
         alvo = ESCOLHIDA["v"] if ESCOLHIDA["v"] in sinks else LOCAL_SINK
         if alvo in sinks:
             set_output(alvo)
+    # cada saida guarda o seu volume: trocou (pela pessoa, ou porque o monitor saiu), a barra da tela mostra o da nova
+    atual, antes = default_sink(), _last_saida["v"]
+    if atual:
+        _last_saida["v"] = atual
+        if antes not in (None, atual) and (vol := get_volume()) is not None:
+            VOL_TELA.poe(vol)
     mpd = mpd_ativo()
     visivel = agente.esta_visivel() if agente.pronto else False
     with lock:
@@ -1017,6 +1028,42 @@ def central_acao(acao, valor):
         return False
 
 
+class VolumeNaTela:
+    """O volume mudou por fora (PC, web, Home Assistant): a tela mostra na hora, sem esperar a releitura dela.
+    Uma chamada por vez e so o ultimo valor; quando a barra para, avisa o MQTT uma vez."""
+
+    def __init__(self):
+        self.trava, self.v, self.indo, self.calma = threading.Lock(), None, False, None
+
+    def poe(self, v):
+        with self.trava:
+            self.v = max(0, min(100, int(round(float(v)))))
+            comeca, self.indo = not self.indo, True
+            if self.calma:
+                self.calma.cancel()
+            self.calma = threading.Timer(.4, self._parou, (self.v,))
+            self.calma.daemon = True
+            self.calma.start()
+        if comeca:
+            in_thread(self._leva)
+
+    def _leva(self):
+        while True:
+            with self.trava:
+                v, self.v = self.v, None
+                if v is None:
+                    self.indo = False
+                    return
+            central_acao("pc", f"volume={v}")
+
+    def _parou(self, v):
+        print(f"[comando] volume = {v}", flush=True)
+        publish_state()
+
+
+VOL_TELA = VolumeNaTela()
+
+
 def app_abrir(nome):
     chave = _sem_acento(nome)
     ident = APPS_IA.get(chave) or next((v for k, v in APPS_IA.items() if k in chave), None) or chave.replace(" ", "")
@@ -1199,6 +1246,9 @@ def ytm_pedir(q):
 
 
 # ---------------------------------------------------------------- comandos (HA e tela)
+PC = None      # o conector do app do Windows (pc.py), quando subiu
+
+
 def comando(nome, valor=""):
     valor = (valor or "").strip() if isinstance(valor, str) else valor
     if nome == "tocando":  # da central, a cada mudanca de faixa/estado (sem log: e frequente)
@@ -1229,7 +1279,8 @@ def comando(nome, valor=""):
     if nome == "central":  # da central: descanso, Modo Musica e avisos, para a telinha andar junto
         telinha_.central(valor if isinstance(valor, dict) else {})
         return
-    print(f"[comando] {nome} = {valor}", flush=True)
+    if nome != "volume":  # arrastando a barra chegam varios por segundo
+        print(f"[comando] {nome} = {valor}", flush=True)
     if nome == "renomear":
         renomeia(valor)
     elif nome == "midia":
@@ -1247,10 +1298,10 @@ def comando(nome, valor=""):
     elif nome == "volume":
         try:
             set_volume(valor)
+            VOL_TELA.poe(valor)
             agente.volume_para_celular(float(valor))
         except (TypeError, ValueError):
             pass
-        in_thread(publish_state)
     elif nome == "tocar":
         in_thread(ytm_pedir, str(valor or ""))
     elif nome == "procurar":
@@ -1276,6 +1327,11 @@ def comando(nome, valor=""):
         in_thread(publish_state)
     elif nome == "pin":
         agente.responder(str(valor).lower() in ("aceitar", "on", "1", "true", "sim"))
+    elif nome == "casa_link":  # link para o app do Windows de quem so quer a Casa (pc.py). valor "fim" = nao vale mais
+        if PC and valor == "fim":
+            PC.con.tira_link()
+        elif PC:
+            PC.con.cria_link(_meu_ip())
     elif nome == "ytbuscar":
         in_thread(ytm_buscar, valor)
     elif nome == "yttocar":
@@ -1625,6 +1681,7 @@ class _ParaPC:
 
 
 def main():
+    global PC
     srv = ThreadingHTTPServer(("127.0.0.1", API_PORTA), Api)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
@@ -1635,7 +1692,7 @@ def main():
         print(f"[ha] porta {HA_PORTA}: {e}", flush=True)
     try:
         import pc
-        pc.inicia(_ParaPC())
+        PC = pc.inicia(_ParaPC())
     except Exception as e:  # sem o conector do PC a caixinha segue igual
         print(f"[pc] {e!r}", flush=True)
     in_thread(bt_ligar, bt_ligado_salvo(), False)  # no boot volta como a pessoa deixou

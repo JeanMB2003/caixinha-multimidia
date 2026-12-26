@@ -1,0 +1,16 @@
+// os gestos do Trackpad, sem tela: node testes/trackpad_gestos.js
+const fs = require("fs"), G = {}; new Function("G", fs.readFileSync(__dirname + "/../ct/opt/caixinha2/qml/trackpad/gestos.js", "utf8").replace(".pragma library", "") + "\nObject.assign(G,{novo,toca,anda,segura,solta,larga,ganho})")(G)
+let ruim = 0; const v = (n, ok, x) => { if (!ok) ruim++; console.log(ok ? "ok    " : "FALHOU", n, ok ? "" : JSON.stringify(x)) }
+const P = (id, x, y) => [{ id, x, y }], so = (l, t) => l.filter(x => x[0] === t), igual = (a, b) => JSON.stringify(a) === JSON.stringify(b), CL = [["b", 272, 1], ["b", 272, 0]]
+const gesto = (g, t, f) => { let o = []; const r = x => o.push(...x); f({ toca: (l, d) => r(G.toca(g, l, t += d)), anda: (l, d) => r(G.anda(g, l, t += d, .5)), segura: () => r(G.segura(g)), solta: (l, d) => r(G.solta(g, l, t += d)) }); return o }
+let g = G.novo(), o = gesto(g, 0, a => { a.toca(P(1, 50, 50), 0); a.anda(P(1, 52, 51), 30); a.solta(P(1, 52, 51), 50) }); v("toque curto clica, tremer nao anda", igual(o, CL), o)
+o = gesto(g, 200, a => { a.toca(P(2, 50, 50), 0); a.solta(P(2, 50, 50), 60) }); v("segundo toque: outro clique", igual(o, CL), o)
+o = gesto(g, 400, a => { a.toca(P(3, 50, 50), 0); a.anda(P(3, 70, 50), 40); a.anda(P(3, 90, 50), 16); a.solta(P(3, 90, 50), 16) }); v("toque duplo e anda: arrasta", igual(so(o, "b"), CL) && o[0][0] === "b" && o.at(-1)[2] === 0 && so(o, "m").length === 2, o)
+g = G.novo(); gesto(g, 0, a => { a.toca(P(1, 0, 0), 0); a.solta(P(1, 0, 0), 40) }); o = gesto(g, 100, a => { a.toca(P(1, 0, 0), 0); a.segura(); a.anda(P(1, 3, 0), 400); a.solta(P(1, 3, 0), 10) }); v("toque duplo e segura parado: tambem arrasta", igual(so(o, "b"), CL) && so(o, "m").length === 1, o)
+g = G.novo(); o = gesto(g, 0, a => { a.toca(P(1, 0, 0), 0); a.segura(); a.solta(P(1, 0, 0), 900) }); v("segurar parado nao faz nada", !o.length, o)
+g = G.novo(); o = gesto(g, 0, a => { a.toca(P(1, 0, 0), 0); a.toca(P(2, 60, 0), 20); a.solta(P(1, 0, 0), 60); a.solta(P(2, 60, 0), 10) }); v("toque com dois: botao direito", igual(o, [["b", 273, 1], ["b", 273, 0]]), o)
+g = G.novo(); o = gesto(g, 0, a => { const d = y => [{ id: 1, x: 0, y }, { id: 2, x: 60, y }]; a.toca(d(0), 0); for (let i = 1; i < 9; i++) a.anda(d(i * 10), 16); a.solta(P(1, 0, 80), 5); a.anda(P(2, 90, 200), 16); a.solta(P(2, 90, 200), 16) }); v("dois dedos rolam, continuam depois, e o que sobrou nao puxa a setinha", so(o, "r").length === 8 && so(o, "r").every(x => x[1] === 0 && x[2] === 10) && so(o, "i").length === 1 && so(o, "i")[0][2] > .4 && !so(o, "m").length && !so(o, "b").length, o)
+g = G.novo(); o = gesto(g, 0, a => { const d = x => [1, 2, 3].map(id => ({ id, x: x + id * 50, y: 0 })); a.toca(d(0), 0); a.anda(d(60), 16); a.solta(d(60), 16) }); v("tres dedos: nada", !o.length, o)
+g = G.novo(); gesto(g, 0, a => { a.toca(P(1, 0, 0), 0); a.solta(P(1, 0, 0), 40); a.toca(P(1, 0, 0), 60); a.anda(P(1, 30, 0), 16) }); o = G.larga(g); v("fechar no meio do arrasto solta o botao", igual(o, [["b", 272, 0]]) && !G.larga(g).length, o)
+v("mais rapido anda mais; a barrinha muda a velocidade", G.ganho(.5, 2) > 2 * G.ganho(.5, .05) && G.ganho(1, .5) > 4 * G.ganho(0, .5), [G.ganho(.5, 2), G.ganho(.5, .05)])
+console.log("falhas:", ruim); process.exit(ruim ? 1 : 0)

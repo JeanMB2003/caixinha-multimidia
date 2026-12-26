@@ -3,7 +3,7 @@
 cd "$(dirname "$0")" && I=/usr/include/x86_64-linux-gnu/qt6 && T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT || exit 1
 V=$(ls $I/QtWaylandCompositor | grep "^6"); for m in Core Gui WaylandGlobal WaylandCompositor; do F="$F -I$I/Qt$m/$V -I$I/Qt$m/$V/Qt$m"; done
 for m in Core Gui Qml Quick Network WaylandCompositor Multimedia OpenGL; do F="$F -I$I/Qt$m"; L="$L -lQt6$m"; done
-G="gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0"; F="-fPIC -O2 -std=c++17 -I$I $F -I$T $(pkg-config --cflags $G)"
+G="gio-2.0 gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0"; F="-fPIC -O2 -std=c++17 -I$I $F -I$T $(pkg-config --cflags $G)"
 /usr/lib/qt6/libexec/moc nativo.cpp -o "$T/nativo.moc" || exit 1
 g++ $F -c tela.cpp -o "$T/a.o" & A=$!
 g++ $F -c atalhos.cpp -o "$T/c.o" & C=$!

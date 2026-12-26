@@ -4,7 +4,7 @@ const matizDe = (c) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice
 // os controles de um aparelho, para a janelinha e para a página do flutuante. fim(): terminou; mudou(): trocou o nome
 // semNome: na janela da caixinha o nome fica nos ajustes do aparelho
 function corpoAparelho(id, fim, mudou, semNome) {
-  const i = Casa.itens.get(id), d = el('div', { class: 'pilha corpoap' }); if (i.outro) return corpoOutro(id, d);
+  const i = Casa.itens.get(id), d = el('div', { class: 'pilha corpoap' }); if (i.outro) return semNome ? corpoOutro(id, d) : el('div', { class: 'pilha' }, corpoOutro(id, d), botaoOcultar(id, fim));
   const campo = el('input', { type: 'text', class: 'cresce', 'aria-label': 'Nome', value: i.nome, maxlength: 40 });
   const poe = async (nome) => { try { est = await app.haNome(id, nome, false); await Casa.carrega(); fim(); if (mudou) mudou(); } catch (e) { falha(e); } }, salva = () => { const n = campo.value.trim(); if (n === i.nome) return fim(); poe(n === i.doHa ? '' : n); };
   let mexeu = 0; const segue = []; // os controles acompanham a luz, menos enquanto a pessoa mexe
@@ -19,10 +19,20 @@ function corpoAparelho(id, fim, mudou, semNome) {
   const botaoLiga = i.toca && /^(light|switch|fan|input_boolean)\./.test(id) ? liga() : null;
   d.append(...[i.regula && brilho1(), i.quente && el('h3', {}, 'Temperatura'), i.quente && faixa('tom', 'Temperatura da luz, de quente a fria', 100, (j) => (j.tom === null || j.tom === undefined ? null : j.tom * 100), (v) => luz({ tom: v / 100 })),
     i.colorida && el('h3', {}, 'Cor'), i.colorida && faixa('matiz', 'Cor', 359, matizCor, (h) => luz({ cor: hexa(h, 100, 50) })), i.colorida && bolas(), botaoLiga,
-    ...(semNome ? [] : [el('h3', {}, 'Nome'), el('div', { class: 'linha junta' }, campo, bt('Salvar', salva, null, true)), nota(casaCx() ? 'Muda em todo lugar: aqui, na caixinha, na página web e na voz.' : 'No Home Assistant: ' + i.doHa + '. Muda só neste PC.'), i.nome !== i.doHa ? bt('Voltar ao nome original', () => poe('')) : null])].filter(Boolean));
+    ...(semNome ? [] : [el('h3', {}, 'Nome'), el('div', { class: 'linha junta' }, campo, bt('Salvar', salva, null, true)), nota(casaCx() ? 'Muda em todo lugar: aqui, na caixinha, na página web e na voz.' : 'Muda só neste PC.' + (i.nome !== i.doHa ? ' Na casa: ' + i.doHa + '.' : '')), i.nome !== i.doHa ? bt('Voltar ao nome original', () => poe('')) : null, botaoOcultar(id, fim)])].filter(Boolean));
   Casa.liga(id, (j) => { if (!d.isConnected || !j) return; if (botaoLiga) botaoLiga.pinta(j); if (Date.now() - mexeu > 2500) for (const f of segue) f(j); });
   return d;
 }
+// ocultar vale só neste PC: o aparelho sai das listas, das contas e da busca, e continua na casa. Volta em Tudo, no fim
+async function ocultar(id, sim) {
+  const i = Casa.itens.get(id), nome = (i && i.nome) || est.config.ocultos[id] || 'Aparelho', o = { ...est.config.ocultos }, x = {}, c = est.config, sem = (l) => l && l.filter((y) => y !== id); if (sim) o[id] = nome; else delete o[id];
+  if (sim && ([...c.fixados, ...(c.inicioCasa || [])].includes(id) || c.deck.some((p) => p.some((t) => t.id === id && t.t === 'ha')))) {
+    const r = await pergunta(`Ocultar “${nome}”?`, 'Ele também está no Meu deck ou no Início.', [['fica', 'Deixar lá'], ['tira', 'Tirar de lá também']]); if (!r) return false;
+    if (r === 'tira') Object.assign(x, { fixados: sem(c.fixados), inicioCasa: sem(c.inicioCasa), deck: c.deck.map((p) => p.filter((t) => !(t.t === 'ha' && t.id === id))) });
+  }
+  if (!await muda({ ocultos: o, ...x })) return false; await Casa.carrega().catch(() => {}); recado(sim ? nome + ' ficou oculto. Para ver de novo: Tudo, Ocultos' : nome + ' voltou'); return true;
+}
+const botaoOcultar = (id, fim) => { const ja = id in est.config.ocultos; return el('div', { class: 'linha' }, bt(ja ? 'Mostrar na Casa' : 'Ocultar neste PC', async () => { if (await ocultar(id, !ja)) fim(); }, ja ? 'check' : 'olhofora')); };
 // portão dá passagem para a rua: abrir e fechar só no segundo toque; parar vai direto. Quem sabe é a caixinha; numa que ainda não diz, vale o nome
 const ehPortao = (i) => (typeof i.outro.pergunta === 'boolean' ? i.outro.pergunta : /\b(portao|portoes|porta|garagem|cancela)\b/.test(chao(i.nome)));
 function botaoCortina(id, i, [ic, n, f]) {
@@ -37,9 +47,9 @@ function corpoOutro(id, d) {
 }
 async function abreAparelho(id, mudou) {
   const i = Casa.itens.get(id); if (!i || (typeof paginaLuz === 'function' && paginaLuz(id))) return;
-  if (typeof Jan !== 'undefined' && est.ha.via === 'caixinha') { if (!Apar.d) await leApar(); if (temApar()) return Jan.d ? Jan.vai('ap', { id }) : Jan.abre('ap', { id }); } // caixinha antiga: a janelinha de antes
+  if (typeof Jan !== 'undefined' && est.ha.via === 'caixinha' && !est.ha.so) { if (!Apar.d) await leApar(); if (temApar()) return Jan.d ? Jan.vai('ap', { id }) : Jan.abre('ap', { id }); } // caixinha antiga: a janelinha de antes
   const d = el('dialog', { class: 'pergunta aparelhod', 'aria-label': i.nome }), fim = () => { d.close(); d.remove(); };
-  if (i.cam) { d.classList.add('camd'); const v = botao('volta', 'Voltar', () => c.sobe()), n = el('h2', { class: 'titd' }), s = el('span', { class: 'sub' }), c = corpoCamera(id, (x) => { v.hidden = !x.dentro; n.textContent = x.titulo; s.textContent = x.sub; }); d.sobe = c.sobe; d.append(el('div', { class: 'linha' }, v, el('div', { class: 'cresce' }, n, s), botao('x', 'Fechar', fim)), c); } else
+  if (i.cam) { d.classList.add('camd'); const v = botao('volta', 'Voltar', () => c.sobe()), n = el('h2', { class: 'titd' }), s = el('span', { class: 'sub' }), c = corpoCamera(id, (x) => { v.hidden = !x.dentro; n.textContent = x.titulo; s.textContent = x.sub; }); d.sobe = c.sobe; d.append(el('div', { class: 'linha' }, v, el('div', { class: 'cresce' }, n, s), botao('x', 'Fechar', fim)), c, botaoOcultar(id, fim)); } else
   d.append(el('div', { class: 'linha' }, el('h2', { class: 'cresce titd' }, i.nome), botao('x', 'Fechar', fim)), corpoAparelho(id, fim, mudou));
   d.oncancel = (e) => { e.preventDefault(); if (!d.sobe || !d.sobe()) fim(); }; d.onclick = (e) => { if (e.target === d) fim(); };
   document.body.append(d); d.showModal(); d.querySelector('[aria-label=Fechar]').blur();

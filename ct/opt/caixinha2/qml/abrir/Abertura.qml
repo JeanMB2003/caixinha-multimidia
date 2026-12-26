@@ -14,7 +14,15 @@ Item {
     property color cor
     property var jan: null             // o proprio app (Janela), quando ele ja tem imagem: e ele que encolhe e cresce, no lugar da folha com o icone
     property var aoFim: null           // a janela que fechou so pode sumir depois da animacao
-    readonly property var fj: jan ? E.entre(c.r, { x: 0, y: 0, w: width, h: height }, E.S(t / E.DUR[c.de][efeito])) : null
+    readonly property bool vira: efeito === "vira" && c.de !== "ini"
+    readonly property bool abrindo: fase === "cresce" || fase === "espera" || fase === "some"
+    // abrindo, a mesma folha do efeito "vira"; nos outros e na volta, do icone ate a tela
+    readonly property var fj: { if (!jan) return null; if (vira && abrindo) return Object.assign({ q: q.q }, q.f); var p = E.S(t / E.DUR[c.de][efeito]); return Object.assign({ q: E.canto(c.r.w / 2, p, raiz.canto) }, E.entre(c.r, { x: 0, y: 0, w: width, h: height }, p)) }
+    readonly property real menor: fj ? Math.min(fj.w, fj.h) : 0
+    readonly property real mostraIm: Math.max(0, Math.min(1, (menor - c.r.w * 1.05) / 90))      // a imagem so entra quando a folha passa do icone
+    readonly property color fundo: Qt.rgba(raiz.painel.r, raiz.painel.g, raiz.painel.b, 1)
+    readonly property color nasceCor: vira && c.de === "bar" && abrindo ? Qt.rgba(raiz.barraCor.r, raiz.barraCor.g, raiz.barraCor.b, 1) : fundo      // saindo da barra, a folha comeca na cor dela
+    function tinge(k) { var a = nasceCor, b = cor; return Qt.rgba(a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k, a.b + (b.b - a.b) * k, 1) }
     property var pend: null            // o que fazer quando a tela estiver coberta
     property var nas: null             // de onde veio o ultimo toque
     property var origens: ({})
@@ -38,9 +46,11 @@ Item {
     function prepara(id, o) {
         var a = raiz.app(id)
         ident = id; efeito = E.certo(o.de, aj.v["ef_" + o.de]); cor = aj.v.ef_fundo === "tema" || !a || !a.cor ? raiz.painel : a.cor
-        c = { de: o.de, r: o.r, br: { x: 8, y: raiz.height - 74, w: raiz.width - 16, h: 66 }, gr: { x: gavetaItem.x, y: gavetaItem.base - gavetaItem.height, w: gavetaItem.width, h: gavetaItem.height } } }
+        c = { de: o.de, r: o.r, br: E.pedacoBarra(raiz.width, raiz.height, o.r.x + o.r.w / 2), gr: { x: gavetaItem.x, y: gavetaItem.base - gavetaItem.height, w: gavetaItem.width, h: gavetaItem.height } } }
     function corre(de, ate, vel) { anima.stop(); anima.from = de; anima.to = ate; anima.duration = Math.max(1, Math.abs(ate - de) / vel); anima.start() }
 
+    function quadroDe(de, ef) { return !!E.DUR[de][ef] }
+    function pausa(k) { anima.stop(); t = E.DUR[c.de][efeito] * k }      // so para as provas: um instante parado
     // f = pronto para mostrar assim que cobrir; null = ainda vai chegar (depois)
     function abre(id, f) {
         larga()
@@ -57,7 +67,7 @@ Item {
         var o = origens[id]
         if (!o || o.de !== "ini" || o.pag !== inicioItem.pagina) o = daBarra(id)
         prepara(id, o); jan = raiz.janelaDe(id); t = E.DUR[c.de][efeito]; cobre = 0; pend = f; fase = "cobre"; opa.to = 1; opa.duration = jan ? 60 : 110; opa.restart() }
-    function cancela() { if (!indo) return; if (raiz.espera[ident]) raiz.espera[ident] = "min"; pend = null; fase = "volta"; corre(t, 0, 1.25) }
+    function cancela() { if (!indo) return; if (raiz.casa.espera[ident]) raiz.casa.espera[ident] = "min"; pend = null; fase = "volta"; corre(t, 0, 1.25) }
     function larga() { if (!ativa) return; anima.stop(); opa.stop(); var f = pend; limpa(); if (f) f() }     // termina ja o que estava no meio
     function limpa() { var g = aoFim; aoFim = null; jan = null; if (g) Qt.callLater(g); fase = ""; pend = null; limite.stop(); socorro.stop(); t = 0 }
 
@@ -68,16 +78,18 @@ Item {
 
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; preventStealing: true; onWheel: e => e.accepted = true }
     // na volta a imagem congela antes de o app sair da tela: escondido ele descarrega o fundo e as fotos, e encolhia so o texto
-    ImagemApp { visible: !!ab.jan; janela: ab.jan; viva: ab.fase !== "volta"; acorda: ab.indo && !!ab.jan && ab.jan.interno; x: ab.fj ? ab.fj.x : 0; y: ab.fj ? ab.fj.y : 0; width: ab.fj ? ab.fj.w : 1; height: ab.fj ? ab.fj.h : 1
-        raio: ab.fj ? Math.min(ab.fj.w / 2, 18 + 70 * (1 - ab.fj.w / ab.width)) : 18; opacity: ab.cobre * Math.min(1, ab.fj ? Math.max(0, ab.fj.w - ab.c.r.w * 1.05) / 90 : 0) }
+    // por baixo da imagem vai sempre a cor do painel, fechada: nada de ver a tela de tras
+    Rectangle { visible: !!ab.jan; x: im.x; y: im.y; width: im.width; height: im.height; radius: Math.min(im.raio, height / 2, width / 2); opacity: ab.fase === "some" || ab.fase === "cobre" ? 0 : ab.cobre; color: ab.vira && ab.abrindo ? Qt.rgba(ab.nasceCor.r + (ab.fundo.r - ab.nasceCor.r) * ab.q.cm, ab.nasceCor.g + (ab.fundo.g - ab.nasceCor.g) * ab.q.cm, ab.nasceCor.b + (ab.fundo.b - ab.nasceCor.b) * ab.q.cm, 1) : ab.fundo }
+    ImagemApp { id: im; enche: true; visible: !!ab.jan; janela: ab.jan; viva: ab.fase !== "volta"; acorda: ab.indo && !!ab.jan && ab.jan.interno; x: ab.fj ? ab.fj.x : 0; y: ab.fj ? ab.fj.y : 0; width: ab.fj ? ab.fj.w : 1; height: ab.fj ? ab.fj.h : 1
+        raio: ab.fj ? Math.min(ab.fj.w / 2, ab.fj.h / 2, ab.fj.q) : 18; opacity: ab.cobre * ab.mostraIm }
     Rectangle { x: ab.q.f.x; y: ab.q.f.y; width: ab.q.f.w; height: ab.q.f.h; radius: ab.q.q; opacity: ab.q.op * ab.cobre; visible: opacity > 0 && !ab.jan
-        color: Qt.rgba(raiz.painel.r + (ab.cor.r - raiz.painel.r) * ab.q.cm, raiz.painel.g + (ab.cor.g - raiz.painel.g) * ab.q.cm, raiz.painel.b + (ab.cor.b - raiz.painel.b) * ab.q.cm, 1) }
-    Bolinha { ident: ab.ident; tam: 176; transformOrigin: Item.TopLeft; x: ab.fj ? ab.fj.x + (ab.fj.w - ab.c.r.w) / 2 : ab.q.i.x; y: ab.fj ? ab.fj.y + (ab.fj.h - ab.c.r.w) / 2 : ab.q.i.y; scale: (ab.fj ? ab.c.r.w : ab.q.i.w) / 176; opacity: ab.fj ? ab.cobre * Math.max(0, 1 - Math.max(0, ab.fj.w - ab.c.r.w) / 130) : ab.cobre }
+        color: ab.tinge(ab.q.cm) }
+    Bolinha { ident: ab.ident; tam: 176; transformOrigin: Item.TopLeft; x: ab.fj ? ab.fj.x + (ab.fj.w - ab.c.r.w) / 2 : ab.q.i.x; y: ab.fj ? ab.fj.y + (ab.fj.h - ab.c.r.w) / 2 : ab.q.i.y; scale: (ab.fj ? ab.c.r.w : ab.q.i.w) / 176; opacity: ab.fj ? ab.cobre * (1 - ab.mostraIm) : ab.cobre }
     // demorou: roda em volta do icone, e a pilula deixa desistir
     Item { id: roda; property bool vista: false; anchors.centerIn: parent; width: 228; height: 228; opacity: vista && ab.fase === "espera" ? .9 : 0; visible: opacity > 0; Behavior on opacity { NumberAnimation { duration: 180 } }
         Canvas { anchors.fill: parent; onPaint: { var x = getContext("2d"); x.reset(); x.lineWidth = 6; x.lineCap = "round"; x.strokeStyle = "white"; x.arc(114, 114, 108, -Math.PI / 2, 0); x.stroke() } }
         RotationAnimation on rotation { running: roda.visible; from: 0; to: 360; duration: 900; loops: Animation.Infinite }
         Timer { interval: 350; running: ab.fase === "espera"; onTriggered: roda.vista = true; onRunningChanged: if (!running && ab.fase !== "espera") roda.vista = false } }
     Item { width: 260; height: 56; x: (parent.width - width) / 2; y: parent.height - 56; visible: ab.fase === "espera" && roda.vista
-        Rectangle { width: 130; height: 6; radius: 3; color: "white"; opacity: .8; anchors.horizontalCenter: parent.horizontalCenter; y: 35 } MouseArea { anchors.fill: parent; onPressed: ab.cancela() } }      // "pressed", como a pilula de sempre: quem ouve "clicked" acende com o mouse em cima (passa.cpp)
+        Risco { anchors.horizontalCenter: parent.horizontalCenter; y: 44 } MouseArea { anchors.fill: parent; onPressed: ab.cancela() } }      // "pressed", como a pilula de sempre: quem ouve "clicked" acende com o mouse em cima (passa.cpp)
 }

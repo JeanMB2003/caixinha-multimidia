@@ -16,7 +16,7 @@ Se você usa algum destes itens, fique na 1.4 por enquanto.
 | Moonlight / Sunshine e tela virtual (sem HDMI) | **Não tem.** Sem a tela física, a interface espera. A tela ao vivo só aparece no app do Windows |
 | Trocar a tela entre o HDMI e outro container | A 2.0 espera a tela ficar livre, mas não volta sozinha |
 | Lan Mouse | **Não tem.** O teclado e o mouse vêm pelo app do Windows |
-| Taxa de atualização (Hz) e calibração do toque | **Não tem nos Ajustes** |
+| Calibração do toque | **Não tem nos Ajustes** |
 | Resolução, escala e tela deitada | Têm nos Ajustes, mas foram pouco testadas num monitor de verdade |
 | Bloquear apps com PIN | **Não tem.** O PIN vale para sair do descanso e abrir as Conexões |
 | Aviso de USB ligado ou desligado | **Não tem** |
@@ -34,6 +34,7 @@ Se você usa algum destes itens, fique na 1.4 por enquanto.
 - **Downloads do Chromium na barra**: pausar, continuar, cancelar, baixar de novo e jogar na Lixeira (com desfazer). Por fora: `downloads`. Usa uma extensão que só conversa com a própria caixinha.
 - **Player no descanso**: se você ligar o descanso com música tocando, um player pequeno fica embaixo do relógio (some na tela escura). Os avisos abrem espaço ao lado dele e a música espera o alarme.
 - **Central, Ajustes e bandeja** refeitos, sempre do mesmo tamanho. Apps podem morar na bandeja e abrir num flutuante.
+- **Vários monitores** com as mesmas funções, taxa de atualização por monitor e som por HDMI ou DisplayPort ([som-monitor.md](som-monitor.md)). Só dois monitores e placa NVIDIA foram provados de verdade.
 - **Apps em janela**, tela dividida que encaixa no formato do vídeo, dois apps num ícone só e miniatura ao vivo na barra.
 - **Efeitos de abrir app** à sua escolha, em Ajustes > Janelas.
 - **Papel de parede animado:** os próprios papéis do sistema se mexem devagar. Dá para mudar a velocidade ou desligar.
@@ -68,7 +69,7 @@ Faça antes uma **cópia do container** e mexa só na cópia.
    ```
 
 2. Baixe o repositório (`git clone https://github.com/JeanMB2003/caixinha-multimidia`) e copie `ct/opt/caixinha2`, `ct/opt/caixinha-bt` e `ct/opt/multimidia` para `/opt`.
-3. Compile a parte nativa: `sh /opt/caixinha2/compila.sh`.
+3. Compile a parte nativa: `sh /opt/caixinha2/compila.sh` e `sh /opt/caixinha2/compila-monitor.sh` (segundo monitor ao vivo; opcional).
 4. Faça a sessão abrir a 2.0, em `/etc/systemd/system/multimidia-sessao.service.d/zzz-qt.conf`:
 
    ```ini

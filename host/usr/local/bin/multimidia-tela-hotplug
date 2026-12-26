@@ -11,13 +11,19 @@ if [ "$1" != laco ]; then  # nunca segura o udev
 fi
 card=$2
 [ -e /run/estacoes/$GRUPO/dri/$card ] || exit 0
+# avisa a interface que um cabo mudou (partes/vivo.py): ela le /mnt/estacao/monitor. Vale mesmo com outro aviso ja na espera
+avisa() { date +%s%N > /run/estacoes/$GRUPO/monitor && chmod 644 /run/estacoes/$GRUPO/monitor; }
+avisa
 exec 9>/run/multimidia-tela-hotplug.lock; flock -n 9 || exit 0
 sleep 3   # o monitor costuma piscar ligado/desligado ao acordar
 [ -z "$(cat /run/estacoes/$GRUPO/dono 2>/dev/null)" ] || exit 0
 pct status $CT 2>/dev/null | grep -q running || exit 0
+set -- $(pct exec $CT -- cat /run/som/tela-modo 2>/dev/null)
+# a NVIDIA so atualiza o que diz de um monitor quando alguem pergunta. Todas menos a tela em uso
+for c in /sys/class/drm/$card-*; do [ "$1" != hdmi ] || [ "$c" = "/sys/class/drm/$card-$2" ] || echo detect > "$c/status"; done
+avisa   # de novo, agora com a resposta: pega o monitor que demorou a acordar
 lig=""
 for c in /sys/class/drm/$card-*; do [ "$(cat $c/status 2>/dev/null)" = connected ] && { lig=${c##*/$card-}; break; }; done
-set -- $(pct exec $CT -- cat /run/som/tela-modo 2>/dev/null)
 # a tela da sessao continua ligada: foi outro monitor da mesma placa, nao ha nada a refazer
 [ "$1" = hdmi ] && [ "$(cat "/sys/class/drm/$card-$2/status" 2>/dev/null)" = connected ] && exit 0
 if [ -z "$lig" ]; then [ "$1" = virtual ] && exit 0

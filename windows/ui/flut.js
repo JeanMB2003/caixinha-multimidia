@@ -26,7 +26,7 @@ const tres = () => { // sempre nesta ordem, em qualquer página: fixar, encolher
     botao(encolhido ? 'down' : 'menos', encolhido ? 'Abrir de novo' : 'Encolher', async () => { encolhido = await app.flut('encolhe').catch(falha); desenha(); }), botao('x', 'Fechar', () => app.flut('fechar'))];
 };
 function topo() {
-  const d = deckAtivo(), sub = d && est.ha.estado === 'conectado' ? luzesAcesas() : d || est.config.semCaixinha || !est.config.caixinha ? (est.ha.estado === 'conectado' ? casaDe() + ' conectado' : temCasa() ? est.ha.detalhe || 'Conectando' : 'Home Assistant não conectado')
+  const d = deckAtivo(), sub = d && est.ha.estado === 'conectado' ? luzesAcesas() : d || est.config.semCaixinha || !est.config.caixinha ? (est.ha.estado === 'conectado' ? 'Casa conectada' : temCasa() ? est.ha.detalhe || 'Conectando' : 'Casa não conectada')
     : est.cx.estado === 'conectada' ? 'Conectada' + (est.cx.dados.conectado ? ' · ' + est.cx.dados.conectado.nome : '') : est.cx.detalhe || 'Conectando';
   return el('header', {}, el('div', { class: 'cresce arrasta' }, el('strong', {}, d ? 'Casa' : 'Caixinha'), el('div', { class: 'sub', id: 'sub' }, sub)), !encolhido && podeEditar() ? botao(editaIni ? 'check' : 'edita', editaIni ? 'Pronto' : 'Editar o Início', () => { editaIni = !editaIni; desenha(); }, editaIni ? 'redondo forte' : undefined) : null, d && !encolhido && !editando ? adicionar(() => app.flut('janela', 'casa', { p: 'codigo', x: {} }), true) : null, encolhido || editando ? null : botao('win', 'Abrir a janela completa', () => app.flut('janela')), tres());
 }
@@ -38,11 +38,11 @@ let subiu = null; // a câmera tem páginas dentro: o voltar sobe uma antes de s
 const ajustaAp = () => { const b = botao('gear', 'Ajustes do aparelho', () => { const x = aparDe(luzAberta); if (x) app.flut('janela', 'casa', { p: 'ajustes', x: { ref: x.a.ref, dp: x.t ? x.t.dp : '' } }); }); return aparPeca(b, () => { b.hidden = !aparDe(luzAberta); }); };
 function luzPagina() {
   if (casaCx()) leApar();
-  if (Casa.itens.get(luzAberta).cam) { const s = el('div', { class: 'sub' }), n = el('strong'), c = corpoCamera(luzAberta, (x) => { n.textContent = x.titulo; s.textContent = x.sub; }); subiu = c.sobe; meio = el('div', { class: 'meio' }, c); return tudo.replaceChildren(el('header', {}, botao('volta', 'Voltar', volta1), el('div', { class: 'cresce arrasta' }, n, s), ajustaAp(), tres()), meio); }
+  if (Casa.itens.get(luzAberta).cam) { const s = el('div', { class: 'sub' }), n = el('strong'), c = corpoCamera(luzAberta, (x) => { n.textContent = x.titulo; s.textContent = x.sub; }); subiu = c.sobe; meio = el('div', { class: 'meio' }, c); tudo.replaceChildren(el('header', {}, botao('volta', 'Voltar', volta1), el('div', { class: 'cresce arrasta' }, n, s), ajustaAp(), tres()), meio); if (!casaCx()) meio.append(botaoOcultar(luzAberta, fechaLuz)); return; }
   subiu = null; const s = el('div', { class: 'sub' }), n = el('strong'); meio = el('div', { class: 'meio' }, corpoAparelho(luzAberta, fechaLuz));
   tudo.replaceChildren(el('header', {}, botao('volta', 'Voltar', fechaLuz), el('div', { class: 'cresce arrasta' }, n, s), ajustaAp(), tres()), meio); Casa.liga(luzAberta, (i) => { n.textContent = i ? i.nome : 'Aparelho'; s.textContent = i ? i.texto : 'Não encontrado'; });
 }
-const semHA = () => el('div', { class: 'cartao vazio' }, el('h2', {}, temCasa() ? est.ha.detalhe || 'Conectando…' : 'Conecte o Home Assistant'), temCasa() && est.ha.estado !== 'recusado' ? null : bt('Abrir a janela', () => app.flut('janela'), null, true));
+const semHA = () => el('div', { class: 'cartao vazio' }, el('h2', {}, temCasa() ? est.ha.detalhe || 'Conectando…' : 'Cole o link da Casa'), temCasa() && est.ha.estado !== 'recusado' ? null : bt('Abrir a janela', () => app.flut('janela'), null, true));
 
 // ---- abas
 let meio;
@@ -79,7 +79,7 @@ function blocosFlut() {
     if (d) { l.som = ['Volume e brilho', () => el('div', { class: 'pilha junta' }, volume(), brilho())]; l.atalhos = ['Atalhos da caixinha', atalhosCx]; }
   }
   l.aparelhos = ['Aparelhos', () => (editaIni ? escolheAparelhos(desenha) : inicioCasa().length ? el('div', { class: 'grade larg' }, inicioCasa().map((id) => quadro(id))) : nota('Toque no lápis para escolher os aparelhos.'))];
-  l.cenas = ['Cenas', () => { const c = [...Casa.itens.values()].filter((i) => i.id.startsWith('scene.')).slice(0, 8); return c.length ? el('div', { class: 'linha quebra junta' }, c.map((i) => pilula(i.nome, false, () => tocar(i, () => recado(i.nome + ' ativada'))))) : nota('Nenhuma cena.'); }];
+  l.cenas = ['Cenas', () => { const c = Casa.lista().filter((i) => i.id.startsWith('scene.')).slice(0, 8); return c.length ? el('div', { class: 'linha quebra junta' }, c.map((i) => pilula(i.nome, false, () => tocar(i, () => recado(i.nome + ' ativada'))))) : nota('Nenhuma cena.'); }];
   l.alertas = ['Últimos alertas', () => el('div', { class: 'pilha', id: 'ultimos', 'data-n': 3 }, nota('Buscando…'))]; return l;
 }
 function atalhosCx() {
@@ -102,7 +102,7 @@ function inicioAba() {
 const atalho = (n, a, b, on, f, tela, parte) => el('div', { class: 'quadrinho' + (on ? ' ligado' : '') }, el('button', { type: 'button', class: 'aparelho', 'aria-pressed': String(!!on), onclick: f }, el('span', { class: 'ic' }, icone(n)), el('span', { class: 'nm' }, el('strong', {}, a), el('span', { class: 'est' }, b))), el('button', { type: 'button', class: 'redondo pino seta', 'aria-label': 'Abrir ' + a + ' na janela', title: 'Abrir ' + a, onclick: () => app.flut('janela', tela, parte).catch(falha) }, icone('chev', 20)));
 let ondeLink = localStorage.getItem('ondeLink') || 'pc', verRede = 'bt', novoLink = false;
 function linksAba() {
-  const sem = est.config.semCaixinha, onde = sem ? 'pc' : ondeLink, l = [...est.config.links, ...(est.config.ha && !casaCx() ? [{ nome: 'Home Assistant', url: est.config.ha }] : []), ...(est.config.frigate && !casaCx() ? [{ nome: 'Frigate', url: est.config.frigate }] : [])];
+  const sem = est.config.semCaixinha, onde = sem ? 'pc' : ondeLink, l = [...est.config.links, ...(est.config.frigate && !casaCx() ? [{ nome: 'Frigate', url: est.config.frigate }] : [])];
   const abre = (x) => app.link(x.url, onde).then(() => recado(onde === 'pc' ? 'Aberto no navegador' : x.nome + ' na caixinha')).catch(falha);
   meio.append(...[sem ? null : el('div', { class: 'linha' }, nota('Abrir em'), el('div', { class: 'cresce' }, segm([['pc', 'tela', 'Este PC'], ['caixinha', 'spk', 'Caixinha']], onde, (k) => { ondeLink = k; localStorage.setItem('ondeLink', k); desenha(); }))),
     el('div', { class: 'grade' }, l.map((x) => el('button', { type: 'button', class: 'linkf', title: x.url, onclick: () => abre(x) }, letra(x), el('strong', {}, x.nome)))), novoLink ? null : bt('Novo link', () => { novoLink = true; desenha(); }, 'plus')].filter(Boolean));
@@ -131,7 +131,7 @@ function escolher() {
   const mostra = async () => {
     campo.hidden = !['ha', 'prog'].includes(tipo); campo.querySelector('input').value = ''; res.replaceChildren();
     if (tipo === 'ha') { if (est.ha.estado !== 'conectado') return res.replaceChildren(el('span', { class: 'sub' }, `Conecte ${oDaCasa()} na janela.`)); const l = await app.casaBusca('').catch(() => []); res.replaceChildren(...l.map((i) => linhaN(iconeDe(i), i.nome, i.area || i.texto, { t: 'ha', id: i.id, w: 1, h: 1 }))); }
-    if (tipo === 'cena') { const l = [...Casa.itens.values()].filter((i) => /^(scene|script)\./.test(i.id)); res.replaceChildren(...(l.length ? l.map((i) => linhaN(iconeDe(i), i.nome, 'Cena', { t: 'ha', id: i.id, w: 1, h: 1 })) : [nota('Nenhuma cena.')])); }
+    if (tipo === 'cena') { const l = Casa.lista().filter((i) => /^(scene|script)\./.test(i.id)); res.replaceChildren(...(l.length ? l.map((i) => linhaN(iconeDe(i), i.nome, 'Cena', { t: 'ha', id: i.id, w: 1, h: 1 })) : [nota('Nenhuma cena.')])); }
     if (tipo === 'prog') { res.replaceChildren(nota('Buscando…')); progs = await app.programas().catch(() => []); if (tipo === 'prog') mostraProg(''); }
     if (tipo === 'cam') { const l = camsCasa(); res.replaceChildren(...(l.length ? l.map((c) => linhaN('cam', c.nome, 'Só os controles', { t: 'ha', id: c.id, w: 2, h: 1 })) : [nota('Nenhuma câmera com controles na caixinha.')])); }
     if (tipo === 'player') res.replaceChildren(linhaN('nota', 'Música da caixinha', 'Capa e botões', { t: 'player', w: 4, h: 1 }));
@@ -147,7 +147,7 @@ function escolher() {
   return el('div', { class: 'folha', role: 'dialog', 'aria-label': 'Adicionar ao deck' }, el('div', { class: 'linha' }, el('h2', { class: 'cresce' }, 'Adicionar ao deck'), botao('x', 'Fechar', fecha)), chips, campo, res);
 }
 
-const chave = () => JSON.stringify([est.config.flut.fixo, est.config.fixados, est.config.links, est.config.flutInicio, est.config.inicioCasa, est.pausadoAte, est.cx.dados && est.cx.dados.visivel, deckAtivo() ? 0 : est.config.nomes, est.config.deck, est.config.semCaixinha, est.config.ha, est.ha.via, est.config.caixinha, est.ha.estado, !!est.cx.dados, est.cx.estado, est.cameras, est.frigate.base, est.cx.dados && [est.cx.dados.saidas, est.cx.dados.saida_atual, est.cx.dados.pareados, est.cx.dados.proximos, est.cx.dados.conectado, est.cx.dados.bt_ligado, est.cx.dados.procurando]]);
+const chave = () => JSON.stringify([est.config.flut.fixo, est.config.fixados, est.config.links, est.config.flutInicio, est.config.inicioCasa, est.pausadoAte, est.cx.dados && est.cx.dados.visivel, deckAtivo() ? 0 : est.config.nomes, est.config.deck, est.config.semCaixinha, est.config.casaLink, est.config.ocultos, est.casa.estado, est.config.ha, est.ha.via, est.config.caixinha, est.ha.estado, !!est.cx.dados, est.cx.estado, est.cameras, est.frigate.base, est.cx.dados && [est.cx.dados.saidas, est.cx.dados.saida_atual, est.cx.dados.pareados, est.cx.dados.proximos, est.cx.dados.conectado, est.cx.dados.bt_ligado, est.cx.dados.procurando]]);
 function desenha() { solta(); Casa.limpa(); desenhou = chave(); if (document.hidden) return; if (!ABAS.some(([k]) => k === aba) || (aba === 'caixinha' && est.config.semCaixinha)) aba = 'casa'; if (encolhido) return tudo.replaceChildren(topo()); if (luzAberta && Casa.itens.has(luzAberta)) return luzPagina(); deckAtivo() ? deck() : resumido(); }
 app.ouve((n) => {
   if (!est) return;

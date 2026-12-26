@@ -3,21 +3,22 @@ import QtQuick
 // O destino embaixo do dedo acende, puxa o icone (Arrasto.qml) e os outros recuam
 Item { id: d
     property var itens: []           // [zona, icone, texto, cor]
-    readonly property bool deitada: raiz.paisagem
-    readonly property bool aoLado: raiz.gaveta && arrasto.de !== "barra"      // com a gaveta aberta fica ao lado dela, so com o Cancelar
+    readonly property bool deitada: false      // a faixa e uma so em qualquer monitor
+    readonly property bool aoLado: raiz.gaveta && !gavetaItem.recua && arrasto.de !== "barra"      // com a gaveta aberta fica ao lado dela, so com o Cancelar
     readonly property var vistos: aoLado ? itens.slice(0, 1) : itens
     readonly property bool vista: arrasto.ativo && !arrasto.voltando && arrasto.zona !== ""
     readonly property real alt: deitada ? 60 : 92
     readonly property real topo: raiz.height - 74 - 12 - alt
-    readonly property real cada: Math.min(deitada ? 232 : 196, (raiz.width - 40) / Math.max(1, vistos.length))
+    readonly property real cada: Math.min(150, (raiz.width - 40) / Math.max(1, vistos.length))      // cada destino: sempre este tamanho, venha o app de onde vier
     readonly property real livre: gavetaItem.x + gavetaItem.width
-    readonly property real larg: aoLado ? Math.max(118, Math.min(196, raiz.width - livre - 20)) : vistos.length === 1 ? (deitada ? 300 : 280) : cada * vistos.length
+    readonly property real larg: aoLado ? Math.max(118, Math.min(cada, raiz.width - livre - 20)) : cada * vistos.length
     anchors.fill: parent; visible: f.opacity > 0
     function eh(z) { return z === "cancela" || z === "min" || z === "tira" }
     function prepara(id) {
         var l = [["cancela", "close", "Cancelar", ""]], pasta = id.startsWith("pasta:")
-        if (!pasta && raiz.visivel(id)) l.push(["min", "keyboard_arrow_down", "Minimizar", ""])
+        if (!pasta && arrasto.daParaGuardar(id)) l.push(["min", "keyboard_arrow_down", "Minimizar", ""])
         else if (!pasta && raiz.acha(id) < 0 && cx.temJanela(id)) l.push(["min", "keyboard_arrow_down", "Abrir minimizado", ""])
+        else if (!pasta && (arrasto.ehGrupo ? arrasto.de === "outro" : arrasto.abertoLa(id))) l.push(["min", "keyboard_arrow_down", "Trazer minimizado", ""])
         if (arrasto.de === "barra" && barra.fixos.indexOf(id) >= 0) l.push(["tira", "push_pin", "Desafixar", "#D6453D"])
         itens = l }
     function qual(x) { var i = Math.floor((x - f.x) / Math.max(1, f.width) * vistos.length); return vistos[Math.max(0, Math.min(vistos.length - 1, i))][0] }

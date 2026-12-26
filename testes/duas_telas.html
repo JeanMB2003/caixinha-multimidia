@@ -1,0 +1,8 @@
+<!doctype html><meta charset=utf-8><title>pronto</title><style>body{margin:0;height:3000px;font:40px sans-serif;background:linear-gradient(90deg,gold,cyan 50%,#f7a)}input{position:fixed;left:20px;right:20px;top:120px;font-size:30px;width:90%;box-sizing:border-box}#n{position:fixed;top:20px;left:20px;margin:0;white-space:nowrap}#e{position:fixed;top:200px;left:20px;font-size:22px}</style>
+<p id=n></p><input id=i><p id=e></p><div id=fl style="position:fixed;left:-9999px;background:black"><img id=vd style="width:100%;height:100%;object-fit:contain;display:block"></div><script>
+// o titulo da janela conta para o teste o que o app recebeu
+let s={c:[],a:[],r:0,q:0,b:""};const diz=()=>{s.q=q;s.t=i.value;s.y=Math.round(scrollY);s.w=innerWidth;s.h=innerHeight;s.d=devicePixelRatio;document.title=JSON.stringify(s);e.textContent=s.c+" | "+s.a+" | "+s.y};let q=0
+const p=v=>[Math.round(v.clientX),Math.round(v.clientY)]
+addEventListener("keydown",v=>{if(v.key==="F2")document.documentElement.requestFullscreen();const f={F4:[16,9],F6:[4,3],F7:[21,9]}[v.key];if(f){vd.src="data:image/svg+xml,"+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${f[0]*100} ${f[1]*100}"><rect width="100%" height="100%" fill="#2a8"/><circle cx="50%" cy="50%" r="200" fill="#fd4"/></svg>`);if(!document.fullscreenElement)fl.requestFullscreen()}});addEventListener("mousedown",v=>{s.c=p(v);s.b=v.button;diz()});addEventListener("mouseup",v=>{s.a=p(v);diz()});addEventListener("wheel",()=>{s.r++;setTimeout(diz,300)});i.oninput=diz
+const anda=()=>{q++;n.textContent="CHROMIUM NAS DUAS TELAS "+q;requestAnimationFrame(anda)};anda();setInterval(diz,500)
+</script>

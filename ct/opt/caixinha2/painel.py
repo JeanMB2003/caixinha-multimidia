@@ -34,10 +34,13 @@ from avisos.cameras import Cameras as AvisosCameras  # noqa: E402
 from avisos.central import Avisos  # noqa: E402
 from ajustes.noturno import Noturno  # noqa: E402
 from acoes import arquivos as acoes_arquivos, aparencia, cameras as acoes_cameras, efeitos, links as acoes_links  # noqa: E402
+from ajustes.monitores import Monitores  # noqa: E402
 from ajustes.prefs import Prefs  # noqa: E402
 from acoes.pareia import Pareia  # noqa: E402
 from ajustes import energia  # noqa: E402
 from ajustes.conexoes import Conexoes  # noqa: E402
+from ajustes.ssh import Ssh  # noqa: E402
+from ajustes.web import Web  # noqa: E402
 from ajustes.sistema import Sistema  # noqa: E402
 from ajustes.voz import Voz  # noqa: E402
 from ajustes.pessoas import Pessoas  # noqa: E402
@@ -64,12 +67,13 @@ from som.deapp import SomDoApp  # noqa: E402
 from som.saidas import Som  # noqa: E402
 from relogio.tempo import Tempo  # noqa: E402
 from papel.estilo import Estilo  # noqa: E402
-from partes import apps, giro as _giro, mudou, prateleira, voz  # noqa: E402
+from partes import apps, giro as _giro, mudou, prateleira, segunda, vivo, voz  # noqa: E402
 from partes.encerra import encerra  # noqa: E402
 from partes.arquivos import RUN, VAR, le  # noqa: E402
 from partes.faixas import Faixas  # noqa: E402
 from partes.controle import Controle  # noqa: E402
 from partes.servidor import Servidor  # noqa: E402
+from partes.trackpad import Trackpad  # noqa: E402
 from relogio.descanso import Descanso  # noqa: E402
 from widgets.central import Widgets  # noqa: E402
 
@@ -205,6 +209,11 @@ class Caixinha(QObject):
         prateleira.poe_fixados([str(i) for i in lista], self._ids())
         self.barraMudou.emit()
 
+    @Slot(str, "QVariantList")
+    def poeFixadosDe(self, chave, lista):
+        prateleira.poe_fixados_de(chave, [str(i) for i in lista], self._ids())
+        self.barraMudou.emit()
+
     @Slot(str)
     def poeGaveta(self, d):
         prateleira.poe_gaveta(json.loads(d))
@@ -321,6 +330,9 @@ class Caixinha(QObject):
         if n != self._voz:
             self._voz = n
             self.vozMudou.emit()
+        ms = 40 if n["estado"] == "respondendo" else 120      # falando: a palavra acende na hora dela
+        if self._t[1].interval() != ms:
+            self._t[1].setInterval(ms)
 
     @Slot()
     def calaKronos(self):
@@ -331,6 +343,7 @@ class Caixinha(QObject):
     cores = Property("QVariantMap", lambda s: s._cores, notify=mudou)
     apps = Property("QVariantList", lambda s: s._apps, notify=mudou)
     inicio = Property("QVariantList", lambda s: [i for i in le("inicio.json", []) if not i.startswith(("ha:", "link:"))], notify=mudou)
+    fixadosPor = Property("QVariantMap", lambda s: prateleira.fixados_por(), notify=barraMudou)
     fixados = Property("QVariantList", lambda s: prateleira.fixados(), notify=barraMudou)
     gaveta = Property(str, lambda s: json.dumps(prateleira.gaveta([i for i in s._ids() if i != "lixeira"])      # ela vem do Arquivos, nao da gaveta
                       ), notify=gavetaMudou)
@@ -392,7 +405,7 @@ def main():
     cx.som, cx.mus, cx.red, cx.grav, cx.lk = Som(cx, wd), Musica(cx), Rede(cx), Gravacoes(cx), Links(cx)
     rc("gr", cx.grav); rc("lk", cx.lk)
     cx.midia = Midia(cx)
-    cx.paginas = {"hv": Voz(cx, wd), "pes": Pessoas(cx, wd), "con": Conexoes(cx), "sis": Sistema(cx), "pgm": Programa(cx), "par": Pareia(cx, cx.midia), "dt": DevTuya(cx), "dq": DevQuiron(cx)}
+    cx.paginas = {"hv": Voz(cx, wd), "pes": Pessoas(cx, wd), "con": Conexoes(cx), "sis": Sistema(cx), "web": Web(cx), "ssh": Ssh(cx), "pgm": Programa(cx), "par": Pareia(cx, cx.midia), "dt": DevTuya(cx), "dq": DevQuiron(cx)}
     for n, o in cx.paginas.items():
         rc(n, o)
     rc("som", cx.som); rc("mus", cx.mus); rc("red", cx.red)
@@ -412,6 +425,8 @@ def main():
     cx.mm = Modo(cx); rc("mm", cx.mm)
     cx.juntas = Juntas(cx, ds, cx.mm)
     liga_tudo(cx, wd, ds)
+    cx.mon = Monitores(cx, app); rc("mon", cx.mon)
+    cx.tkp = Trackpad(cx, app); rc("tkp", cx.tkp)
     m.load(f"{AQUI}/qml/Main.qml")
     if not m.rootObjects():
         sys.exit("a interface nao carregou")
@@ -433,9 +448,24 @@ def main():
     TELA.cx_toque()
     if not TELA.cx_pc(ptr, RUN.encode()):
         print("pc: sem teclado, mouse e tela ao vivo", flush=True)
+    cx.segunda = segunda.abre(m, app, AQUI)      # depois do cx_pc, que pega a primeira janela
+
+    def poe_segunda():
+        if cx.segunda:
+            cx.segunda.confere()
+        else:
+            cx.segunda = segunda.abre(m, app, AQUI)
+
+    def tira_segunda(nome=None):
+        if cx.segunda:
+            cx.segunda.fecha(nome)
+    cx.vivo = vivo.Vivo(app, f"{AQUI}/libmonitor.so", poe_segunda, tira_segunda)
+    signal.signal(signal.SIGTERM, lambda *_a: (cx.vivo._solta(), QCoreApplication.quit()))      # mandaram parar: nao foi queda
     ctl = Controle(cx)
-    vivo = QTimer(); vivo.timeout.connect(lambda: None); vivo.start(500)  # deixa o Python atender os sinais
+    pulso = QTimer(); pulso.timeout.connect(lambda: None); pulso.start(500)  # deixa o Python atender os sinais
     r = app.exec()
+    cx.vivo.fim()
+    tira_segunda()
     cx.grav.som.poe("")
     cx.mm.escuta(False)
     del ctl, m

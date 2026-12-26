@@ -3,7 +3,7 @@
 Usa o SpeexDSP, que so subtrai o eco e deixa a voz de quem fala inteira. A referencia e o monitor da saida de som.
 VOZ_ECO_REF=<nome do monitor> liga; VOZ_GANHO_DB compensa o ganho menor do microfone (para ele nao estourar).
 """
-import contextlib, ctypes, logging, os, threading, time
+import contextlib, ctypes, logging, os, subprocess, threading, time
 import numpy as np
 
 log = logging.getLogger("eco")
@@ -86,18 +86,34 @@ class Eco:
         if self.ref and bloco % QUADRO == 0:
             try:
                 self.c = Cancelador()
+                self.fonte = self.ref
                 threading.Thread(target=self._grava, daemon=True).start()
+                threading.Thread(target=self._segue, daemon=True).start()
                 log.info("cancelamento de eco ligado (%s)", self.ref)
             except Exception:
                 log.exception("sem cancelamento de eco")
+
+    def _segue(self):
+        """Com o som saindo pelo monitor (caixinha_hdmi_*, do monitor_som.py), a referencia e a saida dele."""
+        while True:
+            try:
+                s = subprocess.run(["pactl", "get-default-sink"], capture_output=True, text=True, timeout=3).stdout.strip()
+                nova = s + ".monitor" if s.startswith("caixinha_hdmi_") else self.ref
+                if s and nova != self.fonte:
+                    self.fonte = nova
+                    log.info("referencia do eco: %s", nova)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            time.sleep(3)
 
     def _grava(self):
         import soundcard as sc
         while True:
             try:
-                m = sc.get_microphone(self.ref, include_loopback=True)
+                fonte = self.fonte
+                m = sc.get_microphone(fonte, include_loopback=True)
                 with m.recorder(samplerate=TAXA, channels=1, blocksize=self.bloco) as r:
-                    while True:
+                    while fonte == self.fonte:
                         b = _i16(r.record(self.bloco).reshape(-1))
                         with self.chegou:
                             self.r = np.concatenate([self.r[len(b):], b]); self.nr += len(b)

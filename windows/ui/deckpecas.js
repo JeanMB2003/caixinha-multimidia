@@ -1,7 +1,7 @@
 // Peças do deck que a janela e o flutuante dividem: as páginas guardadas e o desenho de cada quadro
 const paginas = () => (est.config.deck.some((p) => p.length) || est.config.deck.length > 1 ? est.config.deck : [sugerido()]); // sem nada montado: o sugerido, como na caixinha
 // no deck a câmera é só controle, sem imagem. A de um deck antigo (do Frigate) vira a da caixinha com o mesmo nome
-const camsCasa = () => [...Casa.itens.values()].filter((i) => i.cam), chao = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const camsCasa = () => Casa.lista().filter((i) => i.cam), chao = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const camDoDeck = (t) => { const c = est.cameras.find((x) => x.id === t.id), n = c && chao(c.nome); return n ? camsCasa().find((i) => chao(i.nome).includes(n) || chao(i.area) === n) : null; };
 function sugerido() { return [...(est.config.semCaixinha || !est.config.caixinha ? [] : [{ t: 'player', w: 4, h: 1 }]), ...camsCasa().filter((i) => !est.config.fixados.includes(i.id)).map((i) => ({ t: 'ha', id: i.id, w: 2, h: 1 })), ...est.config.fixados.slice(0, 8).map((id) => ({ t: 'ha', id, w: 2, h: 1 }))]; }
 // o Meu deck, para quem mexe nele de fora: pôr, tirar e esquecer um aparelho que saiu da casa

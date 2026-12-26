@@ -39,7 +39,7 @@ Item {
     Behavior on x { enabled: it.anima && !it.saindo && !it.levado && !it.vaiJunto && !it.medindo; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
     Behavior on y { enabled: it.anima && !it.saindo && !it.levado && !it.vaiJunto && !it.medindo; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
     z: levado || saindo ? 9 : vaiJunto ? 8 : ini.sel === uid ? 5 : livre ? 2 : 1
-    scale: saindo ? s0 * apaga : levado ? (mao.fora ? .5 : 1.04) : mao.lixeira === uid ? 1.18 : 1; rotation: levado && mao.andou && !solto ? -1.5 : 0; opacity: saindo ? o0 * Math.min(1, apaga * 2) : levado && mao.fora ? .8 : 1
+    scale: saindo ? s0 * apaga : levado ? (mao.fora ? .5 : 1.04) : mao.lixeira === uid ? 1.18 : 1; rotation: levado && mao.andou && !solto ? -1.5 : 0; opacity: levado && mao.la ? 0 : saindo ? o0 * Math.min(1, apaga * 2) : levado && mao.fora ? .8 : 1
     Behavior on scale { enabled: !it.saindo; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } } Behavior on rotation { NumberAnimation { duration: 150 } }
     readonly property bool perto: ini.organizando || Math.abs(x + width / 2 - ini.rolou - ini.width / 2) < ini.width / 2 + width / 2 - 4
 

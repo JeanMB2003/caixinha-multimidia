@@ -718,7 +718,7 @@ class Mais:
              "/pc/casa": lambda: casa_pc.faz(d), "/pc/aparelhos": lambda: casa_pc.aparelhos().faz(self.eu(h), d), "/pc/voz": lambda: casa_pc.voz(d), "/pc/conversa": lambda: casa_pc.conversa(d.get("texto")),
              "/pc/sistema": lambda: sistema_pc.mexe(d), "/pc/wifi": lambda: sistema_pc.muda_wifi(d),
              "/pc/pessoas": lambda: pessoas(d), "/pc/modelo/baixar": lambda: self.baixa.comeca(d.get("modelo")),
-             "/pc/arquivos": lambda: mexe(d), "/pc/ssh": lambda: ssh_pc.muda(d, self.eu(h)), "/pc/ftp": lambda: self.ftp.muda(d)}.get(rota)
+             "/pc/arquivos": lambda: mexe(d), "/pc/ssh": lambda: ssh_pc.muda(d, self.eu(h), h.client_address[0].removeprefix("::ffff:")), "/pc/ftp": lambda: self.ftp.muda(d)}.get(rota)
         return self._faz(h, f)
 
     @staticmethod

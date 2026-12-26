@@ -43,7 +43,7 @@ def mapa(prefs, estilo):
         v = limpa(v).replace(" ", "-")
         n = ("deitada" if "deit" in v or "paisagem" in v or "horizontal" in v else "pe" if "pe" in v.split("-") or "retrato" in v or "vertical" in v else "")
         if not n:
-            return "opcoes: retrato ou paisagem, e virado"
+            return "opcoes: horizontal ou vertical, e virado"
         prefs.poe(tela_lado=n + ("_inv" if "inv" in v or "virad" in v else ""))
 
     def escala(v):

@@ -2,8 +2,8 @@ import QtQuick
 // A abertura: aparece ao ligar e sai assim que a tela inicial esta pronta e correndo lisa (no maximo 5 s). Tocar pula
 Item { id: lg; property bool indo: false; property real t: 0; property real junta: 0; property real bate: 0; property real abre: 0; property real pronto: 0
     property int lisos: 0; readonly property bool cobre: indo && abre < .02; signal acabou()
-    visible: indo
-    function comeca() { sai.stop(); t = junta = bate = abre = pronto = lisos = 0; sh.t = 0; indo = true; danca.restart() }
+    visible: indo; property real desde: 0; readonly property alias dancando: danca.running      // para os outros monitores (Segue.qml)
+    function comeca() { sai.stop(); t = junta = bate = abre = pronto = lisos = 0; sh.t = 0; desde = Date.now(); danca.restart(); indo = true }
     function pula() { if (indo && !sai.running) sai.start() }
     ShaderEffect { id: sh; anchors.fill: parent; blending: true; property real t: 0; property real junta: lg.junta; property real bate: lg.bate; property real abre: lg.abre; property real pronto: lg.pronto; property size tam: Qt.size(width, height)
         fragmentShader: Qt.resolvedUrl("logo.qsb"); onStatusChanged: if (status === ShaderEffect.Error) lg.indo = false }

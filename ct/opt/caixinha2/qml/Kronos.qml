@@ -1,6 +1,6 @@
 import QtQuick
 import "Kronos.js" as F
-// a voz: faixa embaixo, luz que corre, a frase falada em destaque, X na borda. Resposta comprida e sem cartao ocupa a tela toda, como um teleprompter.
+// a voz: faixa embaixo, luz que corre, a palavra falada em destaque, X na borda. Resposta comprida e sem cartao ocupa a tela toda, como um teleprompter.
 // O que aparece em cima da faixa (previsao, paginas) e o RespostaVoz.qml
 Item {
     id: k
@@ -39,7 +39,7 @@ Item {
     function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;") }
     function trecho(a, b) { return esc(pal.slice(a, b).join(" ")) }
     property string texto: erro && aviso.texto ? aviso.texto : erro ? (m.fala ? "Tente de novo daqui a pouco." : "Chame de novo e fale mais perto.") : !responde ? (procura ? "" : esc(m.fala || (mostra === "ouvindo" ? "Pode falar" : "")))
-        : agora < 0 ? esc(m.resposta || "") : frases.map((f, n) => "<font color='" + (n < agora ? c("kDita") : n === agora ? "#ffffff" : c("kApagada")) + "'>" + trecho(f[0], f[1]) + "</font>").join(" ")
+        : agora < 0 ? esc(m.resposta || "") : [[0, i, c("kDita")], [i, i + 1, "#ffffff"], [i + 1, pal.length, c("kApagada")]].filter(p => p[0] < p[1] && p[0] < pal.length).map(p => "<font color='" + p[2] + "'>" + trecho(p[0], p[1]) + "</font>").join(" ")      // palavra por palavra, sem negrito: a linha nao pode mudar de lugar no meio da fala
     function c(n) { return n === "kApagada" ? String(Qt.tint(c("kFundo"), "#7affffff")) : cx.cores[n] || "#4A1030" }
     readonly property real cabe: tudo ? k.height - tx0.y - 60 : 176
     readonly property real altura: tudo && parent ? parent.height : 30 + tt.height + (dis.visible ? 6 + dis.height : 0) + (tx.text ? 8 + Math.min(tx.height, 176) : 0) + 32 + 20

@@ -18,7 +18,7 @@ for _ in range(60):
     time.sleep(.25)
 json.dump({"fonte": "tuya", "luzes": {"light.lampada_cozinha": n["Cozinha"], "light.spot": n["Spot"], "light.lampada_quarto_2": n["Quarto"], "light.lampada_banheiro": n["Varanda"], "light.lampada_garagem": n["Corredor"]}}, open(sys.argv[1] + "/var/casa_local.json", "w"))
 P
-P=$C/ct/opt/caixinha2/painel.py; [ "$PASSOS" != tela_cor ] || P="$C/testes/casa/painel_toque.py $P $V/toque"
+P=$C/ct/opt/caixinha2/painel.py; case "$PASSOS" in tela_cor|tela_link|tela_barra) false;; esac || P="$C/testes/casa/painel_toque.py $P $V/toque"
 printf 'output HEADLESS-1 mode 720x1280\ndefault_border none\nexec python3 %s > %s/log.txt 2>&1\n' "$P" $V > $R/sway.cfg
 nice -n 19 dbus-run-session timeout -k 2 70 sway -c $R/sway.cfg >/dev/null 2>&1 &
 for i in $(seq 70); do [ -S $R/caixinha2.sock ] && break; grep -q Traceback $V/log.txt 2>/dev/null && break; sleep .4; done; sleep 4

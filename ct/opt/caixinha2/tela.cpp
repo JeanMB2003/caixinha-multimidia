@@ -21,8 +21,19 @@ static void manda(QWindow *w, QEvent::Type t, int key, Qt::KeyboardModifiers m, 
 {
     QCoreApplication::postEvent(w, new QKeyEvent(t, key, m, scan, 0, 0, txt));
 }
+// caixa de texto em uso no segundo monitor (Main.qml, campoLa): o Qt so da foco a janela principal, entao a tecla vai direto a ela
+static QObject *campoLa()
+{
+    for (QWindow *w : QGuiApplication::topLevelWindows())
+        if (auto *r = w->property("raizItem").value<QObject *>()) {
+            auto *c = r->property("campoLa").value<QObject *>();
+            return c && c->property("visible").toBool() ? c : nullptr;
+        }
+    return nullptr;
+}
 extern "C" void cx_tecla(int scan, int shift, int key, const char *utf8)
 {
+    if (auto *c = campoLa()) { QCoreApplication::postEvent(c, new QKeyEvent(QEvent::KeyPress, key, shift ? Qt::ShiftModifier : Qt::NoModifier, scan, 0, 0, QString::fromUtf8(utf8))); return; }
     QWindow *w = QGuiApplication::focusWindow();
     if (!w && !QGuiApplication::topLevelWindows().isEmpty()) w = QGuiApplication::topLevelWindows().first();
     if (!w) return;

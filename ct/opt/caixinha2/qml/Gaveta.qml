@@ -79,7 +79,10 @@ Rectangle {
     function tiraDaPasta(k, id) { var r = puxa(k, id); desmancha(r[1], r[0]); fechaPasta(); poe(r[0], r[1]) }
 
     // -- arrastar (quem chama e o Arrasto.qml)
-    function comeca() { antes = { itens: itens.slice(), pastas: copia(pastas) }; saiu = false; alvo = "" }
+    function comeca() { antes = { itens: itens.slice(), pastas: copia(pastas) }; saiu = false; largou = false; alvo = "" }
+    // na horizontal ela fica na frente da metade da esquerda: o app saiu dela (ou foi ate a beirada), ela sai da frente ate soltar
+    property bool largou: false
+    readonly property bool recua: largou && arrasto.ativo && !arrasto.voltando
     function dentro(item, x, y) { var p = item.mapFromItem(raiz, x, y); return p.x >= 0 && p.x < item.width && p.y >= 0 && p.y < item.height }
     function leva(x, y) {   // true: o app continua aqui dentro
         var id = arrasto.ident
@@ -88,7 +91,7 @@ Rectangle {
             var r = puxa(pasta, id); saiu = true; pasta = ""; pastas = r[1]; itens = r[0]; monta()   // continua no dedo, agora na grade
         }
         rolando = 0
-        if (!dentro(g, x, y)) { espera.stop(); alvo = ""; return id.startsWith("pasta:") }
+        if (largou || !dentro(g, x, y) || (raiz.paisagem && x < g.x + 16)) { espera.stop(); alvo = ""; if (id.startsWith("pasta:")) return true; if (raiz.paisagem || raiz.segundo) largou = true; return false }
         if (!busca.trim()) mexeGrade(id, x, y)
         return true
     }

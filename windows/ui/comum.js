@@ -27,6 +27,7 @@ const Casa = {
   itens: new Map(), quadros: new Map(),
   async carrega() { const l = await app.casa(); this.itens = new Map(l.map((i) => [i.id, i])); for (const id of this.quadros.keys()) this.pinta(id); },
   recebe(l) { for (const i of l) { if (i.saiu) this.itens.delete(i.id); else this.itens.set(i.id, i); this.pinta(i.id); } },
+  lista() { return [...this.itens.values()].filter((i) => !i.oculto); }, // sem os que a pessoa ocultou neste PC
   liga(id, f) { if (!this.quadros.has(id)) this.quadros.set(id, new Set()); this.quadros.get(id).add(f); f(this.itens.get(id)); },
   pinta(id) { for (const f of this.quadros.get(id) || []) f(this.itens.get(id)); },
   limpa() { this.quadros.clear(); },
@@ -38,7 +39,7 @@ function resumoCasa(l) {
   for (const id of ids) Casa.liga(id, f);
   return s;
 }
-const luzesAcesas = () => { const n = [...Casa.itens.values()].filter((i) => i.on && i.id.startsWith('light.')).length; return n ? n + (n === 1 ? ' luz acesa' : ' luzes acesas') : 'Tudo apagado'; };
+const luzesAcesas = () => { const n = Casa.lista().filter((i) => i.on && i.id.startsWith('light.')).length; return n ? n + (n === 1 ? ' luz acesa' : ' luzes acesas') : 'Tudo apagado'; };
 // o que vale a pena mostrar na casa inteira (cenas e sensores soltos ficam de fora)
 const ehDaCasa = (i) => { const d = i.id.split('.')[0]; return (i.toca || i.cam || i.outro || ABRE.has(i.classe) || ['light', 'switch', 'climate', 'fan', 'cover', 'lock', 'media_player'].includes(d)) && !['scene', 'script', 'button', 'input_button', 'automation'].includes(d); };
 const dobrados = new Set(JSON.parse(localStorage.getItem('dobrados') || '[]')); // cômodos que a pessoa dobrou; vale também no flutuante
@@ -53,6 +54,14 @@ function comodos(l, extra, lado = 236, maximo = 4) {
   }), cx = el('div', { class: 'com' }, partes.map((p) => p.s));
   const arruma = () => { if (!vezes) return; cx.style.setProperty('--c', vezes); for (const p of partes) { const k = Math.min(vezes, p.n()); p.s.style.gridColumn = 'span ' + k; p.g.style.setProperty('--c', k); } };
   new ResizeObserver(() => { const c = Math.max(1, Math.min(maximo, Math.floor((cx.clientWidth + 10) / (lado + 10)))); if (c === vezes || !cx.clientWidth) return; vezes = c; arruma(); }).observe(cx); return cx;
+}
+// ---- pergunta antes de fazer: devolve a escolha, ou nada se a pessoa desistir. O foco começa em Cancelar
+function pergunta(t, texto, opcoes) {
+  return new Promise((ok) => {
+    const d = el('dialog', { class: 'pergunta', 'aria-label': t }), fim = (v) => { d.close(); d.remove(); ok(v); };
+    d.append(el('h2', {}, t), el('span', { class: 'sub' }, texto), el('div', { class: 'linha quebra dir1' }, bt('Cancelar', () => fim()), opcoes.map(([v, l, perigo]) => { const b = bt(l, () => fim(v), null, !perigo); if (perigo) b.classList.add('perigo'); return b; })));
+    d.oncancel = (e) => { e.preventDefault(); fim(); }; document.body.append(d); d.showModal(); d.querySelector('button').focus();
+  });
 }
 let confirmar = null; // porta e portão: só no segundo toque
 async function tocar(i, depois) {
@@ -89,8 +98,14 @@ function busca(rotulo, valor, f) {
 let mexendoVol = 0;
 const cmd = (c, v) => app.cxComando(c, v).catch(falha);
 function musica() { return el('div', { class: 'musica', 'data-cx': 'musica' }); }
+// arrastando, a caixinha acompanha: um pedido por vez, no máximo a cada 80 ms, e o último valor sempre chega
+function aoVivo(f, ms = 80) {
+  let v, tem = false, indo = false;
+  const roda = async () => { indo = true; while (tem) { tem = false; await Promise.all([f(v), new Promise((ok) => setTimeout(ok, ms))]); } indo = false; };
+  return (x) => { v = x; tem = true; if (!indo) roda(); };
+}
 function volume() {
-  let espera; const b = barraCheia('vol', 'Volume da caixinha', (v) => { mexendoVol = Date.now(); clearTimeout(espera); espera = setTimeout(() => cmd('volume', v), 120); });
+  const leva = aoVivo((v) => { mexendoVol = Date.now(); return cmd('volume', v); }), b = barraCheia('vol', 'Volume da caixinha', (v) => { mexendoVol = Date.now(); leva(v); });
   b.dataset.cx = 'volume'; return b;
 }
 function pintaCx() {
@@ -224,14 +239,14 @@ const Aj = { v: null, em: 0, indo: false, mexeu: 0 };
 const pintaAj = () => { for (const e of document.querySelectorAll('[data-aj]')) e.aj(Aj.v); };
 async function leAj() { if (Aj.indo || !est || !cxOk() || Date.now() - Aj.mexeu < 1200) return; Aj.indo = true; try { const v = await app.cxAjustes(); if (Date.now() - Aj.mexeu > 1200) Aj.v = v; Aj.em = Date.now(); pintaAj(); } catch { /* tenta de novo sozinho */ } Aj.indo = false; }
 const ajPeca = (e, f) => { e.dataset.aj = ''; e.aj = f; f(cxOk() ? Aj.v : null); if (Date.now() - Aj.em > 3000) setTimeout(leAj, 0); return e; };
-async function poeAj(chave, valor, junto) { if (!cxOk()) return recado('A caixinha não está conectada.'); Aj.mexeu = Date.now(); if (Aj.v && junto) { Object.assign(Aj.v, junto); pintaAj(); } try { await app.cxAjustes({ chave, valor }); } catch (e) { falha(e); Aj.mexeu = 0; } setTimeout(leAj, 1300); }
+async function poeAj(chave, valor, junto) { if (!cxOk()) return recado('A caixinha não está conectada.'); Aj.mexeu = Date.now(); if (Aj.v && junto) { Object.assign(Aj.v, junto); pintaAj(); } try { await app.cxAjustes({ chave, valor }); } catch (e) { falha(e); Aj.mexeu = 0; } clearTimeout(Aj.rele); Aj.rele = setTimeout(leAj, 1300); }
 setInterval(() => { if (!document.hidden && document.querySelector('[data-aj]')) leAj(); }, 10000);
 function brilho() {
-  let e; const b = barraCheia('sun', 'Brilho da tela da caixinha', (v) => { Aj.mexeu = Date.now(); clearTimeout(e); e = setTimeout(() => poeAj('brilho', v, { brilho: v }), 150); });
+  const leva = aoVivo((v) => poeAj('brilho', v, { brilho: v })), b = barraCheia('sun', 'Brilho da tela da caixinha', (v) => { Aj.mexeu = Date.now(); leva(v); });
   return ajPeca(b, (v) => b.poe(v ? v.brilho : null));
 }
 function naoPerturbe() { const d = el('div'); return ajPeca(d, (v) => d.replaceChildren(itemVai(() => vaiCx('dnd'), 'nao', 'Não perturbe', !v ? 'Sem conexão' : v.nao_perturbe ? 'Ligado, sem avisos na tela' : 'Desligado', seletor(v && v.nao_perturbe, 'Não perturbe na caixinha', () => poeAj('nao_perturbe', !(v && v.nao_perturbe), { nao_perturbe: !(v && v.nao_perturbe) }))))); }
-const NOTURNO = [['colorido', 'Desligado'], ['noturno', 'Ligado'], ['auto', 'Automático']], GIRO = [['paisagem', 'Paisagem'], ['retrato', 'Retrato'], ['paisagem-inversa', 'Paisagem (virado)'], ['retrato-inverso', 'Retrato (virado)']];
+const NOTURNO = [['colorido', 'Desligado'], ['noturno', 'Ligado'], ['auto', 'Automático']], GIRO = [['paisagem', 'Horizontal'], ['retrato', 'Vertical'], ['paisagem-inversa', 'Horizontal (virado)'], ['retrato-inverso', 'Vertical (virado)']];
 // lista que abre, na ponta da linha (como nas Configurações do Windows). Valor fora da lista fica em branco
 function escolhe(rotulo, ops, valor, f) { const s = el('select', { 'aria-label': rotulo, onchange: () => f(ops[Number(s.value)][0]) }, ops.map(([, l], i) => el('option', { value: i }, l))); s.value = String(ops.findIndex((o) => o[0] === valor)); return s; }
 function escolhasAj(n, titulo1, sub, ops, qual, poe1) { const d = el('div'); return ajPeca(d, (v) => { const s = escolhe(titulo1, ops, v && qual(v), poe1); s.disabled = !v; d.replaceChildren(item(n, titulo1, v ? sub : 'Sem conexão', s)); }); }
@@ -259,8 +274,8 @@ function escolheAparelhos(mudou) {
 }
 // alertas que a pessoa pediu, os mais novos primeiro
 async function alertasRecentes(n, soHoje) { const l = await app.eventos({ de: (soHoje ? zera(Date.now()) : somaDias(zera(Date.now()), -1)).getTime() / 1000, limite: 60 }); return l.filter((e) => est.config.regras.some((r) => r.ligada && r.camera === e.camera && r.objeto === e.label)).slice(0, n); }
-const avisosCasa = () => [...Casa.itens.values()].filter((i) => i.on && (ABRE.has(i.classe) || ['moisture', 'smoke', 'gas', 'problem', 'carbon_monoxide'].includes(i.classe)) && !i.toca);
-// de onde vem a casa: da caixinha ou, só em quem usa o app sem caixinha, do Home Assistant
-const casaCx = () => !!est.config.caixinha && !est.config.semCaixinha, temCasa = () => casaCx() || !!est.config.ha, casaDe = () => (casaCx() ? 'Casa' : 'Home Assistant'), oDaCasa = () => (casaCx() ? 'a caixinha' : 'o Home Assistant');
-// os filtros de Tudo: a caixinha tem cortina; clima só existe no Home Assistant
-const filtrosCasa = () => [['tudo', 'Tudo'], ['light', 'Luzes'], ['switch', 'Tomadas'], ['camera', 'Câmeras'], casaCx() ? ['cover', 'Cortinas'] : ['climate', 'Clima'], ['ligados', 'Ligados']];
+const avisosCasa = () => Casa.lista().filter((i) => i.on && (ABRE.has(i.classe) || ['moisture', 'smoke', 'gas', 'problem', 'carbon_monoxide'].includes(i.classe)) && !i.toca);
+// de onde vem a casa: da caixinha deste PC ou, em quem não controla uma, do link da Casa
+const casaCx = () => !!est.config.caixinha && !est.config.semCaixinha, casaLink = () => !!est.config.semCaixinha && !!est.config.casaLink, temCasa = () => casaCx() || casaLink() || !!est.config.ha, casaDe = () => 'Casa', oDaCasa = () => (casaCx() ? 'a caixinha' : 'a Casa');
+// os filtros de Tudo: a caixinha tem cortina, e não tem clima
+const filtrosCasa = () => [['tudo', 'Tudo'], ['light', 'Luzes'], ['switch', 'Tomadas'], ['camera', 'Câmeras'], casaCx() || casaLink() ? ['cover', 'Cortinas'] : ['climate', 'Clima'], ['ligados', 'Ligados']];

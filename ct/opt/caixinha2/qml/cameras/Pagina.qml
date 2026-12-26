@@ -61,12 +61,13 @@ Item { id: p
 
     // cabeca
     Item { id: cab; x: p.mg; y: 18; width: p.width - 2 * p.mg; height: p.width < 460 ? 96 : 54
-        Column { Txt { text: "Câmeras"; tam: 27; font.weight: Font.DemiBold } Txt { tam: 13; opacity: .75; text: p.modo === "exp" ? "Tudo o que as câmeras viram" : p.nomeCam + (p.aberto ? ", evento" : quadro.gravado ? ", gravação" : ", ao vivo") } }
+        Column { Txt { text: "Câmeras"; tam: 27; font.weight: Font.DemiBold } Txt { tam: 13; opacity: .75; text: p.modo === "exp" ? "Tudo o que as câmeras viram" : !p.nomeCam ? "Nenhuma câmera" : p.nomeCam + (p.aberto ? ", evento" : quadro.gravado ? ", gravação" : ", ao vivo") } }
         Row { anchors.right: p.width < 460 ? undefined : parent.right; anchors.bottom: parent.bottom; spacing: 8; Repeater { model: [["vivo", "Ao vivo"], ["hist", "Histórico"], ["exp", "Explorar"]]; Pil { required property var modelData; texto: modelData[1]; on: p.modo === modelData[0]; onTocou: p.troca(modelData[0]) } } } }
 
     Flickable { id: rola; visible: p.modo !== "exp"; y: cab.y + cab.height + 14; width: p.width; height: p.height - y; clip: true; contentHeight: Math.max(col.height + 16, height); interactive: contentHeight > height + 1; boundsBehavior: Flickable.StopAtBounds
         Column { id: col; x: p.mg; width: p.width - 2 * p.mg; spacing: 14
-            Quadro { id: quadro; width: parent.width; height: width * 9 / 16; cam: p.cam; onAcabou: ate => p.vai(ate); onPip: raiz.soltaPip(p.cam); Momento { pag: p; qd: quadro; z: 5 } }
+            // a imagem cabe na janela, com os botoes a vista: em janela larga ela fica no meio
+            Quadro { id: quadro; anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(parent.width, Math.max(320, (rola.height - 12) * 16 / 9)); height: width * 9 / 16; cam: p.cam; onAcabou: ate => p.vai(ate); onPip: raiz.soltaPip(p.cam); Momento { pag: p; qd: quadro; z: 5 } }
             // o que esta aberto
             Rectangle { visible: !!p.aberto; width: parent.width; height: 60; radius: 18; color: Qt.alpha(raiz.painel, .95); clip: true; readonly property var e: p.aberto || ({ k: "outro", t: 0, f: 1 })
                 Rectangle { width: 6; height: parent.height; color: T.COR[parent.e.k] }

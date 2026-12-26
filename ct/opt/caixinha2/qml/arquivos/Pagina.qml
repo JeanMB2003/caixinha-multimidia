@@ -3,14 +3,14 @@ import ".."
 import "../pecas"
 import "../fotos" as Fo
 // o app Arquivos: escolhe a pagina pelo lugar, e tem por cima o que serve a todas (colar, avisar, perguntar)
-Item { id: a; readonly property real mg: width < 560 ? 14 : 22; readonly property string qual: arq.lugar === "inicio" ? "inicio" : arq.lugar === "armazem" || arq.lugar === "rede" ? arq.lugar : arq.lugar === "tipo:img" ? "fotos" : "pasta"
+Item { id: a; property bool noFloat: false; readonly property real mg: width < 560 ? 14 : 22; readonly property string qual: arq.lugar === "inicio" ? "inicio" : arq.lugar === "armazem" || arq.lugar === "rede" ? arq.lugar : arq.lugar === "tipo:img" ? "fotos" : "pasta"
     readonly property string onde: arq.lugar; onOndeChanged: { dn.aberto = false; dq.aberto = false }
     onVisibleChanged: if (visible) arq.atualiza(); else dn.aberto = false
     Component.onCompleted: arq.atualiza()
     Item { id: area; x: a.mg; y: 8; width: a.width - 2 * a.mg; height: a.height - 8 - 32 - (col.visible ? 84 : 0)
         Entra { alvo: lp; ao: arq.lugar === "inicio" ? 0 : arq.lugar.split("/").length + (a.qual === "pasta" ? 1 : 0) }
         Loader { id: lp; anchors.fill: parent; sourceComponent: a.qual === "inicio" ? pi : a.qual === "armazem" ? pa : a.qual === "rede" ? pr : a.qual === "fotos" ? pf : pp } }
-    Component { id: pi; Comeco { onNova: dn.pasta() } } Component { id: pa; Armazem { } } Component { id: pr; Rede { } } Component { id: pf; Fo.Galeria { onSaiu: arq.volta() } } Component { id: pp; Pasta { onNova: dn.pasta(); onRenomeia: f => dn.nome(f) } }
+    Component { id: pi; Comeco { noFloat: a.noFloat; onNova: dn.pasta() } } Component { id: pa; Armazem { } } Component { id: pr; Rede { } } Component { id: pf; Fo.Galeria { onSaiu: arq.volta() } } Component { id: pp; Pasta { onNova: dn.pasta(); onRenomeia: f => dn.nome(f) } }
     Colar { id: col; x: a.mg; width: a.width - 2 * a.mg; y: a.height - 32 - height }
     // apagou: da para desfazer na hora
     Rectangle { id: ds; property string t; visible: opacity > 0; opacity: 0; Behavior on opacity { NumberAnimation { duration: 160 } } anchors.horizontalCenter: parent.horizontalCenter; y: a.height - 180; width: rd.width + 40; height: 52; radius: 26; color: "#F3EEFF"

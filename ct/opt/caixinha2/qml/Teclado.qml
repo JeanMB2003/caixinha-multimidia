@@ -8,9 +8,9 @@ Rectangle {
     // o que ja foi escrito: o campo da propria caixinha ou, em outro app, o que saiu deste teclado
     property string feito: ""
     property bool esconde: false
-    readonly property var dono: { var f = raiz.Window.activeFocusItem; return f && f.cursorPosition !== undefined && f.text !== undefined ? f : null }
+    readonly property var dono: { if (raiz.campoLa && raiz.campoLa.visible) return raiz.campoLa; var f = raiz.Window.activeFocusItem; return f && f.cursorPosition !== undefined && f.text !== undefined ? f : null }
     readonly property bool segredo: esconde || (!!dono && dono.echoMode === TextInput.Password)
-    readonly property string mostra: { var t = raiz.campo && raiz.campo.busca !== undefined ? raiz.campo.busca : raiz.gaveta && gavetaItem.digitando ? (gavetaItem.campo === "nome" ? gavetaItem.nome("pasta:" + gavetaItem.pasta) : gavetaItem.busca) : dono ? dono.text : feito; return segredo ? "•".repeat(t.length) : t }
+    readonly property string mostra: { var t = raiz.gavetaLa ? raiz.gavetaLa.gavetaItem.busca : raiz.campo && raiz.campo.busca !== undefined ? raiz.campo.busca : raiz.gaveta && gavetaItem.digitando ? (gavetaItem.campo === "nome" ? gavetaItem.nome("pasta:" + gavetaItem.pasta) : gavetaItem.busca) : dono ? dono.text : feito; return segredo ? "•".repeat(t.length) : t }
     onVisibleChanged: if (!visible) { feito = ""; esconde = false }
     onLetra: t => feito = (feito + t).slice(-400)
     onEspecial: q => { if (q === Qt.Key_Backspace) feito = feito.slice(0, -1); else if (q === Qt.Key_Return) feito = "" }

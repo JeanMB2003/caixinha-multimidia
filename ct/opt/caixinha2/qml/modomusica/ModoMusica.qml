@@ -64,7 +64,7 @@ Item { id: m
     Timer { interval: 2600; running: m.en >= 1 && !m.toca && !m.quieto; onTriggered: m.quieto = true }
 
     // ---- avisos: a cena sobe e encolhe um pouco para dar lugar
-    readonly property bool temAviso: quer && pilhaAvisos.quantos > 0
+    readonly property bool temAviso: quer && raiz.avisosItem.quantos > 0
     onTemAvisoChanged: { anSobe.stop(); anSobe.to = temAviso ? 1 : 0; anSobe.duration = temAviso ? 520 : 360; anSobe.easing.type = temAviso ? Easing.OutBack : Easing.InOutCubic; anSobe.start() }
     NumberAnimation { id: anSobe; target: m; property: "sobe"; easing.overshoot: 1.2 }
     readonly property real chaoAviso: height - (dt ? 36 + 84 * ct : 112 + 78 * ct + (escolhe ? 44 : 0)) * k      // pe dos avisos
@@ -108,7 +108,7 @@ Item { id: m
         readonly property vector2d pontos: { var e = raiz.scale * Screen.devicePixelRatio * fino; return Qt.vector2d(Math.round(width * e), Math.round(height * e)) }
         layer.enabled: fino < 1; layer.smooth: true; layer.textureSize: Qt.size(pontos.x, pontos.y)
         property real t: m.t; property real bx: m.bx; property real cena: m.cena; property real cenb: m.cenb; property real mx: m.mx; property real ha: 1 - m.hAc / .045; property real giro: m.giro; property real cor: m.cor
-        property real sobe: m.sobe; property real lado: pilhaAvisos.emCima ? -1 : 1; property real inch: m.inch; property real troca: m.troca; property real abre: m.en >= 1 ? -1 : m.rev * Math.hypot(width, height) * .62 / height
+        property real sobe: m.sobe; property real lado: raiz.avisosItem.emCima ? -1 : 1; property real inch: m.inch; property real troca: m.troca; property real abre: m.en >= 1 ? -1 : m.rev * Math.hypot(width, height) * .62 / height
         property vector2d tam: pontos; property vector2d centro: Qt.vector2d(m.meio.x / width, m.meio.y / height); property vector4d on: m.on
         property vector4d k0: m.mist(m.capaDe.cores[0], m.capaPara.cores[0]); property vector4d k1: m.mist(m.capaDe.cores[1], m.capaPara.cores[1]); property vector4d k2: m.mist(m.capaDe.cores[2], m.capaPara.cores[2]); property vector4d k3: m.mist(m.capaDe.cores[3], m.capaPara.cores[3])
         property variant somT: som; property variant histT: hist; property variant capaA: m.capaDe; property variant capaB: m.capaPara }

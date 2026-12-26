@@ -1,7 +1,7 @@
 const { app, clipboard, BrowserWindow, Tray, Menu, Notification, ipcMain, nativeImage, nativeTheme, screen, safeStorage, shell, systemPreferences } = require('electron');
 const path = require('node:path'), fs = require('node:fs'), { execFile } = require('node:child_process');
 const { Config } = require('./config'), { Frigate, limpaEndereco } = require('./frigate'), { Alertas, regrasPadrao, nomeObjeto } = require('./regras');
-const { HA } = require('./ha'), { Caixinha } = require('./caixinha'), { Aparelhos } = require('./aparelhos'), casa = require('./casa'), { Controle } = require('./controle'), lan = require('./lanmouse'), { Tema, PAPEIS } = require('./tema'), { junta, iguais, curto } = require('./nomes'), { entrar, sair } = require('./entrar'), { Links, arruma: arrumaLinks } = require('./links');
+const { HA } = require('./ha'), { Caixinha } = require('./caixinha'), { Aparelhos } = require('./aparelhos'), casa = require('./casa'), { Controle } = require('./controle'), lan = require('./lanmouse'), { Tema, PAPEIS } = require('./tema'), { junta, iguais, curto } = require('./nomes'), { sair } = require('./entrar'), { Links, arruma: arrumaLinks } = require('./links');
 const { RegrasCasa } = require('./regrasCasa'), { Vigia } = require('./vigia');
 
 if (process.env.CAIXINHA_DADOS) app.setPath('userData', process.env.CAIXINHA_DADOS); // testes não mexem nos seus dados
@@ -11,14 +11,14 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('allow-file-access-from-files'); // as telas do app conversam entre si para dividir o mesmo vídeo; só abrem arquivos nossos
 
 let cfg, tema, janela, bandeja, saindo = false, pausadoAte = 0;
-const fr = new Frigate(), alertas = new Alertas(), pips = new Map(), ha = new HA(), cx = new Caixinha();
+const fr = new Frigate(), alertas = new Alertas(), pips = new Map(), ha = new HA(), cx = new Caixinha(), casaP = new Caixinha(); casaP.soCasa = true; // casaP: a caixinha de quem só colou o link da Casa
 // a área de transferência responde com promessa neste Electron: sem o await tudo parecia senha e nada era copiado
 const textoCopiado = async () => { for (const f of ['ExcludeClipboardContentFromMonitorProcessing', 'Clipboard Viewer Ignore']) if (await clipboard.has(f)) return ''; return String((await clipboard.readText()) || ''); }; // senha copiada de um cofre não sai daqui
 const ctl = new Controle({ cx, exe: path.join(__dirname, '..', 'nativo', 'entrada.exe'), area: { le: textoCopiado, poe: (t) => Promise.resolve(clipboard.writeText(t)).catch(() => {}) } });
 const UI = (f) => path.join(__dirname, '..', 'ui', f);
 const web = { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false };
 const semSegredo = () => { const { segredos, ...d } = cfg.d; return d; };
-const estado = () => ({ config: semSegredo(), ha: { estado: ha.estado, detalhe: ha.detalhe || '', via: ha.via }, cx: { estado: cx.estado, detalhe: cx.detalhe || '', dados: cx.dados, capa: cx.capa || '', tem: cx.tem }, ctl: ctl.estado, frigate: { estado: fr.estado, detalhe: fr.detalhe || '', base: fr.base, ip: fr.ip || '' }, cameras: fr.cameras, pausadoAte, telas: screen.getAllDisplays().length, pipOnde: ondePip(), versao: require('../package.json').version, iniciar: app.isPackaged ? app.getLoginItemSettings().executableWillLaunchAtLogin : null });
+const estado = () => ({ config: semSegredo(), ha: { estado: ha.estado, detalhe: ha.detalhe || '', via: ha.via, so: ha.so }, casa: { estado: casaP.estado, detalhe: casaP.detalhe || '' }, cx: { estado: cx.estado, detalhe: cx.detalhe || '', dados: cx.dados, capa: cx.capa || '', tem: cx.tem }, ctl: ctl.estado, frigate: { estado: fr.estado, detalhe: fr.detalhe || '', base: fr.base, ip: fr.ip || '' }, cameras: fr.cameras, pausadoAte, telas: screen.getAllDisplays().length, pipOnde: ondePip(), versao: require('../package.json').version, iniciar: app.isPackaged ? app.getLoginItemSettings().executableWillLaunchAtLogin : null });
 const avisa = () => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('novidade', { tipo: 'estado', estado: estado() }); };
 // trocou o tema: as janelas repintam (menos as de vidro: pintar o fundo delas deixava um quadro escuro atrás da barra do assistente) e a barra do Windows acompanha
 function temaMudou() { const c = tema.cores(); for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && w !== fonte) { w.setBackgroundColor(w.vidro ? '#00000000' : c.fundo); w.webContents.send('novidade', { tipo: 'tema' }); } if (janela && !janela.isDestroyed()) janela.setTitleBarOverlay({ color: '#00000000', symbolColor: c.simbolo, height: 40 }); }
@@ -153,12 +153,12 @@ async function avisoPequeno(camera, a) {
 function avisoWindows(a) { if (a.continua) return; const c = fr.cameras.find((k) => k.id === a.camera); if (!Notification.isSupported()) return; const n = new Notification({ title: a.titulo || `${nomeObjeto(a.objeto)} · ${c ? c.nome : a.camera}`, body: 'Clique para ver a câmera', icon: UI('icone.png'), silent: !a.som }); n.on('click', () => abreJanela(a.camera)); n.show(); }
 function avisoSimples(title, body, tela, silent = true) { if (!Notification.isSupported()) return; const n = new Notification({ title, body, icon: UI('icone.png'), silent }); n.on('click', () => abreJanela('', null, tela && { tela })); n.show(); }
 const vigia = new Vigia((a, b) => { if (cfg.d.avisaQueda) avisoSimples(a, b, 'servicos'); });
-const olhaServicos = () => { const c = cfg.d; vigia.olha([(c.ha || ha.via === 'caixinha') && [ha.via === 'caixinha' ? 'Casa' : 'Home Assistant', ha.estado === 'conectado'], c.frigate && ['Frigate', fr.estado === 'conectado'], c.caixinha && !c.semCaixinha && ['Caixinha', cx.estado === 'conectada']].filter(Boolean)); };
+const olhaServicos = () => { const c = cfg.d; vigia.olha([(c.ha || ha.via === 'caixinha') && ['Casa', ha.estado === 'conectado'], c.frigate && ['Frigate', fr.estado === 'conectado'], c.caixinha && !c.semCaixinha && ['Caixinha', cx.estado === 'conectada']].filter(Boolean)); };
 const doPip = (e) => [...pips.values()].find((p) => p.w.webContents === e.sender);
 const trata = (c, f) => ipcMain.handle(c, (e, ...a) => { if (!e.senderFrame || !e.senderFrame.url.startsWith('file:')) throw new Error('origem recusada'); return f(e, ...a); });
 trata('estado', () => estado());
 async function mudou(x) {
-  const novo = {}; for (const k of ['regras', 'pip', 'quieto', 'atraso', 'bandeja', 'camera', 'haRegras', 'fixados', 'deck', 'flut', 'kronos', 'inicio', 'inicioCasa', 'flutInicio', 'cxBlocos', 'controle', 'tema', 'nomes', 'links', 'avisaQueda', 'ext']) if (k in x) novo[k] = x[k];
+  const novo = {}; for (const k of ['regras', 'pip', 'quieto', 'atraso', 'bandeja', 'camera', 'haRegras', 'fixados', 'deck', 'flut', 'kronos', 'inicio', 'inicioCasa', 'flutInicio', 'cxBlocos', 'controle', 'tema', 'nomes', 'ocultos', 'links', 'avisaQueda', 'ext']) if (k in x) novo[k] = x[k];
   if ('iniciar' in x && app.isPackaged) app.setLoginItemSettings({ openAtLogin: !!x.iniciar, args: ['--bandeja'] });
   if ('frigate' in x) { try { novo.frigate = limpaEndereco(x.frigate); } catch { throw new Error('Endereço inválido'); } }
   if ('semCaixinha' in x) { novo.semCaixinha = !!x.semCaixinha; if (novo.semCaixinha) { cx.desliga(); if (telaCx && !telaCx.isDestroyed()) telaCx.close(); } }
@@ -168,7 +168,7 @@ async function mudou(x) {
   if (novo.pip) { if ('largura' in novo.pip) tamanhoPips(); if ('tela' in novo.pip || 'x' in novo.pip) levaPips(); if ('segundos' in novo.pip) for (const p of pips.values()) if (p.alerta) { conta(p); mandaPip(p); } }
   if ('semCaixinha' in x) { ligaCaixinha(); ligaHA(); }
   if ('tema' in novo || 'semCaixinha' in x) temaMudou();
-  if ('nomes' in novo) { ha.regras = cfg.d.nomes; manda({ tipo: 'casa', tudo: true }); }
+  if ('nomes' in novo || 'ocultos' in novo) { ha.regras = cfg.d.nomes; manda({ tipo: 'casa', tudo: true }); }
   if ('haRegras' in novo) regrasCasa.limpa();
   if ('controle' in novo) ajustaCtl();
   if ('frigate' in novo) { for (const p of pips.values()) p.w.close(); await fr.liga(novo.frigate); }
@@ -232,17 +232,17 @@ trata('testarAlerta', () => { const r = cfg.d.regras.find((x) => x.ligada) || { 
 // ---- cofre: chaves cifradas pelo Windows para este usuário (DPAPI)
 const guarda = (k, v) => { const s = { ...cfg.d.segredos }; if (v) s[k] = safeStorage.encryptString(JSON.stringify(v)).toString('base64'); else delete s[k]; cfg.muda({ segredos: s }); };
 const pega = (k) => { try { return JSON.parse(safeStorage.decryptString(Buffer.from(cfg.d.segredos[k], 'base64'))); } catch { return null; } };
-function ligaCaixinha() { const p = !cfg.d.semCaixinha && cfg.d.caixinha && pega('caixinha'); cx.liga(p ? { ...p, host: cfg.d.caixinha.host } : null); olhar(); }
-// com caixinha, a casa vem dela; o Home Assistant só serve a quem usa o app sem caixinha
-function ligaHA() { if (cfg.d.caixinha && !cfg.d.semCaixinha) return ha.liga({ cx }); const p = cfg.d.ha && pega('ha'); ha.liga(p ? { url: cfg.d.ha, ...(typeof p === 'string' ? { refresh: p } : { token: p.token }) } : null); }
+function ligaCaixinha() { const p = !cfg.d.semCaixinha && cfg.d.caixinha && pega('caixinha'); cx.liga(p ? { ...p, host: cfg.d.caixinha.host } : null); marca = ''; const c = cfg.d.semCaixinha && cfg.d.casaLink && pega('casa'); casaP.liga(c ? { ...c, host: cfg.d.casaLink.host } : null); olhar(); }
+// com caixinha, a casa vem dela. Sem, vem pelo link da Casa; quem já usava o Home Assistant continua até colar o link
+function ligaHA() { if (cfg.d.caixinha && !cfg.d.semCaixinha) return ha.liga({ cx }); if (cfg.d.semCaixinha && cfg.d.casaLink) return ha.liga(casaP.par ? { cx: casaP, so: true } : null); const p = cfg.d.ha && pega('ha'); ha.liga(p ? { url: cfg.d.ha, ...(typeof p === 'string' ? { refresh: p } : { token: p.token }) } : null); }
 // Conexões que a caixinha já tem. daCaixinha.frigate: true = veio dela e acompanha; 'nao' = a pessoa escolheu a própria aqui
 let marca = '';
-async function puxaConexoes() {
-  const m = cx.dados && cx.dados.conexoes; if (!m || m === marca || cfg.d.semCaixinha) return; marca = m;
-  let c; try { c = await cx.conexoes(); } catch { marca = ''; return; }
-  if (cx.estado !== 'conectada' || cfg.d.semCaixinha) { marca = ''; return; }
+async function puxaConexoes(q = cx) {
+  const vale = () => q.estado === 'conectada' && !!cfg.d.semCaixinha === (q === casaP), m = q.dados && q.dados.conexoes; if (!m || m === marca || !vale()) return; marca = m;
+  let c; try { c = await q.conexoes(); } catch { marca = ''; return; }
+  if (!vale()) { marca = ''; return; }
   const de = { ...cfg.d.daCaixinha }, local = (u) => /^https?:\/\/(localhost|127\.|\[::1\])/i.test(u);
-  if (de.ha === true || de.casa) { if (de.ha === true) { guarda('ha', null); cfg.muda({ ha: '' }); } de.ha = de.casa = undefined; } // acesso ao Home Assistant que versões antigas da caixinha emprestavam: sai deste PC
+  if (q === cx && (de.ha === true || de.casa)) { if (de.ha === true) { guarda('ha', null); cfg.muda({ ha: '' }); } de.ha = de.casa = undefined; } // acesso ao Home Assistant que versões antigas da caixinha emprestavam: sai deste PC
   if (c.frigate && !local(c.frigate) && (de.frigate === true || (!cfg.d.frigate && de.frigate !== 'nao'))) {
     de.frigate = true; const url = limpaEndereco(c.frigate); if (url !== cfg.d.frigate) { cfg.muda({ frigate: url, daCaixinha: de }); fr.liga(url); }
   }
@@ -251,6 +251,7 @@ async function puxaConexoes() {
 // a caixinha não reconhece mais este PC: as luzes dela saem daqui
 function devolveHA() { marca = ''; if (ha.via === 'caixinha') ha.liga(null); }
 cx.on('mudou', () => { ajustaCtl(); if (cx.estado === 'conectada') { if (ha.via !== 'caixinha') ligaHA(); puxaConexoes(); } else if (cx.estado === 'recusada') devolveHA(); avisa(); }); ha.on('situacao', avisa);
+casaP.on('mudou', () => { if (casaP.estado === 'conectada') { if (cfg.d.semCaixinha && !ha.so) ligaHA(); puxaConexoes(casaP); } else if (casaP.estado === 'recusada' && ha.so) ha.liga(null); avisa(); });
 // os links são os da caixinha: o que muda lá aparece aqui, e o que muda aqui vai para lá (sem conexão, quando ela voltar)
 const links = new Links(cx, () => cfg, avisa); cx.on('mudou', () => { if (cx.estado !== 'conectada') links.em = 0; else links.olha(); }); setInterval(() => links.olha(), 2000); // com a opção da caixinha desligada, nada passa
 // o menu Sistema fica lembrado: a caixinha fora do ar por um momento não tira ele do lugar
@@ -263,7 +264,7 @@ cx.on('tem', async () => {
 const olhar = () => cx.olha([janela, flut, solto].some((w) => w && !w.isDestroyed() && w.isVisible() && !w.isMinimized()));
 
 // ---- Casa
-const item = (id) => { const v = ha.st.get(id); return v && { id, nome: ha.nome(id), longo: ha.longo(id), desde: v.lc || 0, texto: casa.texto(id, v, ha.nome(id)), on: casa.ligado(v), classe: v.a.device_class || '', area: ha.area.get(id) || '', fora: v.s === 'unavailable', toca: !!casa.toque(id, v), sensivel: casa.sensivel(id, v), ...casa.luz(id, v), doHa: ha.nomeHa(id), cam: v.a.cam, outro: v.a.outro, consumo: v.a.consumo || '', alt: id.startsWith('light.') && v.s === 'on' ? Math.round((v.a.brightness || 0) / 2.55) : null }; };
+const item = (id) => { const v = ha.st.get(id); return v && { id, nome: ha.nome(id), longo: ha.longo(id), desde: v.lc || 0, texto: casa.texto(id, v, ha.nome(id)), on: casa.ligado(v), classe: v.a.device_class || '', area: ha.area.get(id) || '', fora: v.s === 'unavailable', toca: !!casa.toque(id, v), sensivel: casa.sensivel(id, v), ...casa.luz(id, v), doHa: ha.nomeHa(id), cam: v.a.cam, outro: v.a.outro, oculto: id in cfg.d.ocultos, consumo: v.a.consumo || '', alt: id.startsWith('light.') && v.s === 'on' ? Math.round((v.a.brightness || 0) / 2.55) : null }; };
 const usavel = (id) => !casa.FORA.has(casa.dom(id)) && (!ha.escondidos.has(id) || cfg.d.fixados.includes(id) || (!cfg.d.nomes.repetido && ha.repetidos.has(id)));
 let fila = null; // junta as mudanças: sensores falam dezenas de vezes por segundo
 ha.on('entidades', (ids) => {
@@ -282,16 +283,16 @@ ha.on('trocou', (id, antes, agora) => {
   regrasCasa.trocou(cfg.d.haRegras, id, antes, agora);
 });
 trata('casa', () => [...ha.st.keys()].filter(usavel).map(item));
-trata('casaBusca', (_e, q = '') => [...ha.st.keys()].filter(usavel).map((id) => ({ i: item(id), p: casa.pontua(q, ha.nome(id), id) + (casa.pontua(q, ha.area.get(id) || '-', '') >= 80 ? 40 : 0) + (casa.LIGAVEIS.has(casa.dom(id)) ? 5 : 0) })).filter((x) => !q.trim() || x.p > 5).sort((a, b) => b.p - a.p || a.i.nome.localeCompare(b.i.nome)).slice(0, q.trim() ? 40 : 200).map((x) => x.i));
+trata('casaBusca', (_e, q = '') => [...ha.st.keys()].filter((id) => usavel(id) && !(id in cfg.d.ocultos)).map((id) => ({ i: item(id), p: casa.pontua(q, ha.nome(id), id) + (casa.pontua(q, ha.area.get(id) || '-', '') >= 80 ? 40 : 0) + (casa.LIGAVEIS.has(casa.dom(id)) ? 5 : 0) })).filter((x) => !q.trim() || x.p > 5).sort((a, b) => b.p - a.p || a.i.nome.localeCompare(b.i.nome)).slice(0, q.trim() ? 40 : 200).map((x) => x.i));
 trata('casaToca', async (_e, id) => { const t = casa.toque(id, ha.st.get(id)); if (!t) return false; await ha.servico(t[0], t[1], id); return true; });
 trata('casaLuz', (_e, id, x) => { const v = ha.st.get(id); return /^light\./.test(id) && v && ha.servico('light', 'turn_on', id, casa.mudaLuz(v, x)); });
 trata('casaCamera', async (_e, id, x) => { await ha.camera(id, x); return true; });
 trata('casaCortina', async (_e, id, x, certeza) => { try { await ha.cortina(id, x, certeza); return {}; } catch (e) { if (e.dados && e.dados.confirma) return { confirma: true }; throw e; } }); // portão: a caixinha só aceita com o sim da pessoa
 const apar = new Aparelhos(cx); apar.on('mudou', (d) => manda({ tipo: 'aparelhos', d })); // cadastro e ajustes dos aparelhos, só com a casa vindo da caixinha
-trata('aparelhos', () => (ha.via === 'caixinha' ? apar.olha() : null)); trata('aparelhosFaz', (_e, d) => apar.faz(d));
-trata('haNome', async (_e, id, nome, noHA) => { nome = curto(nome); if (!ha.st.has(id)) throw new Error('Aparelho não encontrado');
-  if (ha.via === 'caixinha') { if (!nome) throw new Error('Escreva um nome'); await ha.renomeia(id, nome); return estado(); } // muda lá, e de lá vai para todos
-  const meus = { ...cfg.d.nomes.meus }; if (noHA) { await ha.renomeia(id, nome); delete meus[id]; } else if (nome) meus[id] = nome; else delete meus[id]; cfg.muda({ nomes: { meus }, nomesFalta: { ...(cfg.d.nomesFalta || {}), [id]: meus[id] || '' } }); ha.regras = cfg.d.nomes; manda({ tipo: 'casa', tudo: true }); mandaNomes(); avisa(); return estado(); });
+trata('aparelhos', () => (ha.via === 'caixinha' && !ha.so ? apar.olha() : null)); trata('aparelhosFaz', (_e, d) => apar.faz(d));
+trata('haNome', async (_e, id, nome) => { nome = curto(nome); if (!ha.st.has(id)) throw new Error('Aparelho não encontrado');
+  if (ha.via === 'caixinha' && !ha.so) { if (!nome) throw new Error('Escreva um nome'); await ha.renomeia(id, nome); return estado(); } // muda lá, e de lá vai para todos
+  const meus = { ...cfg.d.nomes.meus }; if (nome) meus[id] = nome; else delete meus[id]; cfg.muda({ nomes: { meus }, ...(cfg.d.semCaixinha ? {} : { nomesFalta: { ...(cfg.d.nomesFalta || {}), [id]: meus[id] || '' } }) }); ha.regras = cfg.d.nomes; manda({ tipo: 'casa', tudo: true }); mandaNomes(); avisa(); return estado(); });
 // com a casa no Home Assistant, os nomes daqui são os mesmos na caixinha (nomes.js)
 let mandando = false;
 async function mandaNomes() {
@@ -303,14 +304,21 @@ function acertaNomes() {
   if (mudou1 || !cfg.d.nomesCx || falta.length) cfg.muda({ nomes: { meus }, nomesCx: true, nomesFalta: Object.fromEntries(falta) });
   if (mudou1) { ha.regras = cfg.d.nomes; manda({ tipo: 'casa', tudo: true }); } mandaNomes();
 }
-trata('haEntrar', async (_e, url) => { const r = await entrar(url, janela); guarda('ha', r.refresh); cfg.muda({ ha: r.url, daCaixinha: { ...cfg.d.daCaixinha, ha: 'nao' } }); ligaHA(); return true; });
+// link da Casa: quem não controla uma caixinha usa só as luzes e as câmeras dela
+async function entraCasa(p) {
+  guarda('casa', { cert: p.cert, chave: p.chave }); const de = cfg.d.daCaixinha; cx.desliga(); if (telaCx && !telaCx.isDestroyed()) telaCx.close();
+  cfg.muda({ semCaixinha: true, casaLink: { host: p.host, id: p.id, nome: p.nome }, daCaixinha: { ...de, frigate: de.frigate === true ? true : cfg.d.frigate ? 'nao' : undefined } }); links.para(); ligaCaixinha(); ligaHA(); temaMudou(); avisa(); return {};
+}
+trata('casaEntra', async (_e, texto) => { const r = await casaP.entraCasa(texto); return r.falta ? r : entraCasa(r); });
+trata('casaCodigo', async (_e, codigo) => entraCasa(await casaP.pareiaCasa(codigo)));
+trata('casaSai', async () => { await casaP.pede('POST', '/pc/sair', { dados: {}, ms: 3000 }).catch(() => {}); guarda('casa', null); cfg.muda({ casaLink: null }); ligaCaixinha(); ligaHA(); avisa(); });
 trata('haSair', async () => { const p = pega('ha'), url = cfg.d.ha; ha.liga(null); guarda('ha', null); cfg.muda({ ha: '', daCaixinha: { ...cfg.d.daCaixinha, ha: 'nao' } }); avisa(); if (typeof p === 'string') await sair(url, p).catch(() => {}); });
 
 
 // ---- Caixinha
 trata('cxProcura', () => cx.procura());
 trata('cxCodigo', (_e, host) => cx.pedeCodigo(host));
-trata('cxPareia', async (_e, codigo) => { const p = await cx.pareia(codigo); guarda('caixinha', { cert: p.cert, chave: p.chave }); const de = cfg.d.daCaixinha; marca = ''; cfg.muda({ caixinha: { host: p.host, id: p.id, nome: p.nome }, daCaixinha: { ha: cfg.d.ha && de.ha !== true ? 'nao' : undefined, frigate: cfg.d.frigate && de.frigate !== true ? 'nao' : undefined } }); ligaCaixinha(); temaMudou(); avisa(); return true; });
+trata('cxPareia', async (_e, codigo) => { const p = await cx.pareia(codigo); guarda('caixinha', { cert: p.cert, chave: p.chave }); const de = cfg.d.daCaixinha; marca = ''; cfg.muda({ caixinha: { host: p.host, id: p.id, nome: p.nome }, daCaixinha: { ha: cfg.d.ha && de.ha !== true ? 'nao' : undefined, frigate: de.frigate === true ? true : cfg.d.frigate ? 'nao' : undefined } }); ligaCaixinha(); temaMudou(); avisa(); return true; });
 trata('cxSair', async () => { await cx.pede('POST', '/pc/sair', { dados: {}, ms: 3000 }).catch(() => {}); cx.liga(null); guarda('caixinha', null); marca = ''; cfg.muda({ caixinha: null, temSistema: false, papelCx: null, nomesCx: false, nomesFalta: {} }); ligaHA(); temaMudou(); avisa(); });
 trata('cxComando', (_e, c, v) => cx.comando(c, v));
 trata('cxApps', () => cx.apps());

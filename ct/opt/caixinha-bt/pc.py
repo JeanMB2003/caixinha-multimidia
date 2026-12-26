@@ -5,6 +5,7 @@ pc - conector do app do Windows (porta 8098, HTTPS com certificado proprio da ca
   POST /pc/codigo {nome, modo}     -> mostra um codigo de 6 digitos na tela (vale 3 min). Com modo "casa" a tela avisa, e o codigo so da esse acesso
   POST /pc/parear {codigo, nome, modo} -> {chave}: o PC guarda; aqui fica so o resumo (sha256). modo "casa": chave que so ve e mexe na Casa e nas cameras
                                       (PODE); o resto e 403. Sem modo: acesso inteiro
+  O link da Casa (Ajustes > Aparelhos, na tela) e so um codigo desses ja pronto: IP:8098/casa/CODIGO, uma vez so, por LINK_VALE. A chave nunca vai nele
 Com "Authorization: Bearer <chave>":
   GET  /pc/estado | /pc/capa | /pc/apps | /pc/modelo
   GET  /pc/conexoes                -> endereco do Frigate
@@ -39,6 +40,7 @@ APPS = "/var/lib/multimidia/apps.json"
 VOZ_MAX = 16000 * 2 * 20      # vinte segundos de microfone do PC
 CONEXOES = {"frigate": "/etc/multimidia/frigate.env"}
 VALE = 180
+LINK_VALE = 600
 # A chave so da Casa fica em aparelhos.json como "casa:<resumo>": a versao de antes procura so pelo resumo, nao acha e recusa. Nunca vira inteira.
 CASA = "casa:"
 PODE = {("GET", "/pc/estado"), ("GET", "/pc/casa"), ("POST", "/pc/casa"), ("GET", "/pc/conexoes"), ("POST", "/pc/sair")}      # rota nova nasce fechada para ela
@@ -64,6 +66,7 @@ class Conector:
         self.cx = caixinha
         self.trava = threading.Lock()
         self.par = {"codigo": None, "ate": 0, "erros": 0, "pedido": 0, "modo": ""}
+        self.link = {"codigo": None, "ate": 0, "erros": 0}      # o codigo do link da Casa: vale ao lado do outro, e um nao derruba o outro
         os.makedirs(PASTA, mode=0o700, exist_ok=True)
         self.arq, self.arq_em, self.vistos = os.path.join(PASTA, "aparelhos.json"), 0, {}
         try:
@@ -93,6 +96,34 @@ class Conector:
         t.start()
         return 200, {"ok": True, "vale": VALE}
 
+    def cria_link(self, ip):
+        """Link novo da Casa na tela; o anterior deixa de valer."""
+        with self.trava:
+            if not ip or (self.cx.tem_pin() and not self.link["codigo"]):
+                return ""
+            cod = f"{secrets.randbelow(10 ** 6):06d}"
+            self.link = {"codigo": cod, "ate": time.time() + LINK_VALE, "erros": 0}
+            url = f"{ip}:{PORTA}/casa/{cod}"
+            self.cx.pin({"aparelho": "", "codigo": cod, "tipo": "pc", "modo": "casa", "link": url})
+        t = threading.Timer(LINK_VALE + 1, self.tira_link, (cod,))
+        t.daemon = True
+        t.start()
+        return url
+
+    def tira_link(self, cod=None):
+        """O link deixa de valer. Com cod: so se ainda for aquele."""
+        with self.trava:
+            if self.link["codigo"] and cod in (None, self.link["codigo"]):
+                self._gasta_link()
+
+    def _gasta_link(self):
+        self.link["codigo"] = None
+        if not self.par["codigo"]:      # com um PC pedindo codigo agora, a tela mostra o dele
+            self.cx.pin(None)
+
+    def _do_link(self, codigo):
+        return bool(self.link["codigo"]) and time.time() < self.link["ate"] and hmac.compare_digest(str(codigo or "").encode(), self.link["codigo"].encode())
+
     def _vence(self):
         with self.trava:
             if self.par["codigo"] and time.time() >= self.par["ate"]:
@@ -106,14 +137,23 @@ class Conector:
         with self.trava:
             certo = self.par["codigo"] and time.time() < self.par["ate"] and \
                 hmac.compare_digest(str(codigo or "").encode(), self.par["codigo"].encode())
-            if not certo:
+            link = not certo and self._do_link(codigo)
+            if link and not modo:
+                return 403, {"erro": "Este código só vale para Casa e câmeras"}
+            if not certo and not link:
+                self.link["erros"] += 1
+                if self.link["erros"] >= 5 and self.link["codigo"]:
+                    self._gasta_link()
                 self.par["erros"] += 1
                 if self.par["erros"] >= 5 and self.par["codigo"]:  # chute: o codigo morre, tem que pedir outro
                     self._esquece()
                 return 403, {"erro": "Código errado ou vencido"}
-            if self.par["modo"] and not modo:      # a tela disse que era so a Casa
+            if certo and self.par["modo"] and not modo:      # a tela disse que era so a Casa
                 return 403, {"erro": "Este código só vale para Casa e câmeras"}
-            self._esquece()
+            if link:
+                self._gasta_link()
+            else:
+                self._esquece()
             chave = secrets.token_urlsafe(32)
             self.pcs[(CASA if modo else "") + hashlib.sha256(chave.encode()).hexdigest()] = {
                 "nome": " ".join(str(nome or "").split())[:40] or "Computador", "desde": int(time.time())}
@@ -357,4 +397,5 @@ def inicia(caixinha, porta=PORTA):
     srv.socket = ctx.wrap_socket(srv.socket, server_side=True, do_handshake_on_connect=False)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print(f"[pc] conector na porta {porta}", flush=True)
+    srv.con = con
     return srv

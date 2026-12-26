@@ -1,6 +1,6 @@
 // O que a caixinha sabe de cada aparelho (cadastro, teclas, avisos), para a janela e para o flutuante. Só existe com a casa vindo dela
 const Apar = { d: null };
-const temApar = () => !!est && est.ha.via === 'caixinha' && !!Apar.d && Apar.d.tem === true, aparOk = () => temApar() && !!Apar.d.ok && est.cx.estado === 'conectada';
+const temApar = () => !!est && est.ha.via === 'caixinha' && !est.ha.so && !!Apar.d && Apar.d.tem === true, aparOk = () => temApar() && !!Apar.d.ok && est.cx.estado === 'conectada';
 const TIPOSAP = { int: ['Interruptor', 'tecla', '#3b86dc', 'É um interruptor'], lam: ['Lâmpada', 'bulb', '#c98a0c', 'É uma lâmpada'], tom: ['Tomada', 'plug', '#149a72', 'É uma tomada'], cor: ['Cortina', 'cortina', '#6a5ae0', 'É uma cortina'], cam: ['Câmera', 'cam', '#534AB7', 'É uma câmera'], out: ['Outro', 'medidor', '#5F6B8A', 'É outro tipo de aparelho'] };
 const tipoAp = (t) => TIPOSAP[t] || TIPOSAP.out;
 const COMODOSAP = ['Sala', 'Cozinha', 'Quarto', 'Banheiro', 'Garagem', 'Quintal', 'Lavanderia'];
@@ -43,5 +43,5 @@ function faixaAp(abre) {
   });
 }
 // sem contato, espera a caixinha voltar; numa caixinha que ainda não sabe cadastrar, diz isso em vez de sumir
-const semRota = () => !!est && est.ha.via === 'caixinha' && !!Apar.d && Apar.d.tem === false;
+const semRota = () => !!est && est.ha.via === 'caixinha' && !est.ha.so && !!Apar.d && Apar.d.tem === false;
 function adicionar(f, so) { const vai1 = () => (semRota() ? recado('Esta caixinha ainda não sabe adicionar pelo PC. Atualize a caixinha, ou adicione pela tela dela.') : f()), b = so ? botao('plus', 'Adicionar aparelho', vai1) : bt('Adicionar', vai1, 'plus', true); return aparPeca(b, () => { b.hidden = !temApar() && !semRota(); b.disabled = !semRota() && !aparOk(); }); }

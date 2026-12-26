@@ -6,13 +6,14 @@ import subprocess
 import tarfile
 import time
 
-from PySide6.QtCore import Property, Signal, Slot, __version__ as versao_qt
+from PySide6.QtCore import Property, QTimer, Signal, Slot, __version__ as versao_qt
+from PySide6.QtGui import QGuiApplication
 
-from ajustes import energia, modo_tela
+from ajustes import energia, hz as taxa_hz, modo_tela
 from ajustes.fundo import Fundo
 from partes.arquivos import VAR, le
 
-GUARDADOS = ("barra", "drawer", "gaveta", "inicio", "inicio2", "apps", "cameras", "casa", "descanso", "links", "relogio", "alarmes", "tema", "ajustes", "voz", "grade", "sistema")
+GUARDADOS = ("barra", "drawer", "gaveta", "inicio", "inicio2", "apps", "cameras", "casa", "descanso", "links", "relogio", "alarmes", "tema", "ajustes", "voz", "grade", "sistema", "monitores", "inicio-monitores")
 CONEXOES = ["/etc/multimidia/" + f for f in ("frigate.env", "proxmox.env", "conexoes.env")] + ["/etc/caixinha/mqtt.env"]
 PASTA = f"{VAR}/backups"
 FUSOS = [("America/Sao_Paulo", "Brasília"), ("America/Manaus", "Manaus"), ("America/Cuiaba", "Cuiabá"), ("America/Recife", "Recife"),
@@ -64,12 +65,48 @@ class Sistema(Fundo):
     def modoResponde(self, sim):
         self._teste = False
         self.mudou.emit()
+        h, self._hzEra = self._hzEra, None
+        if h:      # taxa trocada na hora: volta na hora tambem
+            if sim:
+                return taxa_hz.confirma()
+            taxa_hz.volta()
+            self.cx.vivo.taxa(*h)
+            return QTimer.singleShot(400, self, self.mudou.emit)
         if sim:
-            return modo_tela.confirma()
-        modo_tela.volta()
+            taxa_hz.confirma()
+            return modo_tela.confirma() if modo_tela.le().get("tenta") else None
+        taxa_hz.volta()
+        if modo_tela.le().get("tenta"):
+            modo_tela.volta()
         energia.interface(self.cx)
 
-    _teste = modo_tela.le().get("tenta") == 2
+    # -- taxa de atualizacao de cada monitor (hz.py). porta: a saida, no nome do Qt
+    @Slot(str, result="QVariantMap")
+    def taxas(self, porta):
+        s = next((s for s in QGuiApplication.screens() if s.name() == porta), None)
+        if not s:
+            return {"lista": [], "agora": 0, "escolhida": 0}
+        # o tamanho do modo, e nao o da imagem ja virada
+        w, h = sorted((round(s.size().width() * s.devicePixelRatio()), round(s.size().height() * s.devicePixelRatio())), reverse=True)
+        return {"lista": taxa_hz.aceitas(porta, w, h), "agora": round(s.refreshRate()), "escolhida": taxa_hz.escolhida(porta), "w": w, "h": h}
+
+    @Slot(str, int)
+    def poeTaxa(self, porta, hz):
+        t = self.taxas(porta)
+        antes = t.get("escolhida", 0)
+        if not t["lista"] or not taxa_hz.escolhe(porta, hz, t["w"], t["h"]):
+            return
+        if not self.cx.vivo.taxa(porta, hz):
+            taxa_hz.volta()
+            return self.cx.aviso.emit("Não consegui trocar a taxa deste monitor")
+        self._hzEra, self._teste = (porta, antes), True
+        self.mudou.emit()
+        QTimer.singleShot(400, self, self.mudou.emit)      # o Qt conta a taxa nova um instante depois
+
+    _hzEra = None
+    hzVez = Property(float, lambda s: time.monotonic(), notify=mudou)
+
+    _teste = modo_tela.le().get("tenta") == 2 or taxa_hz.le().get("tenta") == 2
     modoTeste = Property(bool, lambda s: s._teste, notify=mudou)
 
     @Slot(str)

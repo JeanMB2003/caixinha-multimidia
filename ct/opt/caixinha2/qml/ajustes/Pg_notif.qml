@@ -5,6 +5,14 @@ import "../paginas"
 import "../barras"
 Column { id: p; spacing: 12
     component Liga: Lin { id: l; property string k; Chave { valor: !!aj.v[l.k]; onMudou: v => aj.muda(l.k, v) } }
+    // so com dois monitores. Com um, a escolha fica guardada e o aviso sai no que esta ligado
+    readonly property var mons: mon.mesa.mons
+    readonly property var qual: mons.find(m => m.id === mon.mesa.principal) || mons[0] || ({ nome: "" })
+    readonly property var onde: mons.length < 2 ? [] : [["prin", "No principal", "Acompanha, se você trocar o principal"], ["c", "Só em: " + mons[0].nome, ""], ["l", "Só em: " + mons[1].nome, ""]].concat(mons.slice(2).map(m => [m.edid || m.id, "Só em: " + m.nome, ""])).concat([["2", mons.length > 2 ? "Em todos" : "Nos dois", "Fechar em um fecha nos outros"]])      // do terceiro em diante, pela chave do monitor
+    Rotulo { visible: p.onde.length > 0; text: "Monitor" }
+    Caixa { visible: p.onde.length > 0; Lin { objectName: "l:avm"; icone: "desktop_windows"; cor: "#2F7FD6"; nome: "Avisos em qual monitor"; seta: true; onTocou: eOnde.aberta = true
+            sub: { var e = aj.v.notif_monitor || "prin", o = p.onde.find(x => x[0] === e); return e === "prin" ? "No principal: " + p.qual.nome : o ? o[1] : "" } } }
+    EscolheUm { id: eOnde; titulo: "Avisos em qual monitor"; opcoes: p.onde; valor: aj.v.notif_monitor || "prin"; nota: "Se o monitor escolhido estiver desligado, o aviso aparece no " + (p.mons[0] || { nome: "principal" }).nome + "."; onEscolheu: v => aj.muda("notif_monitor", v) }
     Rotulo { text: "Na tela"; BotaoTexto { height: 40; icone: "visibility"; texto: "Ver como fica"; onTocou: acoes.faz("testa_aviso", "") } }
     Caixa { Txt { text: "Tamanho do aviso"; tam: 16; font.weight: Font.DemiBold; height: 38; verticalAlignment: Text.AlignVCenter }
         Fichas { opcoes: [["p", "Pequeno"], ["m", "Médio"], ["g", "Grande"]]; valor: aj.v.notif_tam; onMudou: v => aj.muda("notif_tam", v) }

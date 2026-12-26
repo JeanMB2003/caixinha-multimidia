@@ -17,6 +17,7 @@ const outros = (l) => Object.fromEntries(Object.entries(l || {}).map(([id, c]) =
 class HA extends EventEmitter {
   constructor() { super(); this.estado = 'sem-login'; this.st = new Map(); this.nomes = new Map(); this.area = new Map(); this.escondidos = new Set(); this.espera = new Map(); this.n = 0; this.demora = 1000; this.regras = { curto: true, meus: {} }; this.repetidos = new Set(); }
   muda(e, d = '') { if (this.estado !== e || this.detalhe !== d) { this.estado = e; this.detalhe = d; this.emit('situacao'); } }
+  get so() { return !!(this.acesso && this.acesso.so); } // a casa por link: ver e comandar, sem mudar nada na caixinha
   get via() { return this.acesso && this.acesso.cx ? 'caixinha' : 'ha'; }
   liga(acesso) { // { cx } = a casa da caixinha; { url, refresh } do login, ou { url, token } que veio da caixinha
     this.desliga(); this.acesso = acesso; if (!acesso) return this.muda('sem-login');
@@ -28,7 +29,7 @@ class HA extends EventEmitter {
     while (vez === this.vez) {
       let r; try { r = await cx.pede('GET', `/pc/casa?v=${v}&espera=25`, { ms: 33000 }); } catch (e) { if (vez !== this.vez) return; v = ''; this.foraDoAr(); this.muda('caiu', e.message); await dorme(this.demora); this.demora = Math.min(this.demora * 2, 15000); continue; }
       if (vez !== this.vez) return; this.demora = 1000;
-      if (r.fonte !== 'tuya') { this.muda('caiu', 'A caixinha voltou ao Home Assistant'); await dorme(3000); continue; } // puxaConexoes troca o caminho
+      if (r.fonte !== 'tuya') { this.muda('caiu', 'A caixinha ainda não usa os aparelhos locais'); await dorme(3000); continue; } // puxaConexoes troca o caminho
       v = r.v; this.chegou({ ...r.itens, ...cameras(r.cameras), ...outros(r.outros) }, novo); novo = false; this.muda(r.ok ? 'conectado' : 'caiu', r.erro || '');
     }
   }
@@ -64,7 +65,7 @@ class HA extends EventEmitter {
   }
   async tenta() {
     const vez = (this.vez = (this.vez || 0) + 1); this.muda('conectando');
-    let tok; try { tok = await this.acessoAtual(); } catch (e) { if (vez !== this.vez) return; if (e.recusado) { this.vivo = false; return this.muda('recusado', 'Entre de novo no Home Assistant'); } return this.denovo('Sem resposta do Home Assistant'); }
+    let tok; try { tok = await this.acessoAtual(); } catch (e) { if (vez !== this.vez) return; if (e.recusado) { this.vivo = false; return this.muda('recusado', 'O acesso à Casa não vale mais'); } return this.denovo('A Casa não respondeu'); }
     if (vez !== this.vez) return;
     const ws = (this.ws = new WebSocket(this.acesso.url.replace(/^http/, 'ws') + '/api/websocket')); this.n = 0;
     ws.onmessage = (m) => { if (vez !== this.vez) return; for (const x of [].concat(JSON.parse(m.data))) this.recebe(x, ws, tok); };
@@ -77,7 +78,7 @@ class HA extends EventEmitter {
       this.vivo = false; this.solta(); this.muda('recusado', 'O acesso que veio da caixinha não vale mais'); // insistir só bloquearia este PC no HA
     }
     else if (m.type === 'auth_ok') this.comeca().catch(() => ws.close());
-    else if (m.type === 'result') { const e = this.espera.get(m.id); if (e) { this.espera.delete(m.id); clearTimeout(e.t); m.success ? e.ok(m.result) : e.erro(new Error((m.error && m.error.message) || 'O Home Assistant recusou')); } }
+    else if (m.type === 'result') { const e = this.espera.get(m.id); if (e) { this.espera.delete(m.id); clearTimeout(e.t); m.success ? e.ok(m.result) : e.erro(new Error((m.error && m.error.message) || 'A Casa recusou')); } }
     else if (m.type === 'event' && m.id === this.idEnt) this.aplica(m.event);
   }
   aplica(ev) { // subscribe_entities: a = novo, c = mudou, r = saiu
@@ -93,9 +94,9 @@ class HA extends EventEmitter {
   }
   manda(msg, ms = 10000) {
     return new Promise((ok, erro) => {
-      if (!this.ws || this.ws.readyState !== 1) return erro(new Error('Sem conexão com o Home Assistant'));
+      if (!this.ws || this.ws.readyState !== 1) return erro(new Error('Sem conexão com a Casa'));
       const id = ++this.n; if (msg.type === 'subscribe_entities') this.idEnt = id;
-      this.espera.set(id, { ok, erro, t: setTimeout(() => { this.espera.delete(id); erro(new Error('O Home Assistant demorou para responder')); }, ms) });
+      this.espera.set(id, { ok, erro, t: setTimeout(() => { this.espera.delete(id); erro(new Error('A Casa demorou para responder')); }, ms) });
       this.ws.send(JSON.stringify({ id, ...msg }));
     });
   }
@@ -115,8 +116,8 @@ class HA extends EventEmitter {
   // nome curto do registro: um interruptor mostrado como lâmpada vem com o nome repetido no friendly_name
   longo(id) { const v = this.st.get(id); return (v && v.a.friendly_name) || this.nomes.get(id) || id; }
   nomeHa(id) { return (this.regras.curto && this.nomes.get(id)) || this.longo(id); } // sem o nome dado aqui
-  // na caixinha o nome é um só, para a casa toda
-  nome(id) { return (this.via !== 'caixinha' && this.regras.meus[id]) || (this.regras.curto && this.nomes.get(id)) || this.longo(id); }
+  // na caixinha o nome é um só, para a casa toda. Por link, o nome dado aqui vale só neste PC
+  nome(id) { return ((this.via !== 'caixinha' || this.so) && this.regras.meus[id]) || (this.regras.curto && this.nomes.get(id)) || this.longo(id); }
   async renomeia(id, nome) { if (this.via === 'caixinha') { await this.acesso.cx.pede('POST', '/pc/casa', { dados: { id, nome } }); this.nomes.set(id, nome); const v = this.st.get(id); if (v) v.a = { ...v.a, friendly_name: nome }; return this.emit('entidades', null); } await this.manda({ type: 'config/entity_registry/update', entity_id: id, name: nome || null }); this.poeNomes(await this.manda({ type: 'config/entity_registry/list_for_display' })); this.emit('entidades', null); }
   servico(dominio, servico, id, dados = {}) { if (this.via === 'caixinha') return this.pedeCx(dominio, servico, id, dados); return this.manda({ type: 'call_service', domain: dominio, service: servico, service_data: dados, target: { entity_id: id } }); }
   denovo(motivo) {

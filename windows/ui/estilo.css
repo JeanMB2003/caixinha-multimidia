@@ -28,7 +28,7 @@ main{flex:1;min-width:0;padding:2px 24px 24px;overflow-y:auto;display:flex;flex-
 .redondo{flex:none;width:36px;height:36px;padding:0;border-radius:18px;background:var(--s2);display:flex;align-items:center;justify-content:center}
 .bola{flex:none;width:38px;height:38px;border-radius:19px;background:var(--s3);color:var(--tx);display:flex;align-items:center;justify-content:center}.bola.aviso{color:var(--wr)}.bola.forte{background:var(--ac);color:var(--ink)}
 .chave{flex:none;width:44px;height:26px;padding:3px;border-radius:13px;background:color-mix(in srgb,var(--tx) 32%,transparent);display:flex;transition:background-color .15s}.chave span{width:20px;height:20px;border-radius:10px;background:#fff}
-.chave[aria-checked=true]{background:var(--ac);justify-content:flex-end}.chave[aria-checked=true] span{background:var(--ink)}
+.chave:disabled{opacity:.5;cursor:default}.chave[aria-checked=true]{background:var(--ac);justify-content:flex-end}.chave[aria-checked=true] span{background:var(--ink)}
 .pilula{height:34px;padding:0 13px;border-radius:17px;font-size:14px;background:var(--s2);font-weight:600;white-space:nowrap}.pilula[aria-pressed=true]{background:var(--ac);color:var(--ink);font-weight:600}
 input[type=text],input[type=time],input[type=date],input[type=password]{height:40px;padding:0 14px;border:0;border-radius:16px;font-size:14px;background:var(--s2)}::placeholder{color:var(--mu);opacity:1}
 .quadro{position:relative;overflow:hidden;border-radius:22px;background:#05070d}.quadro video{display:block;width:100%;height:100%;object-fit:contain}.quadro.grande{aspect-ratio:16/9}

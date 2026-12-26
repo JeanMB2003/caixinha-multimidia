@@ -10,10 +10,10 @@ Item { id: mo; property bool noFloat: false; readonly property bool solto: noFlo
     readonly property var us: wd.uso; readonly property var aneis: us.itens || []; readonly property var hist: us.hist || []
     readonly property var on: wd.maquinas.filter(m => m.on)
     readonly property var vistas: filtro === "todos" ? wd.maquinas : filtro === "ligados" ? on : wd.maquinas.filter(m => !m.on)
-    Txt { visible: !mo.solto; x: mo.mg + 2; y: 22; text: "Monitor"; tam: 30; font.weight: Font.DemiBold }
+    Txt { visible: !mo.noFloat; x: mo.mg + 2; y: mo.solto ? 6 : 22; text: "Monitor"; tam: mo.solto ? 20 : 30; font.weight: Font.DemiBold }
     Txt { visible: !mo.solto && !!mo.us.ligado; anchors.right: parent.right; anchors.rightMargin: mo.mg + 2; y: 36; tam: 14; opacity: .75; text: "Ligado há " + mo.us.ligado }
     Txt { visible: !mo.aneis.length; anchors.centerIn: parent; width: parent.width - 60; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; opacity: .75; text: "Esperando o servidor…\nEle é configurado em Ajustes, Conexões." }
-    Rola { visible: mo.aneis.length > 0; x: mo.mg; y: mo.solto ? 0 : 84; width: mo.width - 2 * mo.mg; height: mo.height - y - (mo.solto ? 14 : 36)
+    Rola { visible: mo.aneis.length > 0; x: mo.mg; y: mo.noFloat ? 0 : mo.solto ? 44 : 84; width: mo.width - 2 * mo.mg; height: mo.height - y - (mo.solto ? 14 : 36)
         Rectangle { id: ca; width: parent.width; height: d + 76; radius: 22; color: Qt.rgba(1, 1, 1, .08); readonly property real d: Math.min(mo.solto ? 112 : 170, (width - 48) / Math.max(3, mo.aneis.length))
             Row { x: (ca.width - ca.d * mo.aneis.length - spacing * (mo.aneis.length - 1)) / 2; y: 14; spacing: Math.max(8, (ca.width - ca.d * mo.aneis.length) / (mo.aneis.length + 1))
                 Repeater { model: mo.aneis.length; Item { id: an; required property int index; readonly property var q: mo.aneis[index] || ({ v: 0, cor: "white" }); width: ca.d; height: ca.d + 54

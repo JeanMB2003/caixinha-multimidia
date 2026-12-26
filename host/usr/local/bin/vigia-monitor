@@ -49,7 +49,8 @@ def saida():
             elif alvo and alvo[0] == "crtc" and (m := re.match(r'\s+mode: "(\d+x\d+)', ln)):
                 crtcs[alvo[1]] = m[1]
             elif alvo and alvo[0] == "connector" and (m := re.match(r"\s+crtc=(crtc-\d+)", ln)) and m[1] in crtcs:
-                conect = conect or (alvo[1], crtcs[m[1]])
+                if not conect or alvo[1].startswith("HDMI") and not conect[0].startswith("HDMI"):      # com dois monitores, a tela da caixinha e a do HDMI
+                    conect = (alvo[1], crtcs[m[1]])
         if conect:
             return f"{SYS}/{os.path.basename(os.path.dirname(dev))}-{conect[0]}", conect[1]
     return "", ""

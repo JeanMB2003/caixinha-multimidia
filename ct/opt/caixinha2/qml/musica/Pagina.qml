@@ -3,7 +3,7 @@ import ".."
 import "../pecas"
 import "../arquivos" as Ar
 // Player de musica: as que estao na caixinha, por musica, album, artista ou pasta
-Item { id: p; property string aba: "t"; property string dentro; property bool buscando: false; readonly property real mg: width < 560 ? 14 : 22; readonly property bool tem: !!ms.faixa.p
+Item { id: p; property bool noFloat: false; property string aba: "t"; property string dentro; property bool buscando: false; readonly property real mg: width < 560 ? 14 : 22; readonly property bool tem: !!ms.faixa.p
     onVisibleChanged: if (visible) ms.procura()
     Component.onCompleted: ms.procura()
     readonly property string js: JSON.stringify(ms.lista); property var todas: []; onJsChanged: todas = JSON.parse(js)      // so redesenha se mudou de verdade
@@ -14,7 +14,7 @@ Item { id: p; property string aba: "t"; property string dentro; property bool bu
     readonly property bool emGrupos: aba !== "t" && !dentro && !q
     function toca(i) { ms.tocaLista(lista.map(f => f.p), i) }
     Item { x: p.mg; y: 8; width: p.width - 2 * p.mg; height: p.height - 8
-        Ar.Cabeca { id: cab; titulo: p.dentro ? (p.aba === "np" ? p.dentro.split("/").pop() : p.dentro) : "Música"; sub: p.dentro ? p.lista.length + (p.lista.length === 1 ? " música" : " músicas") : ""; volta: !!p.dentro; onVoltou: p.dentro = ""
+        Ar.Cabeca { id: cab; titulo: p.dentro ? (p.aba === "np" ? p.dentro.split("/").pop() : p.dentro) : p.noFloat ? (p.todas.length ? p.todas.length + (p.todas.length === 1 ? " música" : " músicas") : "Nenhuma música") : "Música"; sub: p.dentro ? p.lista.length + (p.lista.length === 1 ? " música" : " músicas") : ""; volta: !!p.dentro; onVoltou: p.dentro = ""
             Redondo { icone: p.buscando ? "close" : "search"; tam: 46; onTocou: { p.buscando = !p.buscando; if (p.buscando) cb.foca(); else { cb.texto = ""; cb.larga() } } } Redondo { visible: p.lista.length > 1 && !p.emGrupos; icone: "shuffle"; destaque: ms.ale; tam: 46; onTocou: { if (!ms.ale) { ms.aleatorio(); p.toca(Math.floor(Math.random() * p.lista.length)) } else ms.aleatorio() } } }
         Campo { id: cb; visible: p.buscando; y: cab.height; width: parent.width; icone: "search"; dica: "Título, artista ou álbum" }
         Fichas { id: fx; visible: !p.buscando && !p.dentro; y: cab.height; opcoes: [["t", "Músicas"], ["al", "Álbuns"], ["a", "Artistas"], ["np", "Pastas"]]; valor: p.aba; onMudou: v => { p.aba = v; p.dentro = "" } }

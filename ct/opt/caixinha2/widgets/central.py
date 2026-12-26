@@ -188,6 +188,19 @@ class Widgets(QObject):
     def guarda(self, modo, d):
         paginas.guarda(modo, json.loads(d))
 
+    @Slot(str, str, int, int, result=str)
+    def arrumacaoDe(self, mesa, modo, cols, lins):
+        return json.dumps(paginas.tela(modo, set(self.cx._ids()), cols, lins, mesa))
+
+    @Slot(str, str, str)
+    def guardaDe(self, mesa, modo, d):
+        paginas.guarda(modo, json.loads(d), mesa)
+
+    @Slot(str, str, str, str, str, str, "QVariantList", result=bool)
+    def passa(self, mesa, modo, d, mesa2, modo2, d2, uids):
+        """Itens de uma tela inicial para a do outro monitor: d ja sem eles, d2 ja com eles."""
+        return paginas.passa((mesa, modo, json.loads(d)), (mesa2, modo2, json.loads(d2)), [str(u) for u in uids])
+
     @Slot(result="QVariantList")
     def links(self):
         return arrumacao.links()

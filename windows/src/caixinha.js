@@ -43,28 +43,41 @@ class Caixinha extends EventEmitter {
     const achou = await Promise.all(vivos.map(async (ip) => { try { const i = await pede(agenteDe(await certificado(ip)), ip, 'GET', '/pc/info', { ms: 3000 }); return i.id ? { ...i, host: ip } : null; } catch { return null; } }));
     return achou.filter(Boolean);
   }
-  async pedeCodigo(host) {
+  // o que a pessoa colou ou digitou: IP:8098/casa/CÓDIGO, ou só o endereço (aí o código aparece na tela da caixinha)
+  static lugarCasa(t) { const m = /^([a-z0-9](?:[\w.-]*[a-z0-9])?)(?::(\d+))?(?:\/(?:casa\/(\d{6}))?\/?)?$/i.exec(String(t || '').trim().replace(/^https?:\/\//i, '')); if (!m || (m[2] && Number(m[2]) !== PORTA)) throw new Error('Cole o link inteiro, ou digite só o endereço da caixinha'); return { host: m[1], codigo: m[3] || '' }; }
+  async pedeCodigo(host, modo) {
     host = String(host || '').trim().replace(/^https?:\/\//, '').replace(/[:/].*$/, ''); if (!host) throw new Error('Digite o endereço da caixinha');
     const cert = await certificado(host); this.novo = { host, cert };
-    await pede(agenteDe(cert), host, 'POST', '/pc/codigo', { dados: { nome: os.hostname() } });
+    await pede(agenteDe(cert), host, 'POST', '/pc/codigo', { dados: { nome: os.hostname(), ...(modo ? { modo } : {}) } });
   }
   async pareia(codigo) {
     if (!this.novo) throw new Error('Peça um código primeiro');
     const { host, cert } = this.novo, r = await pede(agenteDe(cert), host, 'POST', '/pc/parear', { dados: { codigo: String(codigo).replace(/\D/g, ''), nome: os.hostname() } });
     this.novo = null; return { host, cert, chave: r.chave, id: r.id, nome: r.nome };
   }
+  // chave só para a Casa e as câmeras. Caixinha antiga não conhece o modo e daria acesso inteiro: devolve a chave e avisa
+  async pareiaCasa(codigo) {
+    if (!this.novo) throw new Error('Cole o link de novo');
+    const { host, cert } = this.novo, ag = agenteDe(cert), r = await pede(ag, host, 'POST', '/pc/parear', { dados: { codigo: String(codigo).replace(/\D/g, ''), nome: os.hostname(), modo: 'casa' } });
+    if (r.modo !== 'casa') { await pede(ag, host, 'POST', '/pc/sair', { chave: r.chave, dados: {} }).catch(() => {}); throw new Error('Atualize a caixinha para usar o link da Casa'); }
+    this.novo = null; return { host, cert, chave: r.chave, id: r.id, nome: r.nome };
+  }
+  async entraCasa(texto) { // { falta: true }: ainda precisa do código que apareceu na tela dela
+    const { host, codigo } = Caixinha.lugarCasa(texto); if (!codigo) { await this.pedeCodigo(host, 'casa'); return { falta: true }; }
+    this.novo = { host, cert: await certificado(host) }; return this.pareiaCasa(codigo);
+  }
   liga(par) {
     this.desliga(); this.par = par; if (!par) return this.muda('sem-par');
     this.agente = agenteDe(par.cert); this.vivo = true; this.muda('conectando'); this.laco();
   }
-  pede(m, c, o = {}) { if (!this.par) return Promise.reject(new Error('Conecte a caixinha primeiro')); return pede(this.agente, this.par.host, m, c, { chave: this.par.chave, ...o }); }
+  pede(m, c, o = {}) { if (!this.par) return Promise.reject(new Error('Conecte a caixinha primeiro')); return pede(this.agente, this.par.host, m, c, { chave: this.par.chave, ...o }).catch((e) => { if (e.codigo === 401 && this.vivo && c !== '/pc/estado') this.laco(); throw e; }); } // removido lá: confere na hora
   async laco() {
     clearTimeout(this.relogio); const vez = (this.vez = (this.vez || 0) + 1);
     try {
       const d = await this.pede('GET', '/pc/estado', { ms: 6000 }); if (vez !== this.vez) return;
       this.dif = Date.now() / 1000 - d.agora; const nova = JSON.stringify({ ...d, agora: 0 });
       if (d.capa !== this.capaId) { this.capaId = d.capa; const b = d.capa ? await this.pede('GET', '/pc/capa', { bruto: true }).catch(() => null) : null; if (vez !== this.vez) return; this.capa = b && b.length ? 'data:image/jpeg;base64,' + b.toString('base64') : ''; this.antes = ''; }
-      this.dados = d; const mudou = nova !== this.antes; this.antes = nova; this.muda('conectada'); if (mudou) this.emit('mudou'); if (Date.now() - this.temEm > 20000) this.oQueTem(vez);
+      this.dados = d; const mudou = nova !== this.antes; this.antes = nova; this.muda('conectada'); if (mudou) this.emit('mudou'); if (!this.soCasa && Date.now() - this.temEm > 20000) this.oQueTem(vez);
     } catch (e) { if (vez !== this.vez) return; if (e.codigo === 401) { this.vivo = false; this.muda('recusada', 'A caixinha não reconhece mais este PC'); return; } this.muda('caiu', e.message); }
     if (this.vivo) this.relogio = setTimeout(() => this.laco(), this.estado !== 'conectada' ? 5000 : this.olhando ? 1500 : 15000);
   }

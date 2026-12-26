@@ -14,6 +14,21 @@ def poe_fixados(lista, validos):
     grava("barra.json", d)
 
 
+def fixados_por():
+    """Os do segundo monitor em diante, pela chave de cada um. Os da caixinha continuam em "fixados"."""
+    m = le("barra.json", {}).get("monitores")
+    return {k: [i for i in v if isinstance(i, str)] for k, v in m.items() if isinstance(v, list)} if isinstance(m, dict) else {}
+
+
+def poe_fixados_de(chave, lista, validos):
+    if not chave:
+        return
+    d, por = le("barra.json", {}), fixados_por()
+    por[chave] = lista + [i for i in por.get(chave, []) if i not in validos and i not in lista]
+    d["monitores"] = por
+    grava("barra.json", d)
+
+
 def gaveta(validos):
     """Ordem salva x apps de agora: novos entram no fim, removidos saem, pasta com 1 app se desfaz."""
     d = le("drawer.json", {})

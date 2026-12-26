@@ -60,6 +60,6 @@ Item { id: s; anchors.fill: parent; property bool aberto: false; property bool v
         Vv.Vidro { anchors.fill: parent; anchors.margins: s.t; raio: 27 * s.t; cheio: 0 }
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: {} }
         // um conteudo sai, o outro entra: nunca os dois textos juntos
-        ImagemApp { visible: !!s.jan; janela: s.jan; viva: true; acorda: s.passa; width: cx1.width; height: cx1.height; raio: cx1.radius; opacity: Math.max(0, Math.min(1, (.82 - s.t) / .27)) }
+        ImagemApp { enche: true; visible: !!s.jan; janela: s.jan; viva: true; acorda: s.passa; width: cx1.width; height: cx1.height; raio: cx1.radius; opacity: Math.max(0, Math.min(1, (.82 - s.t) / .27)) }
         Loader { id: l; layer.enabled: opacity < 1 && opacity > 0; layer.smooth: true; layer.textureSize: Qt.size(Math.round(width * 1.5), Math.round(height * 1.5)); width: cx1.fw; height: cx1.fh; transformOrigin: Item.TopLeft; scale: cx1.width / cx1.fw; opacity: (s.passa ? Math.max(0, (s.t - .8) / .2) : 1) * s.aqui; x: s.troca === "ida" ? 26 * (1 - s.entra) : 0; active: true; asynchronous: true; onLoaded: if (s.aberto) { item.le(); item.vai(s.pend); s.olha() }
             sourceComponent: Ajustes { solto: true; entrada: s.entrada; onFechou: s.aberto = false; onParaCentral: s.paraCentral(); onMuda: s.cresce() } } } }

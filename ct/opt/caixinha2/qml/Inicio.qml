@@ -13,6 +13,8 @@ Item {
     readonly property real ph: deitada ? 76 : 82
     readonly property real mx: (width - cols * pw) / 2
     readonly property real my: deitada ? 14 : 18
+    // as bolinhas das paginas: no meio do vao entre os icones e a barra, e nunca a menos de 16 dela (com a tela baixa, logo abaixo dos icones)
+    readonly property real pontosY: Math.round(Math.max(my + lins * ph - 6, Math.min(height - 118, (my + lins * ph + height - 74) / 2 - 14)))
     property bool editando: false
     property string sel: ""            // widget com as alcas
     property string levado: ""         // widget no dedo
@@ -27,20 +29,38 @@ Item {
 
     ListModel { id: itens; dynamicRoles: false }
     ListModel { id: pgs }
+    readonly property string mesa: raiz.segundo ? raiz.chave : ""      // cada monitor tem as suas paginas; "" = a propria caixinha
+    onMesaChanged: if (carregou) carrega()
+    Component.onDestruction: if (guarda.running) salvaJa()
 
     // ---- guardar e abrir
     function carrega() {
-        var eu = pgs.count && pagina >= 0 ? pgs.get(pagina).pid : "", t = JSON.parse(wd.arrumacao(modo, cols, lins))
-        carregou = false; itens.clear(); pgs.clear(); sel = ""; levado = ""; foras = []; casaPid = t.casa
+        var eu = pgs.count && pagina >= 0 ? pgs.get(pagina).pid : "", t = JSON.parse(mesa ? wd.arrumacaoDe(mesa, modo, cols, lins) : wd.arrumacao(modo, cols, lins))
+        carregou = false; mao.chegando = ""; mao.la = false; itens.clear(); pgs.clear(); sel = ""; levado = ""; foras = []; casaPid = t.casa
         for (var p of t.paginas) pgs.append(p)
         for (var i of t.itens) if (Cat.T[i.tipo]) itens.append(linha(i))
         acertaPaginas(); if (!casaPid) casaPid = pgs.get(0).pid; versao++; carregou = true; salta(eu && indiceDe(eu) >= 0 ? indiceDe(eu) : casaIndice) }
     function linha(i) { return { uid: i.uid, tipo: i.tipo, pag: i.pag | 0, col: i.col | 0, lin: i.lin | 0, lw: +i.lw, lh: +i.lh, fixo: !!i.fixo, livre: !!i.livre, dx: +i.dx || 0, dy: +i.dy || 0, cfgt: JSON.stringify(i.cfg || {}) } }
     function salva() { if (carregou) guarda.restart() }
-    function salvaJa() { guarda.stop(); var l = []; for (var i = 0; i < itens.count; i++) { var o = itens.get(i); l.push({ uid: o.uid, tipo: o.tipo, pag: o.pag, col: o.col, lin: o.lin, lw: o.lw, lh: o.lh, fixo: o.fixo, livre: o.livre, dx: o.dx, dy: o.dy, cfg: JSON.parse(o.cfgt) }) } var q = []; for (i = 0; i < pgs.count; i++) { o = pgs.get(i); q.push({ pid: o.pid, app: o.app, fica: o.fica }) } wd.guarda(modo, JSON.stringify({ paginas: q, casa: casaPid, itens: l, fora: foras })); foras = [] }
+    function salvaJa() { guarda.stop(); var t = tudo([]); if (mesa) wd.guardaDe(mesa, modo, t); else wd.guarda(modo, t); foras = [] }
+    function tudo(menos) { var l = []; for (var i = 0; i < itens.count; i++) { var o = itens.get(i); if (o.uid === mao.chegando || menos.indexOf(o.uid) >= 0) continue; l.push({ uid: o.uid, tipo: o.tipo, pag: o.pag, col: o.col, lin: o.lin, lw: o.lw, lh: o.lh, fixo: o.fixo, livre: o.livre, dx: o.dx, dy: o.dy, cfg: JSON.parse(o.cfgt) }) } var q = []; for (i = 0; i < pgs.count; i++) { o = pgs.get(i); q.push({ pid: o.pid, app: o.app, fica: o.fica }) } return JSON.stringify({ paginas: q, casa: casaPid, itens: l, fora: foras }) }
+    // ---- para a tela inicial do outro monitor. Cada uma tem a sua arrumacao: sai daqui e entra la (Mao.qml, ou pelo menu)
+    readonly property var outro: paraQual || (raiz.mons.length > 1 ? (raiz.casa.telas[raiz.segundo ? 0 : raiz.mons[1].n] || raiz.casa).inicioItem : null)
+    property var paraQual: null      // a que esta debaixo do ponteiro (Mao.qml)
+    readonly property bool recebendo: carregou && vista && !coberto && levado === "" && raiz.livre
+    function tiraQuieto(uid) { var i = acha(uid); if (i >= 0) itens.remove(i) }
+    // o mesmo item, com numeros daqui e do tamanho que cabe aqui
+    function vindo(o) { var n = +novoUid().slice(1), u = "w" + n, c = JSON.parse(o.cfgt); function troca(l) { l.forEach(m => { m.uid = "w" + (++n); if (m.cfg && m.cfg.membros) troca(m.cfg.membros) }) } if (o.tipo === "grupo") troca(c.membros || [])
+        return linha({ uid: u, tipo: o.tipo, pag: pagina, col: 0, lin: 0, lw: Math.min(o.lw, cols * pw - 16), lh: Math.min(o.lh, lins * ph - 12), livre: o.livre, cfg: c }) }
+    function acomoda(o) { var l = vindo(o), v; l.livre = false; for (var p = pagina; ; p++) { v = vaga(naPagina(p, ""), casasW(l.lw), casasH(l.lh), 0, 0); if (v) break } l.pag = p; l.col = v.col; l.lin = v.lin; itens.append(l); acertaPaginas(); return p }
+    // l = os daqui que vao; posto = o primeiro ja tem lugar la. So saem daqui com tudo gravado; se nao gravar, la volta ao que era
+    function entrega(l, posto) { var d = outro, p = -1; if (!d) return; l = l.filter(u => pega(u)); l.slice(posto ? 1 : 0).forEach(u => { p = d.acomoda(pega(u)) })
+        if (!wd.passa(mesa, modo, tudo(l), d.mesa, d.modo, d.tudo([]), l)) { d.carrega(); return cx.aviso("Não consegui guardar: ficou onde estava") }
+        foras = []; d.foras = []; if (p >= 0 && !posto) d.vaiPagina(p); marcados = []; if (l.indexOf(sel) >= 0) sel = ""
+        l.forEach(u => { var o = pega(u), t = o.tipo === "grupo" ? Cat.uids(JSON.parse(o.cfgt).membros || []) : []; [u].concat(t).forEach(x => nativos.fecha(x)); tiraQuieto(u) }); if (!ocupado) tiraVazias() }
     Timer { id: guarda; interval: 700; onTriggered: ini.salvaJa() }
     readonly property string casas: cols + "x" + lins
-    onCasasChanged: if (carregou) Qt.callLater(() => { if (guarda.running) guarda.stop(); carrega() })
+    onCasasChanged: if (carregou) Qt.callLater(() => { if (!guarda) return; if (guarda.running) guarda.stop(); carrega() })
     onModoChanged: if (carregou) { if (guarda.running) guarda.stop(); carrega() }
     Component.onCompleted: carrega()
 
@@ -250,6 +270,7 @@ Item {
         l.push([o.fixo ? "lock_open" : "push_pin", o.fixo ? "Soltar do lugar" : "Fixar no lugar", () => ini.poe(uid, { fixo: !o.fixo })])
         l.push([o.livre ? "grid_on" : "grid_off", o.livre ? "Voltar para a grade" : "Soltar da grade", () => ini.solta1(uid, !o.livre)])
         l.push(["open_with", solto ? "Mover" : "Mover e mudar tamanho", () => { if (o.fixo) ini.poe(uid, { fixo: false }); ini.editando = true; if (!solto) ini.sel = uid }])
+        if (!o.fixo) for (let m1 of raiz.mons) if (m1.n !== raiz.num) l.push(["desktop_windows", (o.tipo === "app" ? "Passar o ícone" : o.tipo === "pasta" ? "Passar a pasta" : "Passar o widget") + " para o " + m1.nome, () => { ini.paraQual = raiz.casa.telas[m1.n].inicioItem; ini.entrega([uid], "") }])
         l.push(null, ["delete", "Remover do início", () => ini.remove(uid)])
         menuApp.abreCom(l, x, topo, base, id) }
     property string agrupando: ""
@@ -260,7 +281,7 @@ Item {
 
     // ---- desenho
     ListView {
-        id: pg; anchors.fill: parent; clip: ini.scale < 1; opacity: org.aberto ? 0 : 1; orientation: ListView.Horizontal; snapMode: ListView.SnapOneItem; highlightRangeMode: ListView.StrictlyEnforceRange; highlightMoveDuration: 280; boundsBehavior: Flickable.DragOverBounds
+        id: pg; anchors.fill: parent; clip: ini.scale < 1 || abertura.ativa; opacity: org.aberto ? 0 : 1; orientation: ListView.Horizontal; snapMode: ListView.SnapOneItem; highlightRangeMode: ListView.StrictlyEnforceRange; highlightMoveDuration: 280; boundsBehavior: Flickable.DragOverBounds
         interactive: ini.levado === "" && !alcas.mexendo && !ini.presa; model: pgs; cacheBuffer: 20000
         delegate: Item { id: fp; required property int index; required property string app; width: pg.width; height: pg.height
             // dedo: segurar edita. Mouse: arrastar no vazio marca, como no Windows, e o botao direito edita
@@ -277,7 +298,7 @@ Item {
                 x: mao.aPag * ini.width + ini.mx + mao.aCol * ini.pw + (mao.aCw * ini.pw - width) / 2; y: ini.my + mao.aLin * ini.ph + (mao.aCh * ini.ph - height) / 2; width: mao.w; height: mao.h
                 Behavior on x { enabled: sombra.visible; NumberAnimation { duration: 110 } } Behavior on y { enabled: sombra.visible; NumberAnimation { duration: 110 } } }
             // as paginas de app moram no chao, e nao na pagina: a lista nao desenha a que esta longe, e o organizador precisa da imagem dela
-            Repeater { model: pgs; Loader { id: la; required property int index; required property string app; active: !!app; x: index * pg.width; width: pg.width; height: pg.height - (ini.deitada ? 104 : 122); sourceComponent: PaginaApp { app: la.app; perto: org.aberto || Math.abs(la.x - ini.rolou) < pg.width - 4 } } }
+            Repeater { model: pgs; Loader { id: la; required property int index; required property string app; active: !!app; x: index * pg.width; width: pg.width; height: ini.pontosY - 4; sourceComponent: PaginaApp { app: la.app; perto: org.aberto || Math.abs(la.x - ini.rolou) < pg.width - 4 } } }
             Repeater { id: reps; model: itens; ItemGrade {} }
             Alcas { id: alcas; z: 8 } } }
     Selecao { id: selec }
@@ -293,7 +314,7 @@ Item {
     readonly property var listaPg: pg
     readonly property real rolou: pg.contentX - pg.originX      // o Qt muda o ponto zero da lista quando ela e refeita: nunca usar o contentX sozinho
 
-    Pontos { anchors.horizontalCenter: parent.horizontalCenter; y: ini.height - (ini.deitada ? 102 : 118); visible: pgs.count > 1 && !barraEd.visible && !org.aberto }
+    Pontos { anchors.horizontalCenter: parent.horizontalCenter; y: ini.pontosY; visible: pgs.count > 1 && !barraEd.visible && !org.aberto }
     Organiza { id: org }
     BarraEdicao { id: barraEd }
     PastaAberta { id: pastaAb; z: 19 }

@@ -30,10 +30,10 @@ def mede(img):
 
 
 class Faixas(QObject):
-    @Slot(QImage, float, float, result="QVariantMap")
-    def mede(self, img, larg, alt):
-        """-> altura que o espaco devia ter para o video encostar nas quatro bordas; 0 = ainda nao sei.
-        lados: sobra dos lados (precisa crescer); certo: e um formato de video conhecido.
+    @Slot(QImage, float, float, bool, result="QVariantMap")
+    def mede(self, img, larg, alt, lado=False):
+        """-> altura (lado a lado: largura) que o espaco devia ter para o video encostar nas quatro bordas; 0 = ainda nao sei.
+        lados: sobra no sentido em que o espaco nao anda (precisa crescer); certo: e um formato de video conhecido.
         dupla: a faixa preta esta gravada dentro do proprio video, entao encolher so o deixaria menor."""
         pw, ph = mede(img)
         if not pw:
@@ -41,10 +41,8 @@ class Faixas(QObject):
         folga_w, folga_h = pw < .975, ph < .975
         if folga_w and folga_h and min(pw, ph) < .5:      # aviso ou rodinha de carregar no meio do preto
             return {"alt": 0, "dupla": False}
-        if folga_w:                        # sobra dos lados: precisa crescer
-            f = exato(pw * larg / alt)
-        elif folga_h:                      # sobra em cima e embaixo: da para encolher
-            f = exato(larg / (ph * alt))
-        else:
-            return {"alt": alt, "dupla": False, "justo": True}
-        return {"alt": larg / f, "dupla": folga_w and folga_h, "lados": folga_w, "certo": f in FORMATOS}
+        if not (folga_w or folga_h):
+            return {"alt": larg if lado else alt, "dupla": False, "justo": True}
+        cresce = folga_h if lado else folga_w
+        f = exato(larg / (ph * alt) if cresce == lado else pw * larg / alt)
+        return {"alt": alt * f if lado else larg / f, "dupla": folga_w and folga_h, "lados": cresce, "certo": f in FORMATOS}

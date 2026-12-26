@@ -7,11 +7,11 @@ function toque(foi) {
 }
 app.ouve((n) => {
   if (n.tipo !== 'barra') return; if (n.som) toque(n.modo !== 'pc');
-  if (n.nota) { const on = n.nota === 'sim', [m, k] = n.controle.borda; document.body.classList.remove('alerta'); return document.body.replaceChildren(el('span', { class: 'bola' + (on ? ' forte' : '') }, icone('mouse')), el('div', { class: 'cresce' }, el('strong', {}, on ? 'Passar pela borda: ligado' : 'Passar pela borda: desligado'), el('div', { class: 'sub' }, on ? 'Encoste o mouse na borda para ir à caixinha' : 'O mouse fica preso neste PC')), el('span', { class: 'teclas' }, [...MODS.filter(([b]) => m & b).map(([, l]) => l), nomeTecla(k)].map((l) => el('kbd', {}, l)))); }
+  if (n.nota) { const on = n.nota === 'sim', [m, k] = n.controle.borda; document.body.classList.remove('alerta'); return document.body.replaceChildren(el('span', { class: 'bola' + (on ? ' forte' : '') }, icone('mouse')), el('div', { class: 'cresce' }, el('strong', {}, on ? 'Passar pela borda: ligado' : 'Passar pela borda: desligado'), el('div', { class: 'sub' }, on ? 'Encoste o mouse na borda para ir à caixinha' : 'O mouse só passa pelo atalho')), el('span', { class: 'teclas' }, [...MODS.filter(([b]) => m & b).map(([, l]) => l), nomeTecla(k)].map((l) => el('kbd', {}, l)))); }
   if (n.modo === 'pc' && !n.erro) return;
   const at = n.controle[n.modo === 'tudo' ? 'mouse' : 'teclado'], fora = n.modo === 'pc';
   document.body.classList.toggle('alerta', fora);
   document.body.replaceChildren(el('span', { class: 'bola' + (fora ? ' aviso' : ' forte') }, icone(n.modo === 'tudo' ? 'mouse' : 'tecl')),
-    el('div', { class: 'cresce' }, el('strong', {}, fora ? 'Teclado e mouse voltaram' : n.modo === 'tudo' ? 'Mouse e teclado na caixinha' : 'Escrevendo na caixinha'), el('div', { class: 'sub' }, fora ? n.erro : n.modo === 'tudo' ? 'Volte pela borda ou pelo atalho' : 'O mouse continua no PC')),
+    el('div', { class: 'cresce' }, el('strong', {}, fora ? 'Teclado e mouse voltaram' : n.modo === 'tudo' ? 'Mouse e teclado na caixinha' : 'Escrevendo na caixinha'), el('div', { class: 'sub' }, fora ? n.erro : n.modo === 'tudo' ? (n.controle.ligada ? 'Volte pela borda ou pelo atalho' : 'Volte pelo atalho') : 'O mouse continua no PC')),
     ...(fora ? [] : [el('span', { class: 'teclas' }, [...MODS.filter(([m]) => at[0] & m).map(([, l]) => l), nomeTecla(at[1])].map((l) => el('kbd', {}, l))), el('button', { type: 'button', class: 'bt forte', onclick: () => app.ctlVai('pc') }, 'Voltar ao PC')]));
 });

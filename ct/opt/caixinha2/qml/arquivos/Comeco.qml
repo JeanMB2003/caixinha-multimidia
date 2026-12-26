@@ -3,13 +3,13 @@ import ".."
 import "../pecas"
 import "Tipos.js" as T
 // primeira pagina do Arquivos: recentes, tipos, memoria e utilitarios
-Item { id: p; signal nova()
+Item { id: p; signal nova(); property bool noFloat: false      // na central o nome do app ja esta no alto
     readonly property var i: arq.inicio
-    Cabeca { id: cab; titulo: "Arquivos"; volta: false; Redondo { icone: "create_new_folder"; tam: 46; onTocou: p.nova() } }
+    Cabeca { id: cab; titulo: p.noFloat ? "Início" : "Arquivos"; volta: false; Redondo { icone: "create_new_folder"; tam: 46; onTocou: p.nova() } }
     Rola { y: cab.height; width: parent.width; height: parent.height - y; folga: 90
         Caixa { visible: (p.i.recentes || []).length > 0; Txt { text: "Recentes"; height: 36; verticalAlignment: Text.AlignVCenter; font.weight: Font.DemiBold }
             ListView { width: parent.width; height: 150; orientation: ListView.Horizontal; spacing: 12; clip: true; boundsBehavior: Flickable.StopAtBounds; model: p.i.recentes || []
-                delegate: Item { id: r; required property var modelData; width: 146; height: 150; Miniatura { width: 146; height: 104; p: r.modelData.p; t: r.modelData.t; tempo: true } Txt { y: 110; width: 146; tam: 14; text: r.modelData.n; elide: Text.ElideMiddle } Txt { y: 129; tam: 12; opacity: .65; text: r.modelData.q } MouseArea { anchors.fill: parent; onClicked: arq.abre(r.modelData.p) } } } }
+                delegate: Item { id: r; required property var modelData; width: 146; height: 150; Miniatura { width: 146; height: 104; p: r.modelData.p; t: r.modelData.t; tempo: true } Txt { y: 110; width: 146; tam: 14; text: r.modelData.n; elide: Text.ElideMiddle } Txt { y: 129; tam: 12; opacity: .65; text: r.modelData.q } MouseArea { anchors.fill: parent; onClicked: raiz.abreArq(r.modelData.p) } } } }
         Caixa { Item { width: 1; height: 8 } Grid { id: gr; width: parent.width; columns: 4; rowSpacing: 12
             Repeater { model: [["image", "#E2557A", "Imagens", "tipo:img"], ["movie", "#8A5AF0", "Vídeos", "tipo:vid"], ["music_note", "#E8622C", "Áudio", "tipo:mus"], ["description", "#3C8DE0", "Documentos", "tipo:doc"], ["download", "#16A37A", "Downloads", "baixados"], ["install_desktop", "#0E8F7E", "Instalar", "tipo:app"], ["folder_zip", "#8C7355", "Compactados", "tipo:zip"], ["star", "#C99A1C", "Favoritos", "fixos"]]
                 Item { id: q; required property var modelData; width: gr.width / 4; height: 96; Rectangle { width: 62; height: 62; radius: 31; color: q.modelData[1]; anchors.horizontalCenter: parent.horizontalCenter; scale: mq.pressed ? .92 : 1; Behavior on scale { NumberAnimation { duration: 110 } } Icone { anchors.centerIn: parent; text: q.modelData[0]; tam: 31 } }

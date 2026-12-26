@@ -90,7 +90,7 @@ function listaTudo() {
   const pino = (id) => { const on = noDeck(id); return el('button', { type: 'button', class: 'redondo pino' + (on ? ' on' : ''), 'aria-pressed': String(on), 'aria-label': 'No meu deck', title: on ? 'Tirar do meu deck' : 'Pôr no meu deck', onclick: async (e) => { const b = e.currentTarget, d = paginas(); if (await guardaDeck(on ? d.map((p) => p.filter((t) => t.t !== 'ha' || t.id !== id)) : d.map((p, i) => (i === Math.min(pag, d.length - 1) ? [...p, { t: 'ha', id, w: 1, h: 1 }] : p)))) b.replaceWith(pino(id)); } }, icone('pin', 18)); };
   const porComodo = (l) => comodos(l, pino, 170, SOLTO ? 4 : 2), dom1 = (i) => i.id.split('.')[0];
   const pintaL = async () => {
-    if (est.ha.estado !== 'conectado' && !Casa.itens.size) return corpo.replaceChildren(semHA()); const q1 = buscaD.trim(); let l = q1 ? await app.casaBusca(q1).catch(() => []) : [...Casa.itens.values()]; if (!corpo.isConnected) return; Casa.limpa();
+    if (est.ha.estado !== 'conectado' && !Casa.itens.size) return corpo.replaceChildren(semHA()); const q1 = buscaD.trim(); let l = q1 ? await app.casaBusca(q1).catch(() => []) : Casa.lista(); if (!corpo.isConnected) return; Casa.limpa();
     if (filtroD === 'ligados') l = l.filter((i) => i.on && i.toca); else if (filtroD !== 'tudo') l = l.filter((i) => dom1(i) === filtroD);
     if (!l.length) return corpo.replaceChildren(el('div', { class: 'nada' }, 'Nada encontrado')); if (q1 || filtroD !== 'tudo') return corpo.replaceChildren(porComodo(l.slice(0, 60)));
     const cenas = l.filter((i) => dom1(i) === 'scene').slice(0, 12);

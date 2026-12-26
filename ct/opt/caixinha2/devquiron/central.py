@@ -16,7 +16,7 @@ class DevQuiron(QObject):
 
     def __init__(self, cx):
         super().__init__(cx)
-        self._v, self._liga, self._s, self._aberto = {}, False, None, threading.Event()
+        self._v, self._liga, self._s, self._aberto, self._olham = {}, False, None, threading.Event(), 0
         self._na_tela.connect(self._chega, Qt.QueuedConnection)
         threading.Thread(target=self._laco, daemon=True).start()
 
@@ -42,7 +42,8 @@ class DevQuiron(QObject):
 
     @Slot(bool)
     def abre(self, sim):
-        if sim:
+        self._olham = max(0, self._olham + (1 if sim else -1))      # o app dele e os Ajustes podem estar abertos juntos
+        if self._olham:
             return self._aberto.set()
         self._aberto.clear()
         try:

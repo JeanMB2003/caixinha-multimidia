@@ -1,6 +1,6 @@
 const fs = require('node:fs'), path = require('node:path');
 const PADRAO = { frigate: '', regras: [], pip: { segundos: 20, segue: true, x: null, y: null, largura: 440, antes: null, tela: 0 }, quieto: { cheia: true, dnd: true }, atraso: true, bandeja: true, camera: '',
-  ha: '', haRegras: [], fixados: [], caixinha: null, daCaixinha: {}, semCaixinha: false, segredos: {},
+  ha: '', haRegras: [], fixados: [], caixinha: null, daCaixinha: {}, semCaixinha: false, casaLink: null, ocultos: {}, segredos: {},
   controle: { ligada: false, lado: 'direita', espera: 0, jogos: true, som: true, colar: true, velocidade: 0.8, teclado: [3, 120], mouse: [3, 121], borda: [3, 122] },
   tema: { qual: 'auto', fundo: 'desfocado', matiz: 222, destaque: null, mix: null, vivo: true, vel: 1 }, papelCx: null, nomes: { curto: true, repetido: true, meus: {} }, links: [], linksCx: null, temSistema: false,
   kronos: { atalho: '', mic: '', saida: '', nome: false, palavra: 'hey_quiron' },

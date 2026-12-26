@@ -44,4 +44,16 @@ class Pareia(QObject):
         self._p = {}
         self.mudou.emit()
 
+    @Slot()
+    def linkCasa(self):
+        """Mostra um link novo, para o app do Windows que so quer a Casa e as cameras."""
+        manda("casa_link")
+
+    @Slot()
+    def fechaLink(self):
+        """Fechou: o link deixa de valer."""
+        manda("casa_link", "fim")
+        self._p = {}
+        self.mudou.emit()
+
     pedido = Property("QVariantMap", lambda s: s._p, notify=mudou)

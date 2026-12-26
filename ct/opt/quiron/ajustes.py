@@ -17,7 +17,7 @@ FIXOS = {      # nome: (acao, valor, resposta)
     "bluetooth_ligar": ("bluetooth", "on", "Bluetooth ligado."), "bluetooth_desligar": ("bluetooth", "off", "Bluetooth desligado."), "wifi_ligar": ("wifi", "on", "Wi-Fi ligado."),
     "inicio": ("inicio", "", "Tela inicial."), "central": ("central", "", "Central."), "gaveta": ("gaveta", "", "Gaveta de apps."), "avisos": ("avisos", "", "Aqui estão os avisos."),
     "minimizar": ("minimizar", "", "Minimizei."), "fechar": ("fechar", "", "Fechei."), "foto_da_tela": ("foto_tela", "", "Guardei a foto da tela."), "teclado": ("teclado", "", "Teclado."),
-    "tela_deitada": ("tela_lado", "deitada", "Tela deitada."), "tela_em_pe": ("tela_lado", "retrato", "Tela em pé."), "tela_cheia": ("cheia", "", "Tela cheia."),
+    "tela_deitada": ("tela_lado", "deitada", "Tela na horizontal."), "tela_em_pe": ("tela_lado", "retrato", "Tela na vertical."), "tela_cheia": ("cheia", "", "Tela cheia."),
     "cronometro_iniciar": ("cronometro", "inicia", "Cronômetro correndo."), "cronometro_pausar": ("cronometro", "pausa", "Cronômetro pausado."), "cronometro_zerar": ("cronometro", "zera", "Cronômetro zerado."),
     "adiar_alarme": ("adiar_alarme", "", "Adiei dez minutos."), "passeio_de_fotos": ("fotos", "passeio", "Passeando pelas fotos."), "fechar_miniatura": ("pip", "sair", "Fechei a miniatura."),
     "letra_branca": ("letra", "branca", "Letra branca."), "letra_preta": ("letra", "preta", "Letra preta."), "letra_automatica": ("letra", "auto", "Letra automática."),

@@ -41,6 +41,9 @@ class Porta:
         k, _, val = v.partition("=")
         if k == "brilho":
             self.acoes.faz("brilho", val)
+        elif k == "volume":  # o som ja mudou (caixinha_bt.py): aqui so mostra
+            self.cx._poe_vol(max(0, min(100, int(val))))
+            self.acoes.barra.emit("volume")
         elif k == "ajuste":
             self.prefs.poe(**json.loads(val))
         elif k == "pref":

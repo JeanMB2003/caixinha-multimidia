@@ -20,7 +20,7 @@ Rectangle { id: mi
     function escuta() { var q = {}; for (var k = 0; k < raiz.janelas.count; k++) { var w = raiz.janelas.get(k); if (raiz.aberto(w.ident)) q[w.ident] = w.interno ? 0 : raiz.pidDe(w.uid) } sap.olha(JSON.stringify(Object.keys(q).map(i => [i, q[i]]))) }
     Timer { interval: 1000; repeat: true; triggeredOnStart: true; running: mi.aberta || !!mi.alvo; onTriggered: mi.escuta() }
     onAlvoChanged: { if (alvo !== calado) calado = ""; if (!alvo) { espera.stop(); if (aberta) some.restart(); return } some.stop(); if (alvo === ident || alvo === calado) return; if (aberta) mostra(alvo); else espera.restart() }
-    Timer { id: espera; interval: 380; onTriggered: if (mi.alvo && mi.alvo !== mi.calado) mi.mostra(mi.alvo) }
+    Timer { id: espera; interval: 380; onTriggered: if (mi.alvo && !raiz.andando && mi.alvo !== mi.calado) mi.mostra(mi.alvo) }
     Timer { id: some; interval: 260; onTriggered: if (!mi.alvo && !hh.hovered) mi.fecha() }
     HoverHandler { id: hh; onHoveredChanged: if (hovered) some.stop(); else if (!mi.alvo) some.restart() }
     Connections { target: raiz; function onVersaoChanged() { mi.calado = mi.alvo; mi.fecha() } }

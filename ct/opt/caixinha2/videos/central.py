@@ -45,6 +45,7 @@ class Videos(QObject):
 
     @Slot(str)
     def abre(self, p):
+        mesmo = p == self._p
         self._p = p
         self._onde["ultimo"] = p
         pasta = os.path.dirname(p)
@@ -62,6 +63,8 @@ class Videos(QObject):
         except OSError:
             pass
         self.mudou.emit()
+        if mesmo:      # o endereco nao mudou, entao o player aberto nao percebe
+            self.pede.emit("tocar")
 
     @Slot(int, int)
     def parou(self, pos, dur):

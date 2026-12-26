@@ -3,15 +3,27 @@ let buscaCasa = '', filtro = 'tudo', casaVer = localStorage.getItem('casaVer') |
 const conta = (n, p) => `${n} ${p}${n === 1 ? '' : 's'}`;
 function entrarHA(m) {
   if (casaCx()) return m.append(el('section', { class: 'cartao vazio' }, bola('spk', 'forte'), el('h2', {}, 'A caixinha não reconhece mais este PC'), el('span', { class: 'sub' }, 'Conecte de novo para as luzes voltarem.'), bt('Conectar', () => vai('caixinha'), null, true)));
-  const campo = el('input', { type: 'text', 'aria-label': 'Endereço do Home Assistant', placeholder: 'Exemplo: 192.168.0.10:8123', value: est.config.ha, class: 'cresce' });
-  const b = bt('Entrar', async () => { b.disabled = true; try { await app.haEntrar(campo.value); } catch (e) { falha(e); } b.disabled = false; }, null, true);
-  campo.onkeydown = (e) => { if (e.key === 'Enter') b.click(); };
-  m.append(el('section', { class: 'cartao vazio' }, bola('home', 'forte'), el('h2', {}, est.ha.estado === 'recusado' ? est.ha.detalhe : 'Conectar com o Home Assistant'), el('span', { class: 'sub' }, 'Você entra na página do próprio Home Assistant. O app não vê a sua senha.'), el('div', { class: 'linha' }, campo, b),
-    est.config.semCaixinha ? null : bt('Tenho uma caixinha', () => vai('caixinha'), 'spk')));
+  const fora = est.config.casaLink && est.casa.estado === 'recusada';
+  m.append(el('section', { class: 'cartao vazio' }, bola('home', 'forte'), el('h2', {}, fora ? 'A caixinha não reconhece mais este PC' : 'Cole o link da Casa'), formCasa(), est.config.semCaixinha ? null : bt('Tenho uma caixinha', () => vai('caixinha'), 'spk')));
+}
+// cola o link, ou digita só o endereço e depois o código que aparece na tela da caixinha
+let esperaCodigo = false;
+function formCasa() {
+  const cx = el('div', { class: 'pilha' }), pronto = () => { esperaCodigo = false; recado('Casa conectada'); app.estado().then((e) => { est = e; desenha(); }); };
+  const link = () => {
+    const campo = el('input', { type: 'text', 'aria-label': 'Link da Casa', placeholder: 'Exemplo: 192.168.0.10:8098/casa/123456', class: 'cresce', spellcheck: false }), b = bt('Entrar', async () => { if (!campo.value.trim()) return campo.focus(); b.disabled = true; try { if ((await app.casaEntra(campo.value)).falta) { esperaCodigo = true; codigo(); } else pronto(); } catch (e) { falha(e); } b.disabled = false; }, null, true);
+    campo.onkeydown = (e) => { if (e.key === 'Enter') b.click(); };
+    cx.replaceChildren(el('div', { class: 'linha' }, campo, b), el('span', { class: 'sub' }, 'Na caixinha: Ajustes, Telinha e PC, Link da Casa. Ou digite só o endereço dela.'));
+  };
+  const codigo = () => {
+    const c = el('input', { type: 'text', inputmode: 'numeric', maxlength: 7, class: 'codigo', 'aria-label': 'Código de 6 números', placeholder: '000000' }); c.oninput = async () => { if (c.value.replace(/\D/g, '').length !== 6) return; try { await app.casaCodigo(c.value); pronto(); } catch (e) { falha(e); } };
+    cx.replaceChildren(el('span', {}, 'Digite o código que apareceu na tela da caixinha'), c, el('div', { class: 'linha' }, bt('Voltar', () => { esperaCodigo = false; link(); }))); if (cx.isConnected) c.focus();
+  };
+  esperaCodigo ? codigo() : link(); return cx;
 }
 async function casaTela(m) {
-  const ok = est.ha.estado === 'conectado', sub = () => (ok ? luzesAcesas() : temCasa() ? est.ha.detalhe || 'Conectando' : casaDe()), entra = !temCasa() || est.ha.estado === 'recusado' || (casaCx() && est.cx.estado === 'recusada');
-  const top = titulo('Casa', sub(), temCasa() ? [entra ? null : el('div', { class: 'segt' }, segm([['deck', null, 'Meu deck'], ['tudo', null, 'Tudo']], casaVer, (k) => { casaVer = k; ordenando = false; localStorage.setItem('casaVer', k); desenha(); })), casaCx() ? adicionar(() => abreCadastro()) : bt('Abrir o Home Assistant', () => app.link(est.config.ha, 'pc').catch(falha), 'win'), bt('Soltar na tela', () => app.flut('solta'), 'pip'), botao('gear', 'Nomes dos aparelhos', abreNomes)] : null);
+  const ok = est.ha.estado === 'conectado', sub = () => (ok ? luzesAcesas() : temCasa() ? est.ha.detalhe || 'Conectando' : 'Ainda não conectada'), entra = !temCasa() || est.ha.estado === 'recusado' || (casaLink() && est.casa.estado === 'recusada') || (casaCx() && est.cx.estado === 'recusada');
+  const top = titulo('Casa', sub(), temCasa() ? [entra ? null : el('div', { class: 'segt' }, segm([['deck', null, 'Meu deck'], ['tudo', null, 'Tudo']], casaVer, (k) => { casaVer = k; ordenando = false; localStorage.setItem('casaVer', k); desenha(); })), casaCx() ? adicionar(() => abreCadastro()) : null, bt('Soltar na tela', () => app.flut('solta'), 'pip'), botao('gear', 'Nomes dos aparelhos', abreNomes)] : null);
   m.append(top); if (entra) return entrarHA(m); casaTela.sub = () => { top.querySelector('.sub').textContent = sub(); };
   if (casaCx()) leApar(); if (casaVer === 'tudo') m.append(faixaAp((p, x) => Jan.abre(p, x)));
   const corpo = el('div', { class: 'pilha' }), fixa = async (l) => { if (await muda({ fixados: l })) { desenhada = chaveTela(); lista(); } };
@@ -33,30 +45,35 @@ async function casaTela(m) {
   }
   async function lista() {
     if (casaVer === 'deck') { Casa.limpa(); return meuDeck(); } let l; const q = buscaCasa.trim();
-    try { l = q ? await app.casaBusca(q) : [...Casa.itens.values()]; } catch (e) { return falha(e); }
+    try { l = q ? await app.casaBusca(q) : Casa.lista(); } catch (e) { return falha(e); }
     if (!corpo.isConnected) return; Casa.limpa(); const pino = (id) => botaoPin(id, fixa);
     if (filtro === 'ligados') l = l.filter((i) => i.on && i.toca); else if (filtro !== 'tudo') l = l.filter((i) => i.id.startsWith(filtro + '.'));
     if (q || filtro !== 'tudo') return corpo.replaceChildren(l.length ? comodos(l.slice(0, 60), pino) : el('div', { class: 'nada' }, 'Nada encontrado'));
     const util = l.filter(ehDaCasa), cenas = l.filter((i) => i.id.startsWith('scene.'));
     corpo.replaceChildren(cenas.length ? cartao(el('h2', {}, 'Cenas'), el('div', { class: 'linha quebra junta' }, cenas.map((i) => pilula(i.nome, false, () => tocar(i, () => recado(i.nome + ' ativada')))))) : '',
-      util.length ? comodos(util, pino) : cartao(nota(!ok ? 'Esperando ' + oDaCasa() + '…' : casaCx() ? 'Nenhum aparelho ainda.' : casaDe() + ' não mostrou nenhum aparelho.'))); marcaNovos();
+      util.length ? comodos(util, pino) : cartao(nota(!ok ? 'Esperando ' + oDaCasa() + '…' : 'Nenhum aparelho ainda.')), ocultosCasa()); marcaNovos();
   }
   casaTela.lista = lista; if (!Casa.itens.size && ok) await Casa.carrega().catch(falha); if (corpo.isConnected) { casaTela.sub(); lista(); }
 }
+// no fim de Tudo: os que a pessoa ocultou. Guarda o nome, para quem saiu da casa enquanto estava oculto
+function ocultosCasa() {
+  const l = Object.entries(est.config.ocultos).map(([id, nome]) => ({ id, i: Casa.itens.get(id), nome })).sort((a, b) => a.nome.localeCompare(b.nome)); if (!l.length) return '';
+  return grupo('casa:ocultos', `Ocultos (${l.length})`, 'Só neste PC', () => el('div', { class: 'pilha' }, l.map(({ id, i, nome }) => item(i ? iconeDe(i) : 'info', i ? i.nome : nome, i ? i.area || i.texto : 'Não está mais na casa', bt(i ? 'Mostrar' : 'Tirar da lista', async () => { if (await ocultar(id, false)) { desenhada = chaveTela(); casaTela.sub(); casaTela.lista(); } })))));
+}
 let ordenando = false, renomeando = null;
-// nomes: o Home Assistant repete o nome do interruptor quando ele é mostrado como lâmpada
+// nomes: a casa de versões antigas repete o nome do interruptor quando ele é mostrado como lâmpada
 function abreNomes() {
-  let l = [...Casa.itens.values()]; renomeando = null;
-  const denovo = async () => { await Casa.carrega(); l = [...Casa.itens.values()]; desenhada = chaveTela(); if (casaTela.lista) casaTela.lista(); }, nomes = (x) => muda({ nomes: x }).then(denovo).catch(falha), cx = el('div', { class: 'pilha' });
-  const pinta = () => { const n = est.config.nomes, ex = l.filter((i) => i.longo !== i.nome && i.toca).slice(0, 2); cx.replaceChildren(...(casaCx() ? [] : [el('span', { class: 'sub' }, ex.length ? 'Interruptor que o Home Assistant mostra como lâmpada vinha com o nome repetido.' : n.curto ? 'Nenhum aparelho com nome repetido agora.' : 'Mostrando o nome completo.'), ...ex.map((i) => el('div', { class: 'exemplo' }, el('span', { class: 'risco' }, i.longo), el('strong', {}, i.nome))),
+  let l = Casa.lista(); renomeando = null;
+  const denovo = async () => { await Casa.carrega(); l = Casa.lista(); desenhada = chaveTela(); if (casaTela.lista) casaTela.lista(); }, nomes = (x) => muda({ nomes: x }).then(denovo).catch(falha), cx = el('div', { class: 'pilha' });
+  const pinta = () => { const n = est.config.nomes, ex = l.filter((i) => i.longo !== i.nome && i.toca).slice(0, 2); cx.replaceChildren(...(casaCx() || casaLink() ? [] : [el('span', { class: 'sub' }, ex.length ? 'Interruptor mostrado como lâmpada vinha com o nome repetido.' : n.curto ? 'Nenhum aparelho com nome repetido agora.' : 'Mostrando o nome completo.'), ...ex.map((i) => el('div', { class: 'exemplo' }, el('span', { class: 'risco' }, i.longo), el('strong', {}, i.nome))),
       item('check', 'Usar o nome curto', 'Aqui, na busca e nos alertas', seletor(n.curto, 'Usar o nome curto', () => nomes({ curto: !n.curto }))), item('bulb', 'Esconder o interruptor repetido', 'Fica só a lâmpada', seletor(n.repetido, 'Esconder o interruptor repetido', () => nomes({ repetido: !n.repetido })))]),
-      renomeando ? renomear() : item('edita', 'Renomear um aparelho', casaCx() ? 'Muda em todo lugar' : 'Só no app ou também no HA', bt('Escolher', () => { renomeando = {}; pinta(); cx.querySelector('input').focus(); }))); };
+      renomeando ? renomear() : item('edita', 'Renomear um aparelho', casaCx() ? 'Muda em todo lugar' : 'Só neste PC', bt('Escolher', () => { renomeando = {}; pinta(); cx.querySelector('input').focus(); }))); };
     const renomear = () => {
       const fim = () => { renomeando = null; pinta(); }, i = renomeando.id && Casa.itens.get(renomeando.id), res = el('div', { class: 'pilha' });
       if (!i) return el('div', { class: 'pilha' }, el('div', { class: 'linha' }, busca('Qual aparelho?', '', async (q) => { const a = q.trim() ? await app.casaBusca(q).catch(() => []) : []; res.replaceChildren(...a.slice(0, 5).map((x) => item(iconeDe(x), x.nome, x.area || x.texto, bt('Renomear', () => { renomeando = { id: x.id }; pinta(); cx.querySelector('input').select(); })))); }), botao('x', 'Cancelar', fim)), res);
-      const campo = el('input', { type: 'text', 'aria-label': 'Nome novo', value: i.nome, maxlength: 80 }), poe = async (nome, noHA) => { try { est = await app.haNome(i.id, nome, noHA); renomeando = null; recado(nome ? 'Agora se chama ' + nome : 'Voltou ao nome original'); await denovo(); } catch (e) { falha(e); } };
-      campo.onkeydown = (e) => { if (e.key === 'Enter' && campo.value.trim()) poe(campo.value.trim(), false); if (e.key === 'Escape') fim(); };
-      return el('div', { class: 'exemplo' }, el('span', { class: 'sub' }, i.longo), campo, el('div', { class: 'linha quebra junta' }, bt(casaCx() ? 'Salvar' : 'Só no app', () => campo.value.trim() && poe(campo.value.trim(), false), null, true), casaCx() ? null : bt('Também no HA', () => campo.value.trim() && poe(campo.value.trim(), true)), !casaCx() && est.config.nomes.meus[i.id] ? bt('Desfazer', () => poe('', false)) : null, bt('Cancelar', fim)));
+      const campo = el('input', { type: 'text', 'aria-label': 'Nome novo', value: i.nome, maxlength: 80 }), poe = async (nome) => { try { est = await app.haNome(i.id, nome); renomeando = null; recado(nome ? 'Agora se chama ' + nome : 'Voltou ao nome original'); await denovo(); } catch (e) { falha(e); } };
+      campo.onkeydown = (e) => { if (e.key === 'Enter' && campo.value.trim()) poe(campo.value.trim()); if (e.key === 'Escape') fim(); };
+      return el('div', { class: 'exemplo' }, el('span', { class: 'sub' }, i.longo), campo, el('div', { class: 'linha quebra junta' }, bt('Salvar', () => campo.value.trim() && poe(campo.value.trim()), null, true), !casaCx() && est.config.nomes.meus[i.id] ? bt('Desfazer', () => poe('')) : null, bt('Cancelar', fim)));
     };
   pinta(); const d = el('dialog', { class: 'pergunta grande', 'aria-label': 'Nomes dos aparelhos' }), fim = () => { d.close(); d.remove(); };
   d.append(el('div', { class: 'linha' }, el('h2', { class: 'cresce' }, 'Nomes dos aparelhos'), botao('x', 'Fechar', fim)), cx); d.oncancel = (e) => { e.preventDefault(); fim(); }; d.onclick = (e) => { if (e.target === d) fim(); }; document.body.append(d); d.showModal();

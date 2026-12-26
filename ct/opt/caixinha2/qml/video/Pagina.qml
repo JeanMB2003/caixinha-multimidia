@@ -6,20 +6,30 @@ import "../arquivos" as Ar
 import "../arquivos/Tipos.js" as T
 // Player de video: o video em cima, os outros da pasta embaixo. Na tela cheia, so ele
 Item { id: v; property bool cheia: false; property bool leg: true; property bool mostra: true; property string fim: "proximo"; property var vels: [1, 1.25, 1.5, 2, .5, .75]
+    // mudou de monitor: a pagina e montada de novo la. O de antes para e solta o arquivo primeiro, e o novo segue do mesmo ponto, tocando ou parado
+    readonly property var casa: raiz.casa || raiz; property var jan: null
+    function passa() { casa.videoEra = { p: vid.caminho, em: mp.volta > 0 ? mp.volta : mp.parado && !mp.position ? pontoParado : mp.position, toca: toca || (!mp.parado && mp.volta > 0) }; cheia = false; mp.stop(); mp.source = "" }
+    onCheiaChanged: if (jan) jan.cheio = cheia      // numa metade, a divisoria vai para o tamanho do video (dividir/Encaixe.qml)
+    Connections { target: v.jan; function onCheioChanged() { if (!v.jan.cheio) v.cheia = false } }
+    readonly property real em: mp.position; property real pontoParado: 0
     readonly property bool tem: !!vid.caminho; readonly property bool toca: mp.playbackState === MediaPlayer.PlayingState; readonly property real alt: cheia ? height : Math.min(height, Math.max(220, width * .5625))
     readonly property bool naVista: visible && !descansa.aberto
-    function alterna() { if (toca) mp.pause(); else { if (cx.faixa.tocando) cx.musica("Pause"); mp.play() } acorda() }
+    function alterna() { if (toca) mp.pause(); else { if (cx.faixa.tocando) cx.musica("Pause"); mp.parado = false; mp.play() } acorda() }
     function pula(s) { mp.position = Math.max(0, Math.min(mp.duration, mp.position + s * 1000)); acorda() }
     function acorda() { mostra = true; some.restart() }
-    function sai() { vid.parou(mp.position, mp.duration) }
+    function sai() { if (mp.source != "") vid.parou(mp.position, mp.duration) }
     function troca(p) { sai(); vid.abre(p) }
-    onNaVistaChanged: if (!naVista && toca) { mp.pause(); sai() }
-    Component.onDestruction: sai()
+    onNaVistaChanged: if (!naVista) Qt.callLater(escondeu)
+    function escondeu() { if (naVista || !toca || (jan && jan.deveEm !== jan.moraEm)) return; mp.pause(); sai() }      // mudando de monitor ela some por um instante: nao e guardar, e o passa() que conta como estava
+    Component.onDestruction: { sai(); if (jan) jan.cheio = false; if (casa && casa.videoVivo === v) casa.videoVivo = null }
     Timer { id: some; interval: 3500; running: v.toca && v.mostra; onTriggered: v.mostra = false }
     Timer { interval: 10000; repeat: true; running: v.toca; onTriggered: v.sai() }
-    MediaPlayer { id: mp; property int volta: 0; source: vid.url; videoOutput: vo; audioOutput: AudioOutput { } playbackRate: 1
-        onSourceChanged: { volta = vid.onde; if (source != "") { if (cx.faixa.tocando) cx.musica("Pause"); play(); v.acorda() } }
-        onMediaStatusChanged: { if ((mediaStatus === MediaPlayer.LoadedMedia || mediaStatus === MediaPlayer.BufferedMedia) && volta > 0) { position = volta; volta = 0; cx.aviso("Continuando de onde parou") }
+    MediaPlayer { id: mp; property int volta: 0; property bool calado: false; property bool parado: false; property bool posto: false      // veio pausado do outro monitor: a pausa vale depois de carregar, ate alguem tocar
+        source: vid.url; videoOutput: vo; audioOutput: AudioOutput { } playbackRate: 1
+        onSourceChanged: { if (source == "") return; posto = false; var e = v.casa.videoEra; v.casa.videoEra = null; calado = !!e && e.p === vid.caminho; volta = calado ? e.em : vid.onde; parado = calado && !e.toca; if (parado) { v.pontoParado = e.em; if (mediaStatus === MediaPlayer.LoadedMedia || mediaStatus === MediaPlayer.BufferedMedia) chega(); return } if (source != "") { if (cx.faixa.tocando) cx.musica("Pause"); play(); v.acorda() } }
+        function chega() { if (posto) return; posto = true; volta = 0; pause(); position = v.pontoParado }
+        onMediaStatusChanged: { if (parado) { if (mediaStatus === MediaPlayer.LoadedMedia) chega(); return }
+            if ((mediaStatus === MediaPlayer.LoadedMedia || mediaStatus === MediaPlayer.BufferedMedia) && volta > 0) { position = volta; volta = 0; if (!calado) cx.aviso("Continuando de onde parou") }
             if (mediaStatus === MediaPlayer.EndOfMedia) { vid.parou(0, 0); var n = vid.proximo(); if (v.fim === "repete") { position = 0; play() } else if (v.fim === "proximo" && n) vid.abre(n); else v.mostra = true } }
         onErrorOccurred: (e, t) => { console.log("video:", e); cx.aviso("Não consegui tocar este vídeo") } }
     Connections { target: vid; function onPede(q) { if (q === "tocar") { if (!v.toca) v.alterna() } else if (q === "pausar") mp.pause(); else if (q === "alterna") v.alterna(); else v.pula(parseInt(q)) } }
@@ -39,7 +49,7 @@ Item { id: v; property bool cheia: false; property bool leg: true; property bool
             Row { anchors.centerIn: parent; spacing: 34; Redondo { icone: "replay_10"; tam: 60; anchors.verticalCenter: parent.verticalCenter; onTocou: v.pula(-10) } Redondo { icone: v.toca ? "pause" : "play_arrow"; destaque: true; tam: 76; onTocou: v.alterna() } Redondo { icone: "forward_10"; tam: 60; anchors.verticalCenter: parent.verticalCenter; onTocou: v.pula(10) } }
             Deslizante { id: dz; property real alvo: -1; x: 24; width: parent.width - 48; y: parent.height - (v.cheia ? 136 : 92); valor: alvo >= 0 ? alvo : mp.duration > 0 ? mp.position / mp.duration : 0; onMudou: x => { alvo = x; v.acorda() } onMexendoChanged: if (!mexendo && alvo >= 0) { mp.position = alvo * mp.duration; alvo = -1 } }
             Txt { x: 24; y: dz.y + 50; tam: 14; text: T.tempo(dz.valor * mp.duration / 1000) + " / " + T.tempo(mp.duration / 1000) }
-            Row { anchors.right: parent.right; anchors.rightMargin: 16; y: dz.y + 40; spacing: 8; Redondo { icone: "picture_in_picture"; tam: 42; onTocou: { v.cheia = false; raiz.abreSolto("video") } } Redondo { icone: "splitscreen"; tam: 42; onTocou: raiz.mostra("video", "cima") } Redondo { icone: v.cheia ? "fullscreen_exit" : "fullscreen"; tam: 42; onTocou: v.cheia = !v.cheia } } } }
+            Row { anchors.right: parent.right; anchors.rightMargin: 16; y: dz.y + 40; spacing: 8; Redondo { visible: !raiz.segundo; icone: "picture_in_picture"; tam: 42; onTocou: { v.cheia = false; raiz.abreSolto("video") } } Redondo { visible: !raiz.segundo; icone: "splitscreen"; tam: 42; onTocou: raiz.mostra("video", "cima") } Redondo { icone: v.cheia ? "fullscreen_exit" : "fullscreen"; tam: 42; onTocou: v.cheia = !v.cheia } } } }
     Rola { visible: !v.cheia && v.height - v.alt > 90; x: 22; y: v.alt + 16; width: v.width - 44; height: v.height - y - 8; folga: 90
         Txt { text: v.tem ? "Na mesma pasta" : "Seus vídeos"; tam: 20; font.weight: Font.DemiBold }
         Column { width: parent.width; Repeater { model: v.tem ? vid.lista : v.todos
@@ -48,5 +58,5 @@ Item { id: v; property bool cheia: false; property bool leg: true; property bool
         Txt { visible: !v.tem && !v.todos.length; width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; opacity: .75; text: "Nenhum vídeo ainda. Ponha na pasta Vídeos ou baixe pelo navegador." }
         Caixa { visible: v.tem; Txt { text: "Quando acabar"; height: 38; verticalAlignment: Text.AlignVCenter; font.weight: Font.DemiBold } Fichas { opcoes: [["para", "Parar"], ["proximo", "Tocar o próximo"], ["repete", "Repetir"]]; valor: v.fim; onMudou: x => v.fim = x } Item { width: 1; height: 6 } } }
     property var todos: []
-    Component.onCompleted: if (!tem) todos = vid.todos()
+    Component.onCompleted: { casa.videoVivo = v; if (!tem) todos = vid.todos() }
 }

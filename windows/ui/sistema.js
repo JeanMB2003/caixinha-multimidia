@@ -3,15 +3,6 @@ const svg = (tag, at = {}, ...f) => { const e = document.createElementNS('http:/
 const gbs = (b) => (b / 1073741824).toFixed(1).replace('.', ','), pct = (x) => (x === null || x === undefined ? '—' : Math.round(x) + '%');
 const duracao = (s) => { const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`; };
 
-// ---- pergunta antes de fazer: devolve a escolha, ou nada se a pessoa desistir. O foco começa em Cancelar
-function pergunta(t, texto, opcoes) {
-  return new Promise((ok) => {
-    const d = el('dialog', { class: 'pergunta', 'aria-label': t }), fim = (v) => { d.close(); d.remove(); ok(v); };
-    d.append(el('h2', {}, t), el('span', { class: 'sub' }, texto), el('div', { class: 'linha quebra dir1' }, bt('Cancelar', () => fim()), opcoes.map(([v, l, perigo]) => { const b = bt(l, () => fim(v), null, !perigo); if (perigo) b.classList.add('perigo'); return b; })));
-    d.oncancel = (e) => { e.preventDefault(); fim(); }; document.body.append(d); d.showModal(); d.querySelector('button').focus();
-  });
-}
-
 // ---- Sistema
 const ROSTO = { homeassistant: ['home', 'A automação da casa, os comandos de voz e o MQTT param até você ligar de novo.'], frigate: ['cam', 'As câmeras param de gravar e somem daqui.'], 'caixinha-multimidia': ['spk', ''], 'ia-local': ['chip', 'A IA e a busca do assistente de voz param até você ligar de novo.'], 'android-tv': ['tela', 'O Android TV desliga.'], npm: ['no', 'Os endereços externos param de funcionar.'], docker: ['box', 'Os contêineres Docker param.'], searxng: ['search', 'A busca da IA fica sem internet.'] };
 let filtroMaq = 'todas', ultimoSis = null;

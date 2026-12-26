@@ -1,4 +1,6 @@
 // Partes que nao podem passar pelo Python: video das cameras, teclado/mouse do PC e a tela ao vivo para o PC.
+#include <gio/gio.h> // antes do Qt: os dois usam a palavra "signals"
+#include <QtGui/QStyleHints>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QFile>
 #include <QtCore/QJsonArray>
@@ -7,6 +9,7 @@
 #include <QtCore/QMimeData>
 #include <QtCore/QMutex>
 #include <QtCore/QPointer>
+#include <QtCore/QThread>
 #include <QtCore/QTimer>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
@@ -21,6 +24,7 @@
 #include <QtQml/qqml.h>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
+#include <QtWaylandCompositor/QWaylandBufferRef>
 #include <QtWaylandCompositor/QWaylandClient>
 #include <QtWaylandCompositor/QWaylandCompositor>
 #include <QtWaylandCompositor/QWaylandQuickItem>
@@ -306,8 +310,48 @@ public:
             connect(s, &QLocalSocket::disconnected, this, [this, s] { solta(); lado.clear(); s->deleteLater(); });
         });
         if (!srv.listen(onde)) qWarning("entrada: %s", qPrintable(srv.errorString()));
+        // o segundo monitor tambem diz aos apps o tamanho dele em pixels de app (o cx_modo so cuida da caixinha)
+        connect(c, &QWaylandCompositor::outputAdded, this, [this](QWaylandOutput *o) { QTimer::singleShot(0, o, [this, o] {
+            auto *s = o->window();
+            auto *ch = s && s != win ? s->property("chao").value<QQuickItem *>() : nullptr;
+            if (!ch) return;
+            auto diz = [o, ch] { const QWaylandOutputMode m((QSizeF(ch->width(), ch->height()) * o->scaleFactor()).toSize(), 60000); if (m.size().isEmpty()) return; o->addMode(m, true); o->setCurrentMode(m); };
+            diz();
+            connect(ch, &QQuickItem::widthChanged, o, diz);
+            connect(ch, &QQuickItem::heightChanged, o, diz);
+            connect(o, &QWaylandOutput::scaleFactorChanged, o, diz);
+            // uma copia que some deixa a ultima imagem do app presa na linha de desenho ate esta janela acabar, e o app para esperando por ela: solta ja no quadro seguinte
+            if (auto *jan = qobject_cast<QQuickWindow *>(s))
+                connect(jan, &QQuickWindow::afterFrameEnd, jan, [] { if (QThread::currentThread() != qApp->thread()) QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); }, Qt::DirectConnection);
+        }); });
     }
 private:
+    // -- segundo monitor. x e y sao sempre pontos da caixinha (raiz); o que passa da borda dela cai no outro (raiz.mons, no Main.qml)
+    QQuickWindow *segunda() const { return qobject_cast<QQuickWindow *>(raiz->property("segunda").value<QObject *>()); }
+    QRectF casa() const { return QRectF(0, 0, raiz->width(), raiz->height()); }
+    static QRectF ret(const QVariantList &l, int i) { return QRectF(l.value(i).toDouble(), l.value(i + 1).toDouble(), l.value(i + 2).toDouble(), l.value(i + 3).toDouble()); }
+    QVariantList pergunta(const char *f, const QVariantList &a) const
+    {
+        QVariant r;
+        if (a.size() == 1) QMetaObject::invokeMethod(raiz, f, Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, a[0]));
+        else QMetaObject::invokeMethod(raiz, f, Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, a[0]), Q_ARG(QVariant, a[1]), Q_ARG(QVariant, a[2]), Q_ARG(QVariant, a[3]));
+        return r.toList();
+    }
+    QPointF cena(QQuickWindow *w) const      // o ponteiro visto de dentro desta janela
+    {
+        auto *ch = w == win ? nullptr : w->property("chao").value<QQuickItem *>();
+        return ch ? ch->mapToScene(QPointF(x - ch->property("dx").toDouble(), y - ch->property("dy").toDouble())) : raiz->mapToScene(QPointF(x, y));
+    }
+    // quem recebe o mouse: com botao apertado, sempre a janela onde ele foi apertado, mesmo depois da emenda
+    QQuickWindow *alvo()
+    {
+        QQuickWindow *s = segunda();
+        if (!s) la = false;
+        QQuickWindow *w = botoes && presa ? presa.data() : la ? s : win;
+        if (ultima && ultima != w) { QEvent e(QEvent::Leave); QCoreApplication::sendEvent(ultima, &e); }
+        ultima = w;
+        return w;
+    }
     QByteArray linha(const QString &l)
     {
         if (l.startsWith("t ") || l.startsWith("c ")) {
@@ -319,13 +363,16 @@ private:
         const QString op = v[0];
         auto n = [&v](int i) { return i < v.size() ? v[i].toDouble() : 0.0; };
         const double W = raiz->width(), H = raiz->height();
+        if (!segunda()) { tela = casa(); la = false; }
         if (op == "m") {
             const double nx = x + n(1), ny = y + n(2);
             QByteArray volta;
             if (!lado.isEmpty() && !botoes) { // arrastando nao sai pela borda
-                const bool saiu = lado == "direita" ? nx < 0 : lado == "esquerda" ? nx > W : lado == "cima" ? ny > H : ny < 0;
+                const QRectF t = tela; // o monitor de onde ele sai; com um so, a caixinha
+                const bool saiu = (lado == "direita" ? nx < t.left() : lado == "esquerda" ? nx > t.right() : lado == "cima" ? ny > t.bottom() : ny < t.top())
+                    && (!segunda() || ret(pergunta("ondePonteiro", {x, y, nx, ny}), 3) == t); // ha outro monitor desse lado: passa para ele
                 const bool horiz = lado == "direita" || lado == "esquerda";
-                if (saiu) volta = "v " + QByteArray::number(qBound(0.0, horiz ? ny / H : nx / W, 1.0), 'f', 4);
+                if (saiu) volta = "v " + QByteArray::number(qBound(0.0, horiz ? (ny - t.top()) / t.height() : (nx - t.left()) / t.width(), 1.0), 'f', 4);
             }
             poe(nx, ny);
             if (!volta.isEmpty()) { lado.clear(); solta(); ponteiro(false); }
@@ -335,21 +382,23 @@ private:
         else if (op == "b") botao(int(n(1)), n(2) == 1);
         else if (op == "k") tecla(int(n(1)), n(2) == 1);
         else if (op == "r") { // "r vertical horizontal"
-            const QPointF p = raiz->mapToScene(QPointF(x, y));
+            QQuickWindow *w = alvo();
+            const QPointF p = cena(w);
             QWheelEvent e(p, p, QPoint(), QPoint(-int(n(2)), -int(n(1))), botoes, Qt::NoModifier, Qt::NoScrollPhase, false);
             e.setTimestamp(quint64(g_get_monotonic_time() / 1000)); // sem horario as listas do Qt ignoram a roda
             wl_client *c = motorChromium();
             if (c) aoPonteiro(c, WL_POINTER_AXIS_SOURCE, WL_POINTER_AXIS_SOURCE_WHEEL);
-            QCoreApplication::sendEvent(win, &e);
+            QCoreApplication::sendEvent(w, &e);
             if (c) aoPonteiro(c, WL_POINTER_FRAME);
             ponteiro(true);
         } else if (op == "e") {
             const double f = qBound(0.0, n(2), 1.0);
             lado = v.value(1) == "fica" ? QString() : v.value(1);
-            if (lado == "direita") poe(1, f * H);
-            else if (lado == "esquerda") poe(W - 2, f * H);
-            else if (lado == "cima") poe(f * W, H - 2);
-            else if (lado == "baixo") poe(f * W, 1);
+            const QRectF t = segunda() ? ret(pergunta("beirada", {lado}), 0) : casa();
+            if (lado == "direita") poe(t.left() + 1, t.top() + f * t.height());
+            else if (lado == "esquerda") poe(t.right() - 2, t.top() + f * t.height());
+            else if (lado == "cima") poe(t.left() + f * t.width(), t.bottom() - 2);
+            else if (lado == "baixo") poe(t.left() + f * t.width(), t.top() + 1);
         } else if (op == "l") { // luzes do PC: Caps Lock e Num Lock iguais aqui
             if ((n(1) == 1) != caps) { tecla(58, true); tecla(58, false); }
             if ((n(2) == 1) != num) { tecla(69, true); tecla(69, false); }
@@ -426,22 +475,36 @@ private:
     }
     void ponteiro(bool v)
     {
+        auto *s = segunda();
         if (auto *p = win->property("ponteiroItem").value<QQuickItem *>()) {
             p->setPosition(QPointF(x, y));
-            QMetaObject::invokeMethod(p, "mexeu", Q_ARG(QVariant, v));
+            QMetaObject::invokeMethod(p, "mexeu", Q_ARG(QVariant, v && !(s && la)));
+        }
+        if (!s) return;
+        if (auto *p = s->property("ponteiroItem").value<QQuickItem *>()) {
+            p->setPosition(QPointF(x - tela.left(), y - tela.top()));
+            QMetaObject::invokeMethod(p, "mexeu", Q_ARG(QVariant, v && la));
         }
     }
     void mouse(QEvent::Type t, Qt::MouseButton b)
     {
-        const QPointF p = raiz->mapToScene(QPointF(x, y));
+        QQuickWindow *w = alvo();
+        const QPointF p = cena(w);
         QMouseEvent e(t, p, p, p, b, botoes, Qt::NoModifier);
-        QCoreApplication::sendEvent(win, &e);
+        QCoreApplication::sendEvent(w, &e);
         ponteiro(true);
     }
     void poe(double nx, double ny)
     {
-        x = qBound(0.0, nx, raiz->width() - 1);
-        y = qBound(0.0, ny, raiz->height() - 1);
+        if (segunda()) {
+            const QVariantList r = pergunta("ondePonteiro", {x, y, nx, ny});
+            if (r.size() == 7) { x = r[0].toDouble(); y = r[1].toDouble(); la = r[2].toBool(); tela = ret(r, 3); }
+        } else {
+            la = false;
+            tela = casa();
+            x = qBound(0.0, nx, raiz->width() - 1);
+            y = qBound(0.0, ny, raiz->height() - 1);
+        }
         mouse(QEvent::MouseMove, Qt::NoButton);
     }
     void botao(int c, bool on)
@@ -450,8 +513,25 @@ private:
         const auto b = m.value(c, Qt::NoButton);
         if (b == Qt::NoButton || (!on && !(botoes & b))) return;
         if (on && (botoes & b)) botao(c, false); // o "soltar" anterior se perdeu no caminho: sem isto o clique novo tambem se perdia
+        if (on && !botoes) presa = alvo();
         botoes.setFlag(b, on);
+        if (!on && !botoes && presa) { // o soltar vai para quem recebeu o apertar; so depois o mouse passa a valer onde esta
+            QQuickWindow *w = presa;
+            const QPointF p = cena(w);
+            QMouseEvent e(QEvent::MouseButtonRelease, p, p, p, b, botoes, Qt::NoModifier);
+            QCoreApplication::sendEvent(w, &e);
+            presa = nullptr;
+            if (alvo() != w) mouse(QEvent::MouseMove, Qt::NoButton); else ponteiro(true);
+            return;
+        }
         mouse(on ? QEvent::MouseButtonPress : QEvent::MouseButtonRelease, b);
+        if (!on) return;
+        // o Qt so percebe os dois cliques no mouse ligado aqui; este chega pela rede, entao a conta e nossa, com o tempo e a folga dele
+        const auto *h = QGuiApplication::styleHints();
+        const qint64 t = g_get_monotonic_time() / 1000;
+        const bool dois = b == ultimoB && ultimaJ == presa && t - ultimoT < h->mouseDoubleClickInterval() && (QPointF(x, y) - ultimoP).manhattanLength() < h->mouseDoubleClickDistance() * 2;
+        ultimoB = dois ? Qt::NoButton : b; ultimoT = t; ultimoP = QPointF(x, y); ultimaJ = presa; // o terceiro clique comeca outra conta
+        if (dois) mouse(QEvent::MouseButtonDblClick, b);
     }
     void tecla(int c, bool on)
     {
@@ -480,8 +560,11 @@ private:
     }
     QQuickItem *campo() const // caixa de texto da propria caixinha (Campo.qml) esperando texto
     {
+        // a do segundo monitor vem antes: o Qt so da foco a janela principal, entao quem diz que esta em uso e o Campo.qml
+        if (auto *c = raiz->property("campoLa").value<QQuickItem *>(); c && c->isVisible()) return c;
         auto *f = win->activeFocusItem();
-        return f && f->inherits("QQuickTextInput") ? f : nullptr;
+        if (f && f->inherits("QQuickTextInput")) return f;
+        return nullptr;
     }
     QString letra(QWaylandKeyboardPrivate *k, int c) // o que essa tecla escreve, com Shift, AltGr e acento
     {
@@ -512,7 +595,7 @@ private:
         Qt::KeyboardModifiers m = sh ? Qt::ShiftModifier : Qt::NoModifier;
         if (ctrl) m |= Qt::ControlModifier;
         if (ctrl && c == 47) { bota(cp, copiado().simplified()); return; }
-        if (c == 1) { cp->setFocus(false); raiz->setProperty("teclado", false); return; }
+        if (c == 1) { cp->setFocus(false); raiz->setProperty("teclado", false); raiz->setProperty("campoLa", QVariant::fromValue<QQuickItem *>(nullptr)); return; }
         const int q = esp.contains(c) ? esp[c] : ctrl ? comCtrl.value(c) : 0;
         if (q) { QKeyEvent e(QEvent::KeyPress, q, m); QCoreApplication::sendEvent(cp, &e); if (ctrl && (c == 45 || c == 46)) copia(QGuiApplication::clipboard()->text()); }
         else if (!t.isEmpty() && (!ctrl || teclas.contains(100))) bota(cp, t);
@@ -535,6 +618,13 @@ private:
     QLocalServer srv;
     QString lado;
     double x = 360, y = 640;
+    bool la = false;                       // o ponteiro esta no segundo monitor
+    QRectF tela;                           // o monitor onde ele esta, em pontos da caixinha
+    Qt::MouseButton ultimoB = Qt::NoButton; // o clique anterior, para os dois cliques
+    qint64 ultimoT = 0;
+    QPointF ultimoP;
+    QPointer<QQuickWindow> ultimaJ;
+    QPointer<QQuickWindow> presa, ultima;  // onde o botao foi apertado; quem recebeu o ultimo movimento
     Qt::MouseButtons botoes;
     QList<int> teclas;
     bool caps = false, num = false;
@@ -542,9 +632,45 @@ private:
 
 // ---------------------------------------------------------------- app que troca o tamanho da imagem sem mudar o da janela
 // O QtWayland so refaz o recorte da imagem quando o item muda de tamanho; sem isto ela fica esticada (Chromium ao redesenhar).
+// Mudando de tamanho sem parar, o app joga fora o desenho de agora antes de entregar o proximo, e o Qt pintava o vazio: um quadro preto.
+// O ultimo fica na tela ate o proximo chegar. Um por item, ligado depois do Qt: ele precisa ver primeiro se ja ha desenho novo
+static void seguraDesenho(QWaylandSurface *s)
+{
+    for (QWaylandView *v : s->views()) {
+        if (v->property("cxPreso").toBool()) { v->setProperty("cxPreso", false); v->setBufferLocked(false); }
+        auto *i = qobject_cast<QWaylandQuickItem *>(v->renderObject());
+        QQuickWindow *w = i ? i->window() : nullptr;
+        if (!w || i->property("cxJanela").value<QObject *>() == w) continue;
+        i->setProperty("cxJanela", QVariant::fromValue<QObject *>(w));
+        QObject::connect(w, &QQuickWindow::beforeSynchronizing, i, [i, w] {
+            QWaylandView *v = i->view();
+            QWaylandSurface *s = i->surface();
+            if (i->window() != w || !v || !s || v->isBufferLocked() || !s->hasContent() || v->currentBuffer().hasContent()) return;
+            v->setProperty("cxPreso", true);
+            v->setBufferLocked(true);
+        }, Qt::DirectConnection);
+    }
+}
+// O Chromium joga fora o desenho logo depois de entregar e so manda outro quando a tela avisa que ja mostrou. Sem desenho o Qt nunca avisa:
+// um esperava pelo outro para sempre, com a janela vazia. Aqui o aviso sai assim mesmo. Para sozinho em 2 s; cada entrega do app recomeca a conta
+static void destrava(QWaylandSurface *s)
+{
+    auto *t = new QTimer(s);
+    t->setInterval(50);
+    QObject::connect(s, &QWaylandSurface::redraw, t, [t] { t->setProperty("vez", 0); t->start(); });
+    QObject::connect(t, &QTimer::timeout, s, [s, t] {
+        const int vez = t->property("vez").toInt() + 1;
+        if (s->hasContent() || vez > 40) return t->stop();
+        t->setProperty("vez", vez);
+        s->frameStarted();
+        s->sendFrameCallbacks();
+    });
+}
 static void vigiaRecorte(QWaylandCompositor *c)
 {
     QObject::connect(c, &QWaylandCompositor::surfaceCreated, c, [](QWaylandSurface *s) {
+        QObject::connect(s, &QWaylandSurface::redraw, s, [s] { seguraDesenho(s); });
+        destrava(s);
         auto refaz = [s] {
             for (QWaylandView *v : s->views())
                 if (auto *i = qobject_cast<QWaylandQuickItem *>(v->renderObject())) {
@@ -663,6 +789,10 @@ public:
 extern "C" void cx_registra()
 {
     gst_init(nullptr, nullptr);
+    // as imagens da rede (Qt) e as cameras (GStreamer) pedem estes dois em ordens contrarias; juntas, na partida, uma esperava a outra
+    // para sempre: sem camera e sem capas ate reiniciar. Prontos desde ja, ninguem espera ninguem
+    g_network_monitor_get_default();
+    g_proxy_resolver_get_default();
     std::thread([] {
         if (GstElement *d = gst_element_factory_make("nvh264dec", nullptr)) {
             gst_element_set_state(d, GST_STATE_READY);

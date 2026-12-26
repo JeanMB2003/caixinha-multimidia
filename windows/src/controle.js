@@ -5,7 +5,8 @@ class Controle extends EventEmitter {
   // area: { le(): promessa de texto ou '', poe(texto) }
   constructor({ cx, exe, area, env }) { super(); Object.assign(this, { cx, exe, area, env, modo: 'pc', erro: '', c: {}, ouvido: 0 }); }
   ajusta(c, pode) {
-    this.c = c; this.pode = pode; this.quer = pode && c.ligada;
+    this.c = c; this.pode = pode; const tinha = this.quer; this.quer = pode && c.ligada;
+    if (tinha && !this.quer && this.modo === 'tudo' && this.rede) this.manda('e fica 0'); // desligou com o mouse lá: a borda de lá deixa de devolver, sem mexer no ponteiro
     if (!pode && this.modo !== 'pc') this.volta('');
     if (pode) { this.nasce(); this.regras(); } else this.morre(); // atalhos valem sempre; c.ligada é só a passagem pela borda
   }
@@ -44,7 +45,7 @@ class Controle extends EventEmitter {
   larga() { clearInterval(this.vivo); const r = this.rede; this.rede = this.dono = null; if (r) r.fecha(); }
   respondeu(l) {
     this.ouvido = Date.now();
-    if (l[0] === 'v') { if (this.modo === 'tudo') this.volta('', Number(l.slice(2))); }
+    if (l[0] === 'v') { if (this.modo === 'tudo') { if (this.quer) this.volta('', Number(l.slice(2))); else this.manda('e fica 0'); } }
     else if (l[0] === 'c') { let t; try { t = JSON.parse(l.slice(2)); } catch { return; /* linha pela metade */ } const sonda = this.sonda; this.sonda = false; if (t && t !== this.colado) { this.colado = t; if (!sonda) this.area.poe(t); } }
   }
   vai(modo, frac = 0.5, pelaBorda) {
@@ -52,7 +53,8 @@ class Controle extends EventEmitter {
     this.erro = ''; const antes = this.modo; this.modo = modo;
     try {
       this.nasce(); if (antes === 'pc') this.regras(); if (antes !== 'pc') this.manda('s');
-      this.manda(modo === 'tudo' ? `e ${this.c.lado} ${frac.toFixed(4)}` : 'e fica 0'); if (!pelaBorda) this.diz('modo ' + modo); else if (this.luzes) this.manda(this.luzes);
+      if (modo === 'tudo') this.manda(`e ${this.c.lado} ${frac.toFixed(4)}`); if (modo !== 'tudo' || !this.quer) this.manda('e fica 0'); // borda desligada vale nos dois sentidos: entra no lugar de sempre, mas só sai pelo atalho ou botão
+      if (!pelaBorda) this.diz('modo ' + modo); else if (this.luzes) this.manda(this.luzes);
       this.leva();
     } catch (e) { this.volta(e.message); throw e; }
     this.emit('mudou', 'foi');

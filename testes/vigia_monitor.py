@@ -75,4 +75,7 @@ w = vg.Vigia(); n = re_(); resp["is-active"] = "inactive"; anda(20); v("sessao p
 w = vg.Vigia(); poe(T + "/dono", "104"); anda(20); v("tela emprestada a outro conteiner: nao mexe", re_() == n); os.unlink(T + "/dono")
 sai(""); v("nada saindo: nao mexe", set(anda(20)) == {"nada saindo"} and re_() == n)
 sai("1024x768"); anda(1); sai("1920x1080"); anda(1); sai("1024x768"); anda(2); v("piscada curta: nao reinicia", re_() == n)
+os.makedirs(T + "/drm/card2-DP-2"); sai("1920x1080"); p = f"{T}/dbg/0000:01:00.0/state"
+poe(p, real(p).replace("connector[93]: DVI-D-1\n\tcrtc=(null)", "connector[95]: DP-2\n\tcrtc=crtc-1").replace('mode: "": 0', 'mode: "2560x1080": 60 1'))
+v("com um segundo monitor, olha o do HDMI", vg.saida()[0].endswith("HDMI-A-3") and vg.saida()[1] == "1920x1080", vg.saida())
 print("falhas:", ruim); sys.exit(bool(ruim))
